@@ -12,7 +12,7 @@ from typing import Any
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
-from .const import DOMAIN
+from .const import DOMAIN, GLOBAL
 from .errors import ConfigError
 
 
@@ -101,7 +101,7 @@ async def ws_binding_set(hass: HomeAssistant, connection: Any, msg: dict) -> Non
 
 
 @websocket_api.websocket_command(
-    {"type": f"{DOMAIN}/mapping/set", "remote_id": str, "button": str, "actions": list}
+    {"type": f"{DOMAIN}/mapping/set", "remote_id": str, "button": str, "actions": list, "scope": str}
 )
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -114,7 +114,9 @@ async def ws_mapping_set(hass: HomeAssistant, connection: Any, msg: dict) -> Non
             name,
             connection,
             msg,
-            lambda: qlick.configurator.set_mapping(remote, msg["button"], msg["actions"]),
+            lambda: qlick.configurator.set_mapping(
+                remote, msg["button"], msg["actions"], msg.get("scope", GLOBAL)
+            ),
         )
 
 

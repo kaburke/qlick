@@ -44,12 +44,18 @@ def split_where(where: str) -> tuple[str, str]:
     return "action", where.rsplit(".", 1)[-1]
 
 
+def scope_of(where: str) -> str | None:
+    """The scope of a mapping's problem; None for a trigger, which has no scope."""
+    return None if where.startswith("bindings.") else where.split(".", 2)[1]
+
+
 def make_problem(where: str, category: str, message: str = "") -> dict[str, Any]:
     kind, button = split_where(where)
     return {
         "where": where,
         "button": button,
         "kind": kind,
+        "scope": scope_of(where),
         "category": category,
         "text": _TEXT[category].format(kind=kind),
         "message": message,

@@ -196,11 +196,15 @@ class QlickRemote:
     def resolve(self, button: str) -> Resolved | None:
         """Return the action list a press of this button runs, or None.
 
-        Iteration 1 looks only at the global mapping.
+        The current activity's mapping comes first, then the global one. A remote
+        with no current activity is off, and runs nothing.
         """
-        actions = self._mappings.get(GLOBAL, {}).get(button)
-        if actions:
-            return Resolved(GLOBAL, copy.deepcopy(actions))
+        if self._current is None:
+            return None
+        for scope in (self._current, GLOBAL):
+            actions = self._mappings.get(scope, {}).get(button)
+            if actions:
+                return Resolved(scope, copy.deepcopy(actions))
         return None
 
     # -- changing the configuration ---------------------------------------------
@@ -289,7 +293,7 @@ class QlickRemote:
         button = self._check_button(button)
         path = f"mappings.{scope}.{button}"
         if scope != GLOBAL:
-            raise ConfigError("That activity does not exist.", scope)
+            self._check_activity(scope)
         if not _is_step_list(actions):
             raise ConfigError("Actions must be a list of steps.", path)
         return copy.deepcopy(actions)

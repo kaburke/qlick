@@ -4,7 +4,7 @@ import sys
 import types
 from types import SimpleNamespace
 
-from fakes import FakeAdapter, FakeStore, qlick_from, run
+from fakes import FakeAdapter, FakeStore, on, qlick_from, run
 
 from qlick.definition import parse_definition
 from qlick.ha.references import HaReferences
@@ -54,7 +54,7 @@ def test_the_listener_drops_them_before_the_action():
     adapter = FakeAdapter()
     ex = Executor(adapter)
     listener = Listener(adapter, Coordinator(ex))
-    remote = QlickRemote("r1", DEFINITION, {"mappings": {"global": {"a": [{"action": "x.y"}]}}})
+    remote = on(QlickRemote("r1", DEFINITION, {"mappings": {"global": {"a": [{"action": "x.y"}]}}}))
     run(listener.bind(remote, "a", [{"trigger": "state", "entity_id": "event.e"}]))
     reg = adapter.live()[0]
     run(reg.fire(change("unavailable", "2026-12-22T05:00:00")))

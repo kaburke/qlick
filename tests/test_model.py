@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 import pytest
-from fakes import FakeStore, run
+from fakes import FakeStore, on, run
 
 from qlick.const import GLOBAL
 from qlick.definition import load_definition, load_definitions, parse_definition
@@ -94,17 +94,17 @@ def test_a_new_remote_resolves_nothing():
 def test_a_global_mapping_resolves():
     remote = QlickRemote("r1", tiny())
     remote.set_mapping("a", [{"action": "x.y"}])
-    found = remote.resolve("a")
+    found = on(remote).resolve("a")
     assert found.scope == GLOBAL
     assert found.actions == [{"action": "x.y"}]
-    assert remote.resolve("b") is None
+    assert on(remote).resolve("b") is None
 
 
 def test_resolve_hands_out_copies():
     remote = QlickRemote("r1", tiny())
     remote.set_mapping("a", [{"action": "x.y"}])
-    remote.resolve("a").actions.append({"action": "tampered"})
-    assert remote.resolve("a").actions == [{"action": "x.y"}]
+    on(remote).resolve("a").actions.append({"action": "tampered"})
+    assert on(remote).resolve("a").actions == [{"action": "x.y"}]
 
 
 def test_the_input_is_copied_on_the_way_in():
@@ -112,7 +112,7 @@ def test_the_input_is_copied_on_the_way_in():
     actions = [{"action": "x.y"}]
     remote.set_mapping("a", actions)
     actions.append({"action": "later"})
-    assert remote.resolve("a").actions == [{"action": "x.y"}]
+    assert on(remote).resolve("a").actions == [{"action": "x.y"}]
 
 
 def test_an_empty_list_clears_a_mapping_and_a_binding():
@@ -121,8 +121,8 @@ def test_an_empty_list_clears_a_mapping_and_a_binding():
     remote.set_binding("a", [{"trigger": "t"}])
     remote.set_mapping("a", [])
     remote.set_binding("a", [])
-    assert remote.resolve("a") is None
     assert remote.to_config() == empty_config()
+    assert on(remote).resolve("a") is None
 
 
 def test_a_button_that_is_not_on_the_remote_is_refused():
@@ -146,7 +146,7 @@ def test_the_wrong_shape_is_refused_and_changes_nothing():
     assert remote.to_config() == before
 
 
-def test_only_the_global_scope_exists_so_far():
+def test_a_scope_that_is_not_an_activity_is_refused():
     remote = QlickRemote("r1", tiny())
     with pytest.raises(ConfigError):
         remote.set_mapping("a", [{"action": "x.y"}], scope="watch_tv")
@@ -165,14 +165,14 @@ def test_configuration_round_trips():
     remote.set_binding("a", [{"trigger": "t"}])
     again = QlickRemote("r1", tiny(), remote.to_config())
     assert again.to_config() == remote.to_config()
-    assert again.resolve("a").actions == [{"action": "x.y"}]
+    assert on(again).resolve("a").actions == [{"action": "x.y"}]
 
 
 def test_two_remotes_of_one_model_are_independent():
     definition = tiny()
     one, two = QlickRemote("r1", definition), QlickRemote("r2", definition)
     one.set_mapping("a", [{"action": "x.y"}])
-    assert two.resolve("a") is None
+    assert on(two).resolve("a") is None
     assert one.definition is two.definition
 
 
@@ -194,7 +194,7 @@ def test_saved_mappings_for_buttons_the_model_lacks_are_kept():
     stored = {"mappings": {"global": {"gone": [{"action": "x.y"}]}}}
     remote = QlickRemote("r1", tiny(), stored)
     assert remote.to_config()["mappings"] == {"global": {"gone": [{"action": "x.y"}]}}
-    assert remote.resolve("gone") is not None
+    assert on(remote).resolve("gone") is not None
 
 
 # -- Persistence -------------------------------------------------------------------------

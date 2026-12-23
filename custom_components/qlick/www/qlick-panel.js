@@ -6,6 +6,7 @@
  */
 
 const TAG = "qlick-panel";
+const GLOBAL = "global"; // the scope that applies in every activity
 const LAST_REMOTE_KEY = "qlick.lastRemote";
 
 const STYLE = `
@@ -45,6 +46,7 @@ const STYLE = `
   .chip.bad { background: color-mix(in srgb, var(--error-color, #db4437) 18%, transparent); color: var(--error-color, #db4437);
     display: inline-flex; align-items: center; gap: 2px; font-weight: 500; }
   .chip.bad ha-icon { --mdc-icon-size: 14px; width: 14px; height: 14px; }
+  .chip.shared { background: none; border: 1px dashed var(--divider-color); }
   .chip.bound { background: color-mix(in srgb, var(--primary-color) 20%, transparent); color: var(--primary-text-color); }
   button {
     background: var(--primary-color); color: var(--text-primary-color, #fff);
@@ -119,7 +121,7 @@ class QlickPanel extends HTMLElement {
     this._narrow = false;
     this._hair = [];
     this._imp = null;
-    this._scope = "";
+    this._scope = GLOBAL;
     this._naming = null;
   }
 
@@ -187,6 +189,8 @@ class QlickPanel extends HTMLElement {
       eform: h("div", { hidden: true }),
       trigHold: h("div"),
       trigErr: h("div", { class: "error" }),
+      actHead: h("h4"),
+      actNote: h("div", { class: "note" }),
       actHold: h("div"),
       actErr: h("div", { class: "error" }),
       save: h("button", { onClick: () => this._save() }, "Save"),
@@ -210,7 +214,8 @@ class QlickPanel extends HTMLElement {
       h("h4", {}, "Trigger: what counts as this button being pressed"),
       e.trigHold,
       e.trigErr,
-      h("h4", {}, "Action: what runs when it is pressed"),
+      e.actHead,
+      e.actNote,
       e.actHold,
       e.actErr,
       h("div", { class: "row" }, e.save, e.revert, e.status)
@@ -350,7 +355,7 @@ class QlickPanel extends HTMLElement {
     this._closeImport();
     remember(id);
     this._button = null;
-    this._scope = "";
+    this._scope = GLOBAL;
     this._naming = null;
     this._loadDraft();
     const meta = this._remotes.find((r) => r.id === id);
@@ -526,6 +531,20 @@ class QlickPanel extends HTMLElement {
     return this._cfg?.activities || [];
   }
 
+  _activityName(id) {
+    return this._activities().find((a) => a.id === id)?.name || id;
+  }
+
+  _onPickScope(select) {
+    if (!this._canLeave()) {
+      select.value = this._scope;
+      return;
+    }
+    this._scope = select.value;
+    this._loadDraft();
+    this._renderAll();
+  }
+
   // Start naming a new activity (no id) or renaming an existing one.
   _startNaming(id) {
     const existing = this._activities().find((a) => a.id === id);
@@ -554,17 +573,23 @@ class QlickPanel extends HTMLElement {
       return;
     }
     this._naming = null;
-    if (!naming.id) this._scope = this._activities().find((a) => !before.has(a.id))?.id || this._scope;
+    // Go to the new activity, unless that would drop an edit in progress.
+    if (!naming.id && !this._dirty()) {
+      this._scope = this._activities().find((a) => !before.has(a.id))?.id || this._scope;
+      this._loadDraft();
+    }
     this._renderAll();
   }
 
   async _deleteActivity() {
     const activity = this._activities().find((a) => a.id === this._scope);
     if (!activity || this._busy) return;
+    if (!this._canLeave()) return;
     if (!window.confirm(`Delete the activity "${activity.name}" and what its buttons do in it?`)) return;
     this._busy = true;
-    await this._call({ type: "qlick/activity/delete", activity_id: activity.id });
+    if (await this._call({ type: "qlick/activity/delete", activity_id: activity.id })) this._scope = GLOBAL;
     this._busy = false;
+    this._loadDraft();
     this._renderAll();
   }
 
@@ -581,8 +606,8 @@ class QlickPanel extends HTMLElement {
     }
   }
 
-  async _pickButton(id) {
-    if (id === this._button) {
+  async _pickButton(id, scope = this._scope) {
+    if (id === this._button && scope === this._scope) {
       await this._refreshProblems();
       this._renderAll();
       return;
@@ -590,6 +615,7 @@ class QlickPanel extends HTMLElement {
     if (!this._canLeave()) return;
     await this._refreshProblems();
     this._button = id;
+    this._scope = scope;
     this._loadDraft();
     this._renderAll();
   }
@@ -603,7 +629,7 @@ class QlickPanel extends HTMLElement {
     } else {
       this._saved = {
         triggers: copy(this._cfg.bindings?.[this._button]),
-        actions: copy(this._cfg.mappings?.global?.[this._button]),
+        actions: copy(this._cfg.mappings?.[this._scope]?.[this._button]),
       };
     }
     this._draft = { triggers: copy(this._saved.triggers), actions: copy(this._saved.actions) };
@@ -636,7 +662,7 @@ class QlickPanel extends HTMLElement {
       }
     }
     if (!failed && !same(this._draft.actions, this._saved.actions)) {
-      if (await this._call({ type: "qlick/mapping/set", button: this._button, actions: this._draft.actions })) {
+      if (await this._call({ type: "qlick/mapping/set", button: this._button, scope: this._scope, actions: this._draft.actions })) {
         this._saved.actions = copy(this._draft.actions);
       } else {
         this._errors.action = this._errors.general;
@@ -661,7 +687,6 @@ class QlickPanel extends HTMLElement {
 
   _renderActivities() {
     const activities = this._activities();
-    if (!activities.some((a) => a.id === this._scope)) this._scope = activities[0]?.id || "";
     const box = this._els.acts;
     if (this._naming) {
       const { id, value, error } = this._naming;
@@ -679,17 +704,17 @@ class QlickPanel extends HTMLElement {
       input.focus();
       return;
     }
-    const select = h("select", { id: "activity", onChange: (ev) => { this._scope = ev.target.value; } },
+    const select = h("select", { id: "activity", onChange: (ev) => this._onPickScope(ev.target) },
+      h("option", { value: GLOBAL }, "Every activity"),
       ...activities.map((a) => h("option", { value: a.id }, a.name)));
     select.value = this._scope;
-    select.disabled = !activities.length;
-    const chosen = activities.length > 0;
+    const chosen = this._scope !== GLOBAL;
     box.replaceChildren(
-      h("label", { for: "activity" }, "Activity"), select,
+      h("label", { for: "activity" }, "Actions for"), select,
       h("button", { class: "secondary new", onClick: () => this._startNaming(null) }, "New"),
       h("button", { class: "secondary rename", disabled: !chosen, onClick: () => this._startNaming(this._scope) }, "Rename"),
       h("button", { class: "secondary delete", disabled: !chosen, onClick: () => this._deleteActivity() }, "Delete"),
-      ...(activities.length ? [] : [h("span", { class: "note" }, "No activities yet.")]));
+      ...(activities.length ? [] : [h("span", { class: "note" }, "No activities yet. A remote is off until one is started, and while it is off its actions do not run.")]));
   }
 
   _renderProblems() {
@@ -698,9 +723,10 @@ class QlickPanel extends HTMLElement {
     this._els.problems.replaceChildren(
       ...problems.map((p) => {
         const def = buttons.find((b) => b.id === p.button);
-        const line = `${def ? def.label : p.button}: ${p.text}`;
+        const where = p.scope && p.scope !== GLOBAL ? ` in ${this._activityName(p.scope)}` : "";
+        const line = `${def ? def.label : p.button}${where}: ${p.text}`;
         if (!def) return h("div", { class: "banner", "data-problem": p.category }, line);
-        const open = () => this._pickButton(p.button);
+        const open = () => this._pickButton(p.button, p.scope || this._scope);
         return h("div", {
           class: "banner link", role: "button", tabindex: "0", "data-problem": p.category,
           onClick: open,
@@ -713,7 +739,8 @@ class QlickPanel extends HTMLElement {
   _renderButtons() {
     const remote = this._cfg.remote || { buttons: [], groups: [] };
     const bindings = this._cfg.bindings || {};
-    const mappings = this._cfg.mappings?.global || {};
+    const own = this._cfg.mappings?.[this._scope] || {};
+    const shared = this._cfg.mappings?.[GLOBAL] || {};
     const problemFor = new Map();
     for (const p of this._cfg.problems || []) problemFor.set(p.where, [...(problemFor.get(p.where) || []), p]);
     this._els.bhead.textContent = `Buttons on ${this._cfg.name}`;
@@ -733,7 +760,11 @@ class QlickPanel extends HTMLElement {
           return has ? h("span", { class: `chip ${cls}`.trim(), title }, text) : null;
         };
         chips.push(pill("trigger", !!bindings[b.id]?.length, bad("bindings"), "bound", "A trigger is set"));
-        chips.push(pill("action", !!mappings[b.id]?.length, bad("mappings.global"), "", "An action is set"));
+        if (own[b.id]?.length || this._scope === GLOBAL) {
+          chips.push(pill("action", !!own[b.id]?.length, bad(`mappings.${this._scope}`), "", "An action is set"));
+        } else {
+          chips.push(pill("every activity", !!shared[b.id]?.length, bad(`mappings.${GLOBAL}`), "shared", "Runs its action for every activity"));
+        }
         out.push(
           h(
             "div",
@@ -757,6 +788,12 @@ class QlickPanel extends HTMLElement {
       return;
     }
     e.ehead.textContent = `${def.label} on ${this._cfg.name}`;
+    const inActivity = this._scope !== GLOBAL;
+    e.actHead.textContent = `Action: what runs when it is pressed, ${inActivity ? `in ${this._activityName(this._scope)}` : "in every activity"}`;
+    const shared = !!this._cfg.mappings?.[GLOBAL]?.[this._button]?.length;
+    e.actNote.textContent = !inActivity
+      ? "An activity can have its own action for this button, which then runs instead."
+      : shared && !this._draft.actions.length ? "Nothing is set here, so the action for every activity runs." : "";
     e.trigErr.textContent = this._errors.trigger;
     e.actErr.textContent = this._errors.action;
     const dirty = this._dirty();

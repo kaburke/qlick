@@ -11,6 +11,14 @@ def run(coro):
     return asyncio.run(coro)
 
 
+def on(remote):
+    """The same remote, switched on. Gives it an activity if it has none."""
+    if remote.current_activity is None:
+        activity = remote.default_activity or remote.add_activity("On")
+        remote.activate(activity.id)
+    return remote
+
+
 class FakeScript:
     def __init__(self, name, actions):
         self.name = name

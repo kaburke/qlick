@@ -81,8 +81,8 @@ const check = (name, cond, extra = "") => {
           }
           case "qlick/mapping/set": {
             if (JSON.stringify(msg.actions).includes("bad")) fail("mappings.global." + msg.button + ": not a valid action");
-            const c = cfgs[msg.remote_id];
-            if (msg.actions.length) c.mappings.global[msg.button] = msg.actions; else delete c.mappings.global[msg.button];
+            const m = (cfgs[msg.remote_id].mappings[msg.scope] ||= {});
+            if (msg.actions.length) m[msg.button] = msg.actions; else delete m[msg.button];
             return out();
           }
         }
@@ -107,7 +107,7 @@ const check = (name, cond, extra = "") => {
   const fire = (i, value) => q(`${sels}[${i}].dispatchEvent(new CustomEvent("value-changed", { detail: { value: ${JSON.stringify(value)} }, bubbles: true }))`);
 
   let r = await q(`(() => { const r = ${root};
-    return { title: r.querySelector("h1").textContent, opts: [...r.querySelectorAll("select option")].map(o => o.textContent),
+    return { title: r.querySelector("h1").textContent, opts: [...r.querySelectorAll("#remote option")].map(o => o.textContent),
       buttons: r.querySelectorAll(".item").length, selectors: r.querySelectorAll("ha-selector").length,
       model: r.querySelector(".pick .note").textContent, empty: r.querySelector(".empty").hidden }; })()`);
   check("panel renders the remotes and the first one's buttons", r.title === "Qlick" && r.opts.join("|") === "Lounge|Bedroom" && r.buttons === 40, JSON.stringify(r));
@@ -237,6 +237,7 @@ const check = (name, cond, extra = "") => {
   // ---- activities (remote r2 is open; it has none) ----
   const acts = `${root}.querySelector(".acts")`;
   const act = (cls) => `${acts}.querySelector("button.${cls}")`;
+  const pickScope = async (id) => { await q(`(() => { const s = ${acts}.querySelector("select"); s.value = ${JSON.stringify(id)}; s.dispatchEvent(new Event("change")); })()`); await wait(50); };
   const typeName = (text) => q(`(() => { const i = ${acts}.querySelector("input"); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event("input")); })()`);
   r = await q(`({ ren: ${act("rename")}.disabled, del: ${act("delete")}.disabled, fresh: ${act("new")}.disabled, text: ${acts}.textContent })`);
   check("without activities only New is available", r.ren && r.del && !r.fresh && r.text.includes("No activities yet"), JSON.stringify(r));
@@ -259,6 +260,42 @@ const check = (name, cond, extra = "") => {
   r = await q(`window.__cfgs.r2.activities.length`);
   await q(`window.__answers.confirm = true; ${act("delete")}.click()`); await wait(50);
   check("Delete asks first, then removes the chosen activity", r === 2 && (await q(`window.__cfgs.r2.activities.map(a => a.id).join()`)) === "watch_tv", String(r));
+
+  // ---- an action per activity (r2 has Watch TV) ----
+  const save = async () => { await q(`[...${root}.querySelectorAll("section .row button")].find(b => b.textContent === "Save").click()`); await wait(100); };
+  const chips = (b) => q(`[...${root}.querySelectorAll('.item[data-button="${b}"] .chip')].map(c => c.className + ":" + c.textContent).join("|")`);
+  await q(`window.__cfgs.r2.bindings = {}; window.__cfgs.r2.mappings.global = { mute: [{ action: "g.g" }] }; window.__cfgs.r2.problems = [];`);
+  await q(`${root}.querySelector("#remote").value = "r1"; ${root}.querySelector("#remote").dispatchEvent(new Event("change"))`); await wait(100);
+  await q(`${root}.querySelector("#remote").value = "r2"; ${root}.querySelector("#remote").dispatchEvent(new Event("change"))`); await wait(100);
+  await q(`${root}.querySelector('.item[data-button="mute"]').click()`); await wait(50);
+  r = await q(`({ scope: ${acts}.querySelector("select").value, act: JSON.stringify(${sels}[1].value), del: ${act("delete")}.disabled })`);
+  check("a remote opens on Every activity, which cannot be deleted", r.scope === "global" && r.act.includes("g.g") && r.del === true, JSON.stringify(r));
+  await pickScope("watch_tv");
+  r = await q(`({ act: JSON.stringify(${sels}[1].value), text: ${root}.querySelectorAll("section")[1].textContent })`);
+  check("in an activity the action starts empty and says the shared one runs", r.act === "[]" && r.text.includes("in Watch TV") && r.text.includes("the action for every activity runs"), JSON.stringify(r));
+  check("the button list shows it runs the shared action", (await chips("mute")) === "chip shared:every activity", await chips("mute"));
+  await fire(1, [{ action: "w.w" }]);
+  await q(`window.__answers.confirm = false`); await pickScope("global");
+  r = await q(`${acts}.querySelector("select").value`);
+  await q(`window.__answers.confirm = true`);
+  check("declining the discard prompt keeps the activity", r === "watch_tv", r);
+  await save();
+  sent = await q(`window.__calls.at(-1)`);
+  check("Save sends the activity as the scope", sent.type === "qlick/mapping/set" && sent.scope === "watch_tv" && sent.button === "mute", JSON.stringify(sent));
+  r = await q(`JSON.stringify(window.__cfgs.r2.mappings)`);
+  check("and the shared action is untouched", r === JSON.stringify({ global: { mute: [{ action: "g.g" }] }, watch_tv: { mute: [{ action: "w.w" }] } }), r);
+  check("the button now has its own action", (await chips("mute")) === "chip :action" || (await chips("mute")) === "chip:action", await chips("mute"));
+  await pickScope("global");
+  await q(`window.__cfgs.r2.problems = [{ where: "mappings.watch_tv.mute", button: "mute", kind: "action", scope: "watch_tv", category: "bad", text: "bad action" }]`);
+  await q(`${root}.querySelector('.item[data-button="off"]').click()`); await wait(100);
+  r = await q(`${root}.querySelector(".banner[data-problem]").textContent`);
+  await q(`${root}.querySelector(".banner.link").click()`); await wait(100);
+  sent = await q(`({ scope: ${acts}.querySelector("select").value, sel: ${root}.querySelector(".item.sel").getAttribute("data-button") })`);
+  check("a problem names its activity, and clicking it goes there", r === "Mute in Watch TV: bad action" && sent.scope === "watch_tv" && sent.sel === "mute", JSON.stringify([r, sent]));
+  await q(`window.__cfgs.r2.problems = []`);
+  await q(`${act("delete")}.click()`); await wait(100);
+  r = await q(`({ scope: ${acts}.querySelector("select").value, act: JSON.stringify(${sels}[1].value) })`);
+  check("deleting the chosen activity goes back to Every activity", r.scope === "global" && r.act.includes("g.g"), JSON.stringify(r));
 
   // The sidebar icon script: loaded in a fresh page, as Home Assistant loads it on every page.
   const ICON = fs.readFileSync(path.join(ROOT, "www", "qlick-icon.js"), "utf8");
