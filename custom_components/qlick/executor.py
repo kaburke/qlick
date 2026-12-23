@@ -74,9 +74,15 @@ class Executor:
         if entry is not None:
             await self._adapter.unload_script(entry[1])
 
+    async def discard_scope(self, remote_id: str, scope: str) -> None:
+        """Drop every script kept for one scope of a remote."""
+        await self._discard_under(f"{remote_id}/{scope}/")
+
     async def discard_remote(self, remote_id: str) -> None:
         """Drop every script kept for one remote."""
-        prefix = f"{remote_id}/"
+        await self._discard_under(f"{remote_id}/")
+
+    async def _discard_under(self, prefix: str) -> None:
         for owner in [o for o in self._scripts if o.startswith(prefix)]:
             await self.discard(owner)
 

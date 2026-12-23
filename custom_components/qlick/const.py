@@ -17,7 +17,7 @@ PANEL_ICON = f"{ICON_PREFIX}:remote"
 PANEL_ICON_FALLBACK = "mdi:remote"
 
 STORAGE_KEY = DOMAIN
-STORAGE_VERSION = 1
+STORAGE_VERSION = 2
 SAVE_DELAY = 1  # seconds; a burst of edits makes one disk write
 
 # Mappings run queued, so every press runs, in the order tapped.

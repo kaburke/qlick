@@ -118,6 +118,62 @@ async def ws_mapping_set(hass: HomeAssistant, connection: Any, msg: dict) -> Non
         )
 
 
+@websocket_api.websocket_command(
+    {"type": f"{DOMAIN}/activity/add", "remote_id": str, "name": str}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_activity_add(hass: HomeAssistant, connection: Any, msg: dict) -> None:
+    if (found := _find(hass, connection, msg)) is not None:
+        qlick, remote, name = found
+        await _change(
+            qlick,
+            remote,
+            name,
+            connection,
+            msg,
+            lambda: qlick.configurator.add_activity(remote, msg["name"]),
+        )
+
+
+@websocket_api.websocket_command(
+    {"type": f"{DOMAIN}/activity/rename", "remote_id": str, "activity_id": str, "name": str}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_activity_rename(hass: HomeAssistant, connection: Any, msg: dict) -> None:
+    if (found := _find(hass, connection, msg)) is not None:
+        qlick, remote, name = found
+        await _change(
+            qlick,
+            remote,
+            name,
+            connection,
+            msg,
+            lambda: qlick.configurator.rename_activity(
+                remote, msg["activity_id"], msg["name"]
+            ),
+        )
+
+
+@websocket_api.websocket_command(
+    {"type": f"{DOMAIN}/activity/delete", "remote_id": str, "activity_id": str}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_activity_delete(hass: HomeAssistant, connection: Any, msg: dict) -> None:
+    if (found := _find(hass, connection, msg)) is not None:
+        qlick, remote, name = found
+        await _change(
+            qlick,
+            remote,
+            name,
+            connection,
+            msg,
+            lambda: qlick.configurator.delete_activity(remote, msg["activity_id"]),
+        )
+
+
 @websocket_api.websocket_command({"type": f"{DOMAIN}/hair/remotes"})
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -175,4 +231,7 @@ COMMANDS = (
     ws_remote_get,
     ws_binding_set,
     ws_mapping_set,
+    ws_activity_add,
+    ws_activity_rename,
+    ws_activity_delete,
 )

@@ -106,5 +106,26 @@ class Configurator:
         self._persistence.save(remote.id, remote.to_config())
         self._clear(remote.id, f"mappings.{scope}.{button}")
 
+    async def add_activity(self, remote: QlickRemote, name: str) -> None:
+        remote.add_activity(name)
+        self._persistence.save(remote.id, remote.to_config())
+
+    async def rename_activity(self, remote: QlickRemote, activity_id: str, name: str) -> None:
+        remote.rename_activity(activity_id, name)
+        self._persistence.save(remote.id, remote.to_config())
+
+    async def delete_activity(self, remote: QlickRemote, activity_id: str) -> None:
+        """Delete an activity with its own mappings.
+
+        Home Assistant has nothing to refuse here, so the commit comes first. The
+        scripts go last: once the mappings are gone, no press can build them again.
+        """
+        remote.delete_activity(activity_id)
+        self._persistence.save(remote.id, remote.to_config())
+        problems = self._problems.get(remote.id, {})
+        for where in [w for w in problems if w.startswith(f"mappings.{activity_id}.")]:
+            del problems[where]
+        await self._executor.discard_scope(remote.id, activity_id)
+
     def _clear(self, remote_id: str, where: str) -> None:
         self._problems.get(remote_id, {}).pop(where, None)

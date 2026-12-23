@@ -27,7 +27,7 @@ const check = (name, cond, extra = "") => {
     window.__answers = { confirm: true };
     window.__dialogs = [];
     window.confirm = (t) => { window.__dialogs.push(t); return window.__answers.confirm; };
-    const mk = (id, name) => ({ id, name, remote: model, bindings: {}, mappings: { global: {} }, problems: [] });
+    const mk = (id, name) => ({ id, name, remote: model, activities: [], bindings: {}, mappings: { global: {} }, problems: [] });
     const cfgs = { r1: mk("r1", "Lounge"), r2: mk("r2", "Bedroom") };
     cfgs.r1.bindings.vol_up = [{ trigger: "button.pressed" }];
     cfgs.r1.mappings.global.vol_up = [{ action: "media_player.volume_up" }];
@@ -49,6 +49,20 @@ const check = (name, cond, extra = "") => {
               { id: "r1", name: "Lounge", model: "harmony_one", model_name: "Logitech Harmony One" },
               { id: "r2", name: "Bedroom", model: "harmony_one", model_name: "Logitech Harmony One" } ] };
           case "qlick/remote/get": return out();
+          case "qlick/activity/add": {
+            if (!msg.name.trim()) fail("An activity needs a name.");
+            cfgs[msg.remote_id].activities.push({ id: msg.name.toLowerCase().replace(/ /g, "_"), name: msg.name });
+            return out();
+          }
+          case "qlick/activity/rename":
+            cfgs[msg.remote_id].activities.find((a) => a.id === msg.activity_id).name = msg.name;
+            return out();
+          case "qlick/activity/delete": {
+            const c = cfgs[msg.remote_id];
+            c.activities = c.activities.filter((a) => a.id !== msg.activity_id);
+            delete c.mappings[msg.activity_id];
+            return out();
+          }
           case "qlick/hair/remotes": return { remotes: window.__hair };
           case "qlick/hair/propose": return { matches: { play: "event.p", num_5: "event.f" } };
           case "qlick/hair/import": {
@@ -219,6 +233,32 @@ const check = (name, cond, extra = "") => {
 
   r = await q(`(() => { try { return localStorage.getItem("qlick.lastRemote"); } catch (e) { return "unavailable"; } })()`);
   check("the chosen remote is remembered (or storage is unavailable without a crash)", r === "r2" || r === "unavailable", String(r));
+
+  // ---- activities (remote r2 is open; it has none) ----
+  const acts = `${root}.querySelector(".acts")`;
+  const act = (cls) => `${acts}.querySelector("button.${cls}")`;
+  const typeName = (text) => q(`(() => { const i = ${acts}.querySelector("input"); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event("input")); })()`);
+  r = await q(`({ ren: ${act("rename")}.disabled, del: ${act("delete")}.disabled, fresh: ${act("new")}.disabled, text: ${acts}.textContent })`);
+  check("without activities only New is available", r.ren && r.del && !r.fresh && r.text.includes("No activities yet"), JSON.stringify(r));
+  await q(`${act("new")}.click()`);
+  await typeName(" ");
+  await q(`${act("ok")}.click()`); await wait(50);
+  r = await q(`({ err: ${acts}.querySelector(".error")?.textContent, open: !!${acts}.querySelector("input") })`);
+  check("a refused name shows why and keeps the field open", r.open && r.err === "An activity needs a name.", JSON.stringify(r));
+  await typeName("Watch TV");
+  await q(`${acts}.querySelector("input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }))`); await wait(50);
+  await q(`${act("new")}.click()`); await typeName("Music"); await q(`${act("ok")}.click()`); await wait(50);
+  r = await q(`(() => { const s = ${acts}.querySelector("select"); return { opts: [...s.options].map(o => o.textContent).filter(t => ["Watch TV", "Music"].includes(t)).join("|"), sel: s.value }; })()`);
+  check("new activities are listed and the newest is chosen", r.opts === "Watch TV|Music" && r.sel === "music", JSON.stringify(r));
+  await q(`${act("rename")}.click()`);
+  r = await q(`${acts}.querySelector("input").value`);
+  await typeName("Radio"); await q(`${act("ok")}.click()`); await wait(50);
+  let sent = await q(`window.__calls.at(-1)`);
+  check("Rename starts from the current name and keeps the id", r === "Music" && sent.activity_id === "music" && sent.name === "Radio", JSON.stringify([r, sent]));
+  await q(`window.__answers.confirm = false; ${act("delete")}.click()`); await wait(50);
+  r = await q(`window.__cfgs.r2.activities.length`);
+  await q(`window.__answers.confirm = true; ${act("delete")}.click()`); await wait(50);
+  check("Delete asks first, then removes the chosen activity", r === 2 && (await q(`window.__cfgs.r2.activities.map(a => a.id).join()`)) === "watch_tv", String(r));
 
   // The sidebar icon script: loaded in a fresh page, as Home Assistant loads it on every page.
   const ICON = fs.readFileSync(path.join(ROOT, "www", "qlick-icon.js"), "utf8");

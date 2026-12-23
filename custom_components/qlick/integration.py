@@ -173,6 +173,7 @@ class Qlick:
             "id": remote.id,
             "name": name,
             "remote": remote.definition.to_payload(),
+            "activities": [a.to_dict() for a in remote.activities()],
             "bindings": remote.bindings(),
             "mappings": remote.mappings(),
             "problems": problems,

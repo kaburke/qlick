@@ -1,0 +1,175 @@
+"""Activities: the model, storage, the Configurator and the panel's commands."""
+
+import pytest
+from fakes import run
+from test_model import tiny
+from test_runtime import GOOD, build, make_qlick
+from test_wiring import Connection, entry, hass_with
+
+from qlick import websocket_api
+from qlick.activity import new_id
+from qlick.errors import ConfigError
+from qlick.persistence import migrate
+from qlick.qlick_remote import QlickRemote
+
+
+def remote_with(*names, config=None):
+    remote = QlickRemote("r1", tiny(), config)
+    for name in names:
+        remote.add_activity(name)
+    return remote
+
+
+def names(remote):
+    return [a.name for a in remote.activities()]
+
+
+# -- the model ---------------------------------------------------------------------------
+
+
+def test_adding_keeps_the_order_and_makes_readable_ids():
+    remote = remote_with("Watch TV", "  Play   Xbox ")
+    assert [(a.id, a.name) for a in remote.activities()] == [
+        ("watch_tv", "Watch TV"),
+        ("play_xbox", "Play Xbox"),
+    ]
+
+
+def test_an_id_never_repeats_and_is_never_the_global_scope():
+    assert new_id("Global", []) == "global_2"
+    assert new_id("Watch TV!", ["watch_tv"]) == "watch_tv_2"
+    assert new_id("Télé", []) == "tele"
+    assert new_id("映画", []) == "activity"
+
+
+def test_a_name_must_be_there_and_be_unique():
+    remote = remote_with("Watch TV")
+    for bad in ("", "   ", None, 5, "watch tv", "watch_tv"):
+        with pytest.raises(ConfigError):
+            remote.add_activity(bad)
+    assert names(remote) == ["Watch TV"]
+
+
+def test_renaming_keeps_the_id_and_can_change_only_the_case():
+    remote = remote_with("Watch TV", "Music")
+    remote.rename_activity("watch_tv", "watch tv")
+    remote.rename_activity("watch_tv", "Television")
+    assert remote.activity("watch_tv").name == "Television"
+    with pytest.raises(ConfigError):
+        remote.rename_activity("watch_tv", "music")
+    with pytest.raises(ConfigError):
+        remote.rename_activity("nope", "Anything")
+    assert names(remote) == ["Television", "Music"]
+
+
+def test_an_old_id_cannot_be_taken_as_another_activitys_name():
+    remote = remote_with("Watch TV")
+    remote.rename_activity("watch_tv", "Television")
+    with pytest.raises(ConfigError):
+        remote.add_activity("watch_tv")
+    assert remote.add_activity("Watch TV").id == "watch_tv_2"
+
+
+def test_deleting_removes_only_that_activity_and_its_mappings():
+    config = {
+        "activities": [{"id": "tv", "name": "TV"}, {"id": "music", "name": "Music"}],
+        "mappings": {"global": {"a": GOOD}, "tv": {"a": GOOD}, "music": {"b": GOOD}},
+    }
+    remote = remote_with(config=config)
+    remote.delete_activity("tv")
+    assert names(remote) == ["Music"]
+    assert set(remote.mappings()) == {"global", "music"}
+    with pytest.raises(ConfigError):
+        remote.delete_activity("tv")
+
+
+def test_activities_round_trip_and_junk_is_left_out():
+    remote = remote_with("Watch TV", "Music")
+    assert QlickRemote("r1", tiny(), remote.to_config()).activities() == remote.activities()
+    junk = [5, {}, {"id": "a.b", "name": "X"}, {"id": "global", "name": "X"}, {"id": "ok", "name": " "},
+            {"id": "ok", "name": "Fine"}, {"id": "ok", "name": "Again"}]
+    assert names(remote_with(config={"activities": junk})) == ["Fine"]
+
+
+def test_mappings_of_an_activity_that_is_not_there_are_left_out():
+    assert remote_with(config={"mappings": {"gone": {"a": GOOD}}}).mappings() == {}
+
+
+# -- storage --------------------------------------------------------------------------------
+
+
+def test_version_1_data_gains_activities_and_loses_nothing():
+    section = {"version": 1, "bindings": {"a": [{"trigger": "t"}]}, "mappings": {"global": {"a": GOOD}}}
+    data = migrate(1, {"version": 1, "remotes": {"r1": section}})
+    assert data == {
+        "version": 2,
+        "remotes": {
+            "r1": {
+                "version": 2,
+                "activities": [],
+                "bindings": {"a": [{"trigger": "t"}]},
+                "mappings": {"global": {"a": GOOD}},
+            }
+        },
+    }
+    assert QlickRemote("r1", tiny(), data["remotes"]["r1"]).to_config() == data["remotes"]["r1"]
+
+
+def test_current_and_odd_data_pass_through_migration():
+    assert migrate(2, {"remotes": {"r1": {"x": 1}}}) == {"remotes": {"r1": {"x": 1}}}
+    assert migrate(1, {"remotes": "junk"})["remotes"] == "junk"
+
+
+# -- the Configurator --------------------------------------------------------------------------
+
+
+def test_each_change_is_saved_and_a_refused_one_is_not():
+    _a, store, persistence, *_, configurator = build()
+    remote = remote_with()
+    run(configurator.add_activity(remote, "TV"))
+    run(configurator.rename_activity(remote, "tv", "Telly"))
+    assert persistence.get("r1")["activities"] == [{"id": "tv", "name": "Telly"}]
+    saved = len(store.delayed)
+    for change in (
+        configurator.add_activity(remote, "telly"),
+        configurator.rename_activity(remote, "nope", "X"),
+        configurator.delete_activity(remote, "nope"),
+    ):
+        with pytest.raises(ConfigError):
+            run(change)
+    assert len(store.delayed) == saved
+
+
+def test_deleting_drops_that_activitys_scripts_and_problems():
+    adapter, _s, persistence, _e, _co, _l, configurator = build()
+    config = {
+        "activities": [{"id": "tv", "name": "TV"}],
+        "mappings": {"global": {"a": GOOD}, "tv": {"a": GOOD, "b": [{"action": "bad.x"}]}},
+    }
+    remote = remote_with(config=config)
+    run(configurator.activate(remote))
+    assert [p["where"] for p in configurator.problems("r1")] == ["mappings.tv.b"]
+    run(configurator.delete_activity(remote, "tv"))
+    assert configurator.problems("r1") == []
+    assert [s.name for s in adapter.scripts if s.unloaded] == ["Qlick r1/tv/a"]
+    assert persistence.get("r1")["mappings"] == {"global": {"a": GOOD}}
+
+
+# -- the panel's commands -------------------------------------------------------------------------
+
+
+def test_the_commands_add_rename_and_delete():
+    q, *_ = make_qlick()
+    run(q.async_add_remote("r1", "tiny"))
+    hass, conn = hass_with(entry("r1"), qlick=q), Connection()
+
+    def send(command, **msg):
+        run(command(hass, conn, {"id": 1, "remote_id": "r1", **msg}))
+
+    send(websocket_api.ws_activity_add, name="TV")
+    send(websocket_api.ws_activity_rename, activity_id="tv", name="Telly")
+    assert conn.results[-1][1]["activities"] == [{"id": "tv", "name": "Telly"}]
+    send(websocket_api.ws_activity_add, name="Telly")
+    assert conn.errors[-1][1] == "invalid_config"
+    send(websocket_api.ws_activity_delete, activity_id="tv")
+    assert conn.results[-1][1]["activities"] == []

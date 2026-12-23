@@ -1,4 +1,4 @@
-"""QlickRemote: one remote's buttons, trigger bindings and mappings.
+"""QlickRemote: one remote's buttons, trigger bindings, activities and mappings.
 
 An object: it encapsulates a data structure (its configuration) together with the
 methods that change it, and it owns that data's invariants. It does no I/O. It
@@ -7,13 +7,13 @@ does not register triggers, run actions or save anything; other objects do that.
 Stored configuration (one per remote):
 
     {
-      "version": 1,
+      "version": 2,
+      "activities": [{"id": "watch_tv", "name": "Watch TV"}, ...],
       "bindings": {"vol_up": [<trigger in the editor's format>, ...]},
       "mappings": {"global": {"vol_up": [<action>, ...]}}
     }
 
-Iteration 1 has only the "global" scope. Activities add more scopes later; the
-stored shape already has room for them.
+A mapping's scope is "global" or the id of one of the remote's activities.
 """
 
 from __future__ import annotations
@@ -21,11 +21,12 @@ from __future__ import annotations
 import copy
 from typing import Any, NamedTuple
 
-from .const import GLOBAL
+from .activity import Activity, clean_name, new_id, parse_activities
+from .const import GLOBAL, STORAGE_VERSION
 from .definition import RemoteDefinition
 from .errors import ConfigError
 
-CONFIG_VERSION = 1
+CONFIG_VERSION = STORAGE_VERSION
 
 
 class Resolved(NamedTuple):
@@ -36,7 +37,7 @@ class Resolved(NamedTuple):
 
 
 def empty_config() -> dict[str, Any]:
-    return {"version": CONFIG_VERSION, "bindings": {}, "mappings": {}}
+    return {"version": CONFIG_VERSION, "activities": [], "bindings": {}, "mappings": {}}
 
 
 def _is_step_list(value: Any) -> bool:
@@ -48,6 +49,8 @@ def normalise_config(data: Any) -> dict[str, Any]:
     cfg = empty_config()
     if not isinstance(data, dict):
         return cfg
+    cfg["activities"] = [a.to_dict() for a in parse_activities(data.get("activities"))]
+    scopes = {GLOBAL, *(a["id"] for a in cfg["activities"])}
     bindings = data.get("bindings")
     if isinstance(bindings, dict):
         cfg["bindings"] = {
@@ -56,7 +59,7 @@ def normalise_config(data: Any) -> dict[str, Any]:
     mappings = data.get("mappings")
     if isinstance(mappings, dict):
         for scope, buttons in mappings.items():
-            if not isinstance(buttons, dict):
+            if scope not in scopes or not isinstance(buttons, dict):
                 continue
             kept = {
                 str(b): copy.deepcopy(a)
@@ -80,6 +83,7 @@ class QlickRemote:
         cfg = normalise_config(config)
         self._id = remote_id
         self._definition = definition
+        self._activities: list[Activity] = parse_activities(cfg["activities"])
         self._bindings: dict[str, list[dict[str, Any]]] = cfg["bindings"]
         self._mappings: dict[str, dict[str, list[dict[str, Any]]]] = cfg["mappings"]
 
@@ -96,6 +100,14 @@ class QlickRemote:
     def has_button(self, button: str) -> bool:
         return button in self._definition.button_ids
 
+    def activities(self) -> tuple[Activity, ...]:
+        """The remote's activities, in order."""
+        return tuple(self._activities)
+
+    def activity(self, activity_id: Any) -> Activity | None:
+        """The activity with this id, or None."""
+        return next((a for a in self._activities if a.id == activity_id), None)
+
     def bindings(self) -> dict[str, list[dict[str, Any]]]:
         """A copy of the trigger bindings, keyed by button id."""
         return copy.deepcopy(self._bindings)
@@ -108,6 +120,7 @@ class QlickRemote:
         """The configuration to save."""
         return {
             "version": CONFIG_VERSION,
+            "activities": [a.to_dict() for a in self._activities],
             "bindings": self.bindings(),
             "mappings": self.mappings(),
         }
@@ -130,6 +143,52 @@ class QlickRemote:
     # and a set_ method that checks again and then commits. Callers that must do
     # something else first (attach triggers, build a script) call check_, do it,
     # and then call set_, which cannot fail.
+
+    def _check_activity(self, activity_id: Any) -> Activity:
+        activity = self.activity(activity_id)
+        if activity is None:
+            raise ConfigError("That activity does not exist.", str(activity_id))
+        return activity
+
+    def _check_activity_name(self, name: Any, renaming: str | None = None) -> str:
+        """A usable name. It may not match another activity's name or id, because
+        an activity can be asked for by either."""
+        cleaned = clean_name(name)
+        if not cleaned:
+            raise ConfigError("An activity needs a name.")
+        for other in self._activities:
+            if other.id != renaming and cleaned.casefold() in (other.name.casefold(), other.id):
+                raise ConfigError(f"There is already an activity called {cleaned}.")
+        return cleaned
+
+    def check_add_activity(self, name: Any) -> Activity:
+        """The activity that adding this name would create."""
+        cleaned = self._check_activity_name(name)
+        taken = [t for a in self._activities for t in (a.id, a.name)]
+        return Activity(new_id(cleaned, taken), cleaned)
+
+    def add_activity(self, name: Any) -> Activity:
+        activity = self.check_add_activity(name)
+        self._activities.append(activity)
+        return activity
+
+    def check_rename_activity(self, activity_id: Any, name: Any) -> Activity:
+        """The activity as it would be after the rename. Its id stays the same."""
+        activity = self._check_activity(activity_id)
+        return Activity(activity.id, self._check_activity_name(name, renaming=activity.id))
+
+    def rename_activity(self, activity_id: Any, name: Any) -> None:
+        renamed = self.check_rename_activity(activity_id, name)
+        self._activities = [renamed if a.id == renamed.id else a for a in self._activities]
+
+    def check_delete_activity(self, activity_id: Any) -> Activity:
+        return self._check_activity(activity_id)
+
+    def delete_activity(self, activity_id: Any) -> None:
+        """Delete an activity and its own mappings."""
+        activity = self.check_delete_activity(activity_id)
+        self._activities = [a for a in self._activities if a.id != activity.id]
+        self._mappings.pop(activity.id, None)
 
     def _check_button(self, button: Any) -> str:
         if not isinstance(button, str) or not self.has_button(button):

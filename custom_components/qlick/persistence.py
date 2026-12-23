@@ -7,7 +7,7 @@ touches this file, so removing a remote must delete its section here.
 The store is passed in, so this class needs no Home Assistant code to be tested.
 Anything with `async_load`, `async_delay_save` and `async_save` works.
 
-    {"version": 1, "remotes": {"<remote id>": <that remote's configuration>}}
+    {"version": 2, "remotes": {"<remote id>": <that remote's configuration>}}
 """
 
 from __future__ import annotations
@@ -31,14 +31,23 @@ class StoreLike(Protocol):
 def migrate(old_version: int, data: dict[str, Any]) -> dict[str, Any]:
     """Bring stored data from an older version up to the current one.
 
-    Version 1 is the first shape, so there is nothing to upgrade yet. Each later
-    change to the stored shape adds a step here and a test that loads a sample.
+    Each change to the stored shape adds a step here and a test that loads a sample.
+
+    Version 1: bindings, and mappings with only the global scope.
+    Version 2: each remote also has a list of activities.
     """
     if old_version > STORAGE_VERSION:
         raise ConfigError(
             f"The saved Qlick data is version {old_version}, but this Qlick only "
             f"understands up to version {STORAGE_VERSION}. Update Qlick."
         )
+    if old_version < 2:
+        remotes = data.get("remotes")
+        for remote in remotes.values() if isinstance(remotes, dict) else ():
+            if isinstance(remote, dict):
+                remote.setdefault("activities", [])
+                remote["version"] = 2
+        data["version"] = 2
     return data
 
 

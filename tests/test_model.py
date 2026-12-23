@@ -223,7 +223,7 @@ def test_save_schedules_one_write_with_every_remote():
     p.save("r1", {"bindings": {"a": [1]}})
     p.save("r2", {"bindings": {}})
     data, delay = store.delayed[-1]
-    assert data["version"] == 1
+    assert data["version"] == 2
     assert set(data["remotes"]) == {"r1", "r2"}
     assert delay > 0
 
@@ -257,6 +257,5 @@ def test_deleting_something_that_is_not_there_writes_nothing():
 
 
 def test_data_from_a_newer_version_is_refused():
-    assert migrate(1, {"remotes": {}}) == {"remotes": {}}
     with pytest.raises(ConfigError, match="Update Qlick"):
         migrate(99, {})

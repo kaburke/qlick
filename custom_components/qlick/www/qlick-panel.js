@@ -23,7 +23,7 @@ const STYLE = `
   .note { color: var(--secondary-text-color); font-size: 0.9em; }
   .pick { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
   .pick label { font-weight: 500; }
-  select {
+  select, input {
     font: inherit; padding: 6px 8px; border-radius: 8px; min-width: 200px;
     border: 1px solid var(--divider-color); background: var(--card-background-color);
     color: var(--primary-text-color);
@@ -119,6 +119,8 @@ class QlickPanel extends HTMLElement {
     this._narrow = false;
     this._hair = [];
     this._imp = null;
+    this._scope = "";
+    this._naming = null;
   }
 
   set hass(hass) {
@@ -171,6 +173,7 @@ class QlickPanel extends HTMLElement {
       select: h("select", { onChange: () => this._onPickRemote() }),
       model: h("span", { class: "note" }),
       pick: h("div", { class: "pick", hidden: true }),
+      acts: h("div", { class: "pick acts", hidden: true }),
       empty: h("div", { class: "empty", hidden: true }),
       importBtn: h("button", { class: "secondary", hidden: true, onClick: () => this._toggleImport() }, "Import triggers from HAIR"),
       imp: h("div", { class: "card import", hidden: true }),
@@ -222,7 +225,7 @@ class QlickPanel extends HTMLElement {
     );
     this._root.append(
       h("header", {}, e.menuHold, h("h1", {}, "Qlick")),
-      h("main", {}, e.banner, e.pick, e.empty, e.imp, e.problems, e.content)
+      h("main", {}, e.banner, e.pick, e.acts, e.empty, e.imp, e.problems, e.content)
     );
     this._addMenuButton();
     await this._ensureEditors();
@@ -324,6 +327,7 @@ class QlickPanel extends HTMLElement {
     const e = this._els;
     e.empty.hidden = this._remotes.length > 0;
     e.pick.hidden = this._remotes.length === 0;
+    e.acts.hidden = this._remotes.length === 0;
     e.content.hidden = this._remotes.length === 0;
     if (!this._remotes.length) return;
     e.select.replaceChildren(...this._remotes.map((r) => h("option", { value: r.id }, r.name)));
@@ -346,6 +350,8 @@ class QlickPanel extends HTMLElement {
     this._closeImport();
     remember(id);
     this._button = null;
+    this._scope = "";
+    this._naming = null;
     this._loadDraft();
     const meta = this._remotes.find((r) => r.id === id);
     this._els.model.textContent = meta?.model_name || "";
@@ -514,6 +520,54 @@ class QlickPanel extends HTMLElement {
     this._busy = false;
   }
 
+  // -- activities ------------------------------------------------------------------
+
+  _activities() {
+    return this._cfg?.activities || [];
+  }
+
+  // Start naming a new activity (no id) or renaming an existing one.
+  _startNaming(id) {
+    const existing = this._activities().find((a) => a.id === id);
+    this._naming = { id: existing?.id || null, value: existing?.name || "", error: "" };
+    this._renderActivities();
+  }
+
+  _stopNaming() {
+    this._naming = null;
+    this._renderActivities();
+  }
+
+  async _saveName() {
+    const naming = this._naming;
+    if (!naming || this._busy) return;
+    this._busy = true;
+    const before = new Set(this._activities().map((a) => a.id));
+    const ok = await this._call(naming.id
+      ? { type: "qlick/activity/rename", activity_id: naming.id, name: naming.value }
+      : { type: "qlick/activity/add", name: naming.value });
+    this._busy = false;
+    if (!ok) {
+      naming.error = this._errors.general;
+      this._setGeneral("");
+      this._renderActivities();
+      return;
+    }
+    this._naming = null;
+    if (!naming.id) this._scope = this._activities().find((a) => !before.has(a.id))?.id || this._scope;
+    this._renderAll();
+  }
+
+  async _deleteActivity() {
+    const activity = this._activities().find((a) => a.id === this._scope);
+    if (!activity || this._busy) return;
+    if (!window.confirm(`Delete the activity "${activity.name}" and what its buttons do in it?`)) return;
+    this._busy = true;
+    await this._call({ type: "qlick/activity/delete", activity_id: activity.id });
+    this._busy = false;
+    this._renderAll();
+  }
+
   // -- selection -----------------------------------------------------------------
 
   // Problems can appear while the panel is open (an entity is deleted or disabled), so
@@ -599,9 +653,43 @@ class QlickPanel extends HTMLElement {
 
   _renderAll() {
     if (!this._cfg) return;
+    this._renderActivities();
     this._renderProblems();
     this._renderButtons();
     this._renderEditorState();
+  }
+
+  _renderActivities() {
+    const activities = this._activities();
+    if (!activities.some((a) => a.id === this._scope)) this._scope = activities[0]?.id || "";
+    const box = this._els.acts;
+    if (this._naming) {
+      const { id, value, error } = this._naming;
+      const input = h("input", { id: "activity-name", value, placeholder: "Watch TV", maxlength: 60,
+        onInput: (ev) => { this._naming.value = ev.target.value; },
+        onKeydown: (ev) => {
+          if (ev.key === "Enter") this._saveName();
+          else if (ev.key === "Escape") this._stopNaming();
+        } });
+      box.replaceChildren(
+        h("label", { for: "activity-name" }, id ? "Rename activity" : "New activity"), input,
+        h("button", { class: "ok", onClick: () => this._saveName() }, id ? "Rename" : "Add"),
+        h("button", { class: "secondary", onClick: () => this._stopNaming() }, "Cancel"),
+        ...(error ? [h("span", { class: "error" }, error)] : []));
+      input.focus();
+      return;
+    }
+    const select = h("select", { id: "activity", onChange: (ev) => { this._scope = ev.target.value; } },
+      ...activities.map((a) => h("option", { value: a.id }, a.name)));
+    select.value = this._scope;
+    select.disabled = !activities.length;
+    const chosen = activities.length > 0;
+    box.replaceChildren(
+      h("label", { for: "activity" }, "Activity"), select,
+      h("button", { class: "secondary new", onClick: () => this._startNaming(null) }, "New"),
+      h("button", { class: "secondary rename", disabled: !chosen, onClick: () => this._startNaming(this._scope) }, "Rename"),
+      h("button", { class: "secondary delete", disabled: !chosen, onClick: () => this._deleteActivity() }, "Delete"),
+      ...(activities.length ? [] : [h("span", { class: "note" }, "No activities yet.")]));
   }
 
   _renderProblems() {
