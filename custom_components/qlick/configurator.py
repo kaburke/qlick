@@ -28,7 +28,7 @@ from .executor import Executor, owner_for
 from .listener import Listener
 from .persistence import Persistence
 from .problems import make_problem
-from .qlick_remote import QlickRemote
+from .qlick_remote import QlickRemote, switch_target
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -48,16 +48,18 @@ class Configurator:
         """Make a remote's saved configuration live."""
         problems: dict[str, dict[str, str]] = {}
         for scope, buttons in remote.mappings().items():
-            for button, actions in buttons.items():
+            for button, mapping in buttons.items():
                 where = f"mappings.{scope}.{button}"
                 if not remote.has_button(button):
                     message = "That button is not on this remote."
                     _LOGGER.warning("Skipping %s: %s", where, message)
                     problems[where] = {"category": "not_on_remote", "message": message}
                     continue
+                if switch_target(mapping) is not None:
+                    continue  # nothing to build
                 try:
                     await self._executor.validate(
-                        owner_for(remote.id, scope, button), actions
+                        owner_for(remote.id, scope, button), mapping
                     )
                 except ConfigError as err:
                     _LOGGER.warning("Skipping %s: %s", where, err.message)
@@ -105,6 +107,15 @@ class Configurator:
         remote.set_mapping(button, actions, scope)
         self._persistence.save(remote.id, remote.to_config())
         self._clear(remote.id, f"mappings.{scope}.{button}")
+
+    async def set_switch(
+        self, remote: QlickRemote, button: str, activity_id: str, scope: str = GLOBAL
+    ) -> None:
+        """Make a button switch to an activity instead of running an action list."""
+        remote.set_switch(button, activity_id, scope)
+        self._persistence.save(remote.id, remote.to_config())
+        self._clear(remote.id, f"mappings.{scope}.{button}")
+        await self._executor.discard(owner_for(remote.id, scope, button))
 
     async def add_activity(self, remote: QlickRemote, name: str) -> None:
         remote.add_activity(name)

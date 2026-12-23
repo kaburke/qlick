@@ -79,6 +79,9 @@ const check = (name, cond, extra = "") => {
             if (msg.triggers.length) c.bindings[msg.button] = msg.triggers; else delete c.bindings[msg.button];
             return out();
           }
+          case "qlick/mapping/switch":
+            (cfgs[msg.remote_id].mappings[msg.scope] ||= {})[msg.button] = { switch: msg.activity_id };
+            return out();
           case "qlick/mapping/set": {
             if (JSON.stringify(msg.actions).includes("bad")) fail("mappings.global." + msg.button + ": not a valid action");
             const m = (cfgs[msg.remote_id].mappings[msg.scope] ||= {});
@@ -272,7 +275,7 @@ const check = (name, cond, extra = "") => {
   check("a remote opens on Every activity, which cannot be deleted", r.scope === "global" && r.act.includes("g.g") && r.del === true, JSON.stringify(r));
   await pickScope("watch_tv");
   r = await q(`({ act: JSON.stringify(${sels}[1].value), text: ${root}.querySelectorAll("section")[1].textContent })`);
-  check("in an activity the action starts empty and says the shared one runs", r.act === "[]" && r.text.includes("in Watch TV") && r.text.includes("the action for every activity runs"), JSON.stringify(r));
+  check("in an activity the action starts empty and says the shared one runs", r.act === "[]" && r.text.includes("in Watch TV") && r.text.includes("what is set for every activity applies"), JSON.stringify(r));
   check("the button list shows it runs the shared action", (await chips("mute")) === "chip shared:every activity", await chips("mute"));
   await fire(1, [{ action: "w.w" }]);
   await q(`window.__answers.confirm = false`); await pickScope("global");
@@ -296,6 +299,29 @@ const check = (name, cond, extra = "") => {
   await q(`${act("delete")}.click()`); await wait(100);
   r = await q(`({ scope: ${acts}.querySelector("select").value, act: JSON.stringify(${sels}[1].value) })`);
   check("deleting the chosen activity goes back to Every activity", r.scope === "global" && r.act.includes("g.g"), JSON.stringify(r));
+
+  // ---- a button that switches activity (r2 has no activities left) ----
+  const choose = async (sel, value) => { await q(`(() => { const s = ${root}.querySelector("${sel}"); s.value = ${JSON.stringify(value)}; s.dispatchEvent(new Event("change")); })()`); await wait(20); };
+  r = await q(`${root}.querySelector('#kind option[value="switch"]').disabled`);
+  check("without activities a button cannot be made a switch", r === true, String(r));
+  for (const name of ["Watch TV", "Music"]) { await q(`${act("new")}.click()`); await typeName(name); await q(`${act("ok")}.click()`); await wait(50); }
+  await pickScope("global");
+  await choose("#kind", "switch"); await choose("#target", "music");
+  await choose("#kind", "actions");
+  r = await q(`({ act: JSON.stringify(${sels}[1].value), status: ${root}.querySelector("section .row .note").textContent })`);
+  check("changing to a switch and back loses nothing", r.act.includes("g.g") && r.status === "", JSON.stringify(r));
+  await choose("#kind", "switch"); await choose("#target", "music");
+  r = await q(`${sels}[1].parentElement.hidden`);
+  await save();
+  sent = await q(`window.__calls.at(-1)`);
+  check("a switch hides the action editor and is saved as a switch", r === true && sent.type === "qlick/mapping/switch" && sent.activity_id === "music" && sent.scope === "global" && sent.button === "mute", JSON.stringify(sent));
+  check("the button list says where it goes", (await chips("mute")).endsWith(":to Music"), await chips("mute"));
+  await pickScope("music"); await q(`${act("delete")}.click()`); await wait(100);
+  r = await q(`({ target: ${root}.querySelector("#target").selectedOptions[0].textContent, opts: ${root}.querySelector("#target").options.length })`);
+  check("a switch to a deleted activity says so", r.target === "(deleted activity)" && r.opts === 2, JSON.stringify(r));
+  await choose("#kind", "actions"); await fire(1, [{ action: "n.n" }]); await save();
+  r = await q(`JSON.stringify(window.__cfgs.r2.mappings.global.mute)`);
+  check("a switch can be turned back into an action", r === JSON.stringify([{ action: "n.n" }]), r);
 
   // The sidebar icon script: loaded in a fresh page, as Home Assistant loads it on every page.
   const ICON = fs.readFileSync(path.join(ROOT, "www", "qlick-icon.js"), "utf8");

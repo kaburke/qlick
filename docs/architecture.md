@@ -117,7 +117,7 @@ Deleting the current activity takes one step more. The backend first calls `coor
 **Finding problems.** Problems come from two places, and the integration instance merges them each time the panel asks for a remote’s state.
 
 - *When a remote starts*, the Configurator tries to make every saved trigger and action live. Each one that fails is skipped, so it doesn’t stop the others, and is recorded as `bad` (Home Assistant refuses it) or `not_on_remote` (the button isn’t in the definition file).
-- *Each time the panel asks*, every live trigger and script is asked what it refers to, and each of those is looked up. This finds things deleted after saving, reported as `missing_entity`, `missing_device`, `missing_area`, `missing_floor` or `missing_label`.
+- *Each time the panel asks*, every live trigger and script is asked what it refers to, and each of those is looked up. This finds things deleted after saving, reported as `missing_entity`, `missing_device`, `missing_area`, `missing_floor` or `missing_label`. A switch to an activity that was deleted is found here too, from the QlickRemote itself, and reported as `missing_activity`.
 
 What a trigger or script refers to comes from Home Assistant’s own extraction. Templates and services are not checked, and a lookup that fails counts as found. A missing reference is a warning and never blocks a save.
 

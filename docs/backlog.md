@@ -51,7 +51,7 @@ Each remote has activities, and a button can do something different in each one.
 | S3 | In the setup panel, I can create, rename and delete activities for a remote. | 3.1 | Needs testing |
 | S4 | Each remote’s current activity is an entity I can change from automations and dashboards, and it is restored after a restart. | 9, 6 | Needs testing |
 | S8 | I can give the same button a different action in each activity, and a press runs the current activity’s mapping, else the global one. With no current activity the remote is off, and only a global switch to an activity works. | 3.3, 5 | Needs testing |
-| S9 | A mapping can be a switch to an activity instead of an action list. Until iteration 3, a switch only sets the current activity. | 3.3 | Not started |
+| S9 | A mapping can be a switch to an activity instead of an action list. Until iteration 3, a switch only sets the current activity. | 3.3 | Needs testing |
 
 ## Iteration 3: Devices power on and off with the activity
 

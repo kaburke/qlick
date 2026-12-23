@@ -13,10 +13,11 @@ Stored configuration (one per remote):
       "version": 2,
       "activities": [{"id": "watch_tv", "name": "Watch TV"}, ...],
       "bindings": {"vol_up": [<trigger in the editor's format>, ...]},
-      "mappings": {"global": {"vol_up": [<action>, ...]}}
+      "mappings": {"global": {"vol_up": [<action>, ...],
+                              "tv": {"switch": "watch_tv"}}}
     }
 
-A mapping's scope is "global" or the id of one of the remote's activities.
+A mapping is either an action list or a switch to an activity. Its scope is "global" or the id of one of the remote's activities.
 """
 
 from __future__ import annotations
@@ -38,6 +39,25 @@ class Resolved(NamedTuple):
 
     scope: str
     actions: list[dict[str, Any]]
+
+
+class ResolvedSwitch(NamedTuple):
+    """What a press resolves to: the scope it came from and the activity to switch to."""
+
+    scope: str
+    activity: str
+
+
+# A mapping as it is stored: an action list, or {"switch": <activity id>}.
+Mapping = list[dict[str, Any]] | dict[str, str]
+
+
+def switch_target(mapping: Any) -> str | None:
+    """The activity id a mapping switches to, or None if it is not a switch."""
+    if not isinstance(mapping, dict):
+        return None
+    target = mapping.get("switch")
+    return target if isinstance(target, str) and target else None
 
 
 def empty_config() -> dict[str, Any]:
@@ -68,7 +88,7 @@ def normalise_config(data: Any) -> dict[str, Any]:
             kept = {
                 str(b): copy.deepcopy(a)
                 for b, a in buttons.items()
-                if _is_step_list(a) and a
+                if (_is_step_list(a) and a) or switch_target(a) is not None
             }
             if kept:
                 cfg["mappings"][str(scope)] = kept
@@ -89,7 +109,7 @@ class QlickRemote:
         self._definition = definition
         self._activities: list[Activity] = parse_activities(cfg["activities"])
         self._bindings: dict[str, list[dict[str, Any]]] = cfg["bindings"]
-        self._mappings: dict[str, dict[str, list[dict[str, Any]]]] = cfg["mappings"]
+        self._mappings: dict[str, dict[str, Mapping]] = cfg["mappings"]
         self._current: str | None = None
         self._last: str | None = None
         self._observers: list[Callable[[], None]] = []
@@ -119,7 +139,7 @@ class QlickRemote:
         """A copy of the trigger bindings, keyed by button id."""
         return copy.deepcopy(self._bindings)
 
-    def mappings(self) -> dict[str, dict[str, list[dict[str, Any]]]]:
+    def mappings(self) -> dict[str, dict[str, Mapping]]:
         """A copy of the mappings, keyed by scope and then button id."""
         return copy.deepcopy(self._mappings)
 
@@ -193,18 +213,22 @@ class QlickRemote:
 
     # -- resolving a press -----------------------------------------------------
 
-    def resolve(self, button: str) -> Resolved | None:
-        """Return the action list a press of this button runs, or None.
+    def resolve(self, button: str) -> Resolved | ResolvedSwitch | None:
+        """Return the action list or the switch a press of this button means, or None.
 
         The current activity's mapping comes first, then the global one. A remote
-        with no current activity is off, and runs nothing.
+        with no current activity is off: only a global switch works.
         """
-        if self._current is None:
-            return None
         for scope in (self._current, GLOBAL):
-            actions = self._mappings.get(scope, {}).get(button)
-            if actions:
-                return Resolved(scope, copy.deepcopy(actions))
+            mapping = self._mappings.get(scope, {}).get(button) if scope else None
+            if not mapping:
+                continue
+            target = switch_target(mapping)
+            if target is not None:
+                return ResolvedSwitch(scope, target)
+            if self._current is None:
+                return None
+            return Resolved(scope, copy.deepcopy(mapping))
         return None
 
     # -- changing the configuration ---------------------------------------------
@@ -261,7 +285,10 @@ class QlickRemote:
         return activity
 
     def delete_activity(self, activity_id: Any) -> None:
-        """Delete an activity and its own mappings."""
+        """Delete an activity and its own mappings.
+
+        A switch to it, from another scope, stays and is reported as a problem.
+        """
         activity = self.check_delete_activity(activity_id)
         self._activities = [a for a in self._activities if a.id != activity.id]
         self._mappings.pop(activity.id, None)
@@ -287,13 +314,27 @@ class QlickRemote:
         else:
             self._bindings.pop(button, None)
 
+    def _check_scope(self, scope: Any) -> None:
+        if scope != GLOBAL:
+            self._check_activity(scope)
+
+    def check_switch(self, button: Any, activity_id: Any, scope: str = GLOBAL) -> dict[str, str]:
+        """The mapping that makes a button switch to an activity."""
+        self._check_button(button)
+        self._check_scope(scope)
+        return {"switch": self._check_activity(activity_id).id}
+
+    def set_switch(self, button: Any, activity_id: Any, scope: str = GLOBAL) -> None:
+        """Make a button switch to an activity. Replaces any action list it had."""
+        mapping = self.check_switch(button, activity_id, scope)
+        self._mappings.setdefault(scope, {})[button] = mapping
+
     def check_mapping(
         self, button: Any, actions: Any, scope: str = GLOBAL
     ) -> list[dict[str, Any]]:
         button = self._check_button(button)
         path = f"mappings.{scope}.{button}"
-        if scope != GLOBAL:
-            self._check_activity(scope)
+        self._check_scope(scope)
         if not _is_step_list(actions):
             raise ConfigError("Actions must be a list of steps.", path)
         return copy.deepcopy(actions)

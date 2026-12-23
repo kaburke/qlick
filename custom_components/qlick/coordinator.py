@@ -13,7 +13,7 @@ from typing import Any
 
 from .errors import ConfigError
 from .executor import Executor, owner_for
-from .qlick_remote import QlickRemote
+from .qlick_remote import QlickRemote, ResolvedSwitch
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -48,6 +48,8 @@ class Coordinator:
         found = remote.resolve(button)
         if found is None:
             return {"mapped": False}
+        if isinstance(found, ResolvedSwitch):
+            return await self._press_switch(remote, button, found)
         variables = dict(run_variables or {})
         variables.update(
             qlick_remote=remote.id, qlick_button=button, qlick_source=source
@@ -69,3 +71,16 @@ class Coordinator:
             _LOGGER.exception("The %s action for %s failed", found.scope, button)
             return {"mapped": True, "scope": found.scope, "error": True}
         return {"mapped": True, "scope": found.scope}
+
+    async def _press_switch(
+        self, remote: QlickRemote, button: str, found: ResolvedSwitch
+    ) -> dict[str, Any]:
+        result: dict[str, Any] = {"mapped": True, "scope": found.scope}
+        try:
+            await self.switch(remote, found.activity)
+        except ConfigError as err:
+            _LOGGER.warning(
+                "The %s switch for %s did nothing: %s", found.scope, button, err
+            )
+            result["error"] = True
+        return result

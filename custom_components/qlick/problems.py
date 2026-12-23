@@ -7,6 +7,8 @@ Categories:
     missing_entity, missing_device, missing_area, missing_floor, missing_label
         something the trigger or action refers to is not there (a warning: Home
         Assistant accepted the configuration, but it will not do what was meant)
+    missing_activity
+        the button switches to an activity that was deleted
     bad
         Home Assistant refuses the saved trigger or action, so it is not active
     not_on_remote
@@ -32,6 +34,7 @@ _TEXT = {
     "missing_area": "missing area in {kind}",
     "missing_floor": "missing floor in {kind}",
     "missing_label": "missing label in {kind}",
+    "missing_activity": "switches to an activity that was deleted",
     "bad": "bad {kind}",
     "not_on_remote": "not on this remote",
 }

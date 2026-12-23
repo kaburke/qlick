@@ -121,6 +121,32 @@ async def ws_mapping_set(hass: HomeAssistant, connection: Any, msg: dict) -> Non
 
 
 @websocket_api.websocket_command(
+    {
+        "type": f"{DOMAIN}/mapping/switch",
+        "remote_id": str,
+        "button": str,
+        "activity_id": str,
+        "scope": str,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_mapping_switch(hass: HomeAssistant, connection: Any, msg: dict) -> None:
+    if (found := _find(hass, connection, msg)) is not None:
+        qlick, remote, name = found
+        await _change(
+            qlick,
+            remote,
+            name,
+            connection,
+            msg,
+            lambda: qlick.configurator.set_switch(
+                remote, msg["button"], msg["activity_id"], msg.get("scope", GLOBAL)
+            ),
+        )
+
+
+@websocket_api.websocket_command(
     {"type": f"{DOMAIN}/activity/add", "remote_id": str, "name": str}
 )
 @websocket_api.require_admin
@@ -241,6 +267,7 @@ COMMANDS = (
     ws_remote_get,
     ws_binding_set,
     ws_mapping_set,
+    ws_mapping_switch,
     ws_activity_add,
     ws_activity_rename,
     ws_activity_delete,
