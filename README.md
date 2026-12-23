@@ -1,6 +1,6 @@
 # Qlick
 
-A Home Assistant integration that turns a physical remote into something you configure in Home Assistant: pick a remote, pick one of its buttons, choose what counts as a press (any Home Assistant trigger, for example a HAIR IR event), and choose what it does (any Home Assistant action list). This is iteration 1: one global mapping per button. Activities come in iteration 2.
+A Home Assistant integration that turns a physical remote into something you configure in Home Assistant: pick a remote, pick one of its buttons, choose what counts as a press (any Home Assistant trigger, for example a HAIR IR event), and choose what it does (any Home Assistant action list, or a switch to an activity). A button can do something different in each activity, such as "Watch TV" or "Play Xbox".
 
 Qlick uses only built-in Home Assistant features. It needs no other custom integration or add-on. HAIR is only one possible source of trigger events.
 
@@ -18,11 +18,29 @@ Qlick uses only built-in Home Assistant features. It needs no other custom integ
 In the panel, choose a remote, choose a button, then set:
 
 - **Trigger**: what counts as that button being pressed.
-- **Action**: what runs when it is pressed.
+- **Action**: what it does when pressed: run an action, or switch to an activity.
 
 Nothing is saved until you press Save. A trigger or action Home Assistant refuses is reported next to its editor and nothing changes. If a saved trigger or action stops being valid later (for example a deleted entity), the panel flags it (see "Problems shown on the buttons") and the rest keeps working.
 
 Actions run with these variables: `trigger` (from the trigger that fired), `qlick_remote`, `qlick_button`, `qlick_source`.
+
+## Activities
+
+Create a remote's activities with **New**, beside **Actions for** at the top of the panel. **Actions for** also chooses what you are editing: what a button does in every activity, or in one of them. A press does what the current activity has for the button, or else what is set for every activity.
+
+**A remote is off until an activity is started, and while it is off its actions don't run.** Only a button that switches to an activity, set for every activity, works then. So give at least one button such a switch.
+
+**If you update from 0.2.8 or earlier**, your buttons stop running their actions until you create an activity and start it. The settings themselves are kept.
+
+For now, switching only changes which actions the buttons run. It does not turn devices on or off yet.
+
+Each remote also has a `remote` entity, for dashboards and automations:
+
+- `remote.turn_on` starts an activity, given by name or id in `activity`. With none given, it starts the last one used, or else the first.
+- `remote.turn_off` turns the remote off.
+- `remote.send_command` presses buttons, given by id (for example `vol_up`) in `command`, just like the physical buttons.
+
+The current activity is restored after a restart.
 
 ## Importing triggers from HAIR
 
@@ -40,6 +58,7 @@ When something is wrong, the panel lists one line per button and category at the
 |---|---|
 | missing entity / device / area / floor / label in trigger or action | Home Assistant accepted the configuration, but something it refers to is not there. It is a warning: the button is still active, but it will not do what you meant. |
 | bad trigger / bad action | Home Assistant refuses the saved configuration when Qlick starts, so it is not active. |
+| switches to an activity that was deleted | The button does nothing until you choose another activity or an action. |
 | not on this remote | The button is not in the remote's definition file, so it is not active. |
 
 What Qlick checks is what Home Assistant itself reports that a trigger or action refers to (the same lists it uses for scripts), looked up in the state machine and the device, area, floor and label registries. An entity is missing when it has no state, which is the case when it is deleted or disabled; an entity that is unavailable still has a state and is not flagged. Templates are not checked.
@@ -49,7 +68,7 @@ What Qlick checks is what Home Assistant itself reports that a trigger or action
 ## Where things are stored
 
 - That a remote exists (its model and name): Home Assistant's own config entries.
-- Each remote's trigger and action settings: `.storage/qlick`, keyed by the config entry id. Deleting a remote in Home Assistant deletes its section. Turning a remote off keeps it.
+- Each remote's activities, triggers and actions: `.storage/qlick`, keyed by the config entry id. Deleting a remote in Home Assistant deletes its section. Disabling a remote keeps it. An older Qlick cannot read this file once a newer one has updated it, so make a backup before you update if you might go back.
 
 ## Adding a remote model
 
@@ -61,4 +80,4 @@ Add a JSON file to `custom_components/qlick/remotes/` with `id`, `name`, `groups
 
 ## Status
 
-Iteration 1 is complete: version 0.2.8 installs from the Marketplace and runs on Home Assistant 2026.12.3. Not yet verified on a real Home Assistant: updating through the Marketplace, two remotes at once, and that a user who is not an administrator does not see the panel.
+Version 0.2.8 installs from the Marketplace and runs on Home Assistant 2026.12.3. Activities are newer than that release and have not been tried on a full installation yet. Not yet verified on a real Home Assistant: updating through the Marketplace, two remotes at once, and that a user who is not an administrator does not see the panel.
