@@ -11,7 +11,7 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 - **Remote definition:** the description of one remote model: its buttons (id, name and group), its image and the position of each button on it. One definition can serve any number of remotes.
 - **Remote:** a configured instance of a remote definition, such as “Living room”. Each remote has its own activities, mappings, trigger bindings and current activity, and appears in Home Assistant as a device.
 - **Button:** one button of a remote definition, shown as a clickable region on the remote image.
-- **Activity:** a named mode such as “Watch TV”, “Watch Movie” or “Play Xbox”. Each remote has its own activities, and exactly one is current at a time. Each activity has a set of devices, plus optional startup and shutdown actions.
+- **Activity:** a named mode such as “Watch TV”, “Watch Movie” or “Play Xbox”. Each remote has its own activities, and at most one is current at a time. With no current activity, the remote is off. Each activity has a set of devices, plus optional startup and shutdown actions.
 - **Device:** a piece of equipment, such as a TV, receiver or console, that the plugin can turn on and off. Several remotes can use the same device.
 - **Trigger:** the incoming event that a button is bound to, for example an event from an IR remote integration.
 - **Action:** what happens when a button fires: a Home Assistant service call, script or scene, or a sequence of these.
@@ -67,13 +67,15 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 
 ## 5. Mapping resolution
 
-When a button fires on a remote, the plugin decides what to do, using that remote’s current activity:
+When a button fires on a remote that is on, the plugin decides what to do, using that remote’s current activity:
 
 1. If the current activity has a mapping for that button, carry it out.
 2. Otherwise, if there is a global mapping, carry that out.
 3. Otherwise, do nothing.
 
 Carrying out a mapping means running its action list, or starting a switch to its activity.
+
+When the remote is off, action lists don’t run, including global ones. Only a global mapping that switches to an activity works, so that a physical button can turn the remote on.
 
 ## 6. Activity switching
 

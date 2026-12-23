@@ -61,4 +61,4 @@ Add a JSON file to `custom_components/qlick/remotes/` with `id`, `name`, `groups
 
 ## Status
 
-Not yet verified on a real Home Assistant: the panel registration call, Home Assistant's trigger and action editors inside a custom panel, and device creation.
+Iteration 1 is complete: version 0.2.8 installs from the Marketplace and runs on Home Assistant 2026.12.3. Not yet verified on a real Home Assistant: updating through the Marketplace, two remotes at once, and that a user who is not an administrator does not see the panel.
