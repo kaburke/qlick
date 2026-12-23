@@ -11,7 +11,7 @@ The Marketplace installs a release, so every version users get is a GitHub relea
 
 ## Each version
 
-1. Change the version in **both** `custom_components/qlick/manifest.json` and `custom_components/qlick/const.py`. A test fails if they differ.
+1. Change the version in `custom_components/qlick/manifest.json`. It is the only place the version is written; Qlick asks Home Assistant for it when it starts, and a test fails if a version number is written into the code.
 2. Commit and push. Wait for all the checks (HACS, Hassfest, Tests and Panel) to pass.
 3. Create a **GitHub release** (a tag alone is not enough), not marked as a pre-release, with the tag equal to the version, for example `0.2.8`. `hacs.json` must exist at the tagged commit.
 4. In Home Assistant, update from the Marketplace, restart, and reload the browser tab.

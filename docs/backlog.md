@@ -1,0 +1,108 @@
+# Qlick: Backlog
+
+Dec 21, 2026
+
+A short technical spike and five iterations take the plugin from a working, activity-aware remote to full home theatre control, and each iteration ends with something you can install and use. Section numbers refer to the Feature List.
+
+## How we work
+
+- Stories are in priority order, and we always build from the top.
+- Each iteration ends with something installable that you try on your real setup.
+- After each iteration we can reorder, add, drop or split the stories that haven’t started.
+- A story that turns out too big gets split before we build it.
+- We use only Home Assistant’s built-in features, with no third-party add-ons.
+- Actions and triggers use Home Assistant’s own formats, so anything that works in a script or an automation works here.
+
+## Iteration 0: Technical spike
+
+A time-boxed experiment of a couple of sessions. It produces a short findings note, not features. We write a tiny test integration with a small card, you install it, and we see what Home Assistant does in your version. Where the developer docs already answer a question, the spike only confirms it. The spike has run, and the results are in the table below.
+
+| # | Question | Why it matters | Result on Home Assistant 2026.12.3 |
+| --- | --- | --- | --- |
+| K1 | Can we build and run a script from an action list kept in our own storage, using Home Assistant’s script runner? | Mappings and activity actions depend on it. | Yes. Validate the stored list, build a `Script`, run it, and unload it when the mapping changes. It is not registered, so it is not in the scripts list. A stored `button.press` action ran. |
+| K2 | Can we register triggers from stored trigger configurations, using Home Assistant’s trigger helper? | Button bindings depend on it. | Yes, with one extra step. The editor stores `trigger:`, so we first pass it through Home Assistant’s trigger schema, which turns it into the `platform` form the helper reads. A press of the real remote button then fired the trigger and ran the script. |
+| K3 | Can Home Assistant’s action and trigger editors be embedded in our own card, saving to our storage? | Setup depends on it. | Yes. Both editors work in our card, including the target pickers. The card must hand each new value back to the editor, or edits don’t show. One open item: some labels in the target picker dialog were blank. |
+| K4 | Can the integration serve its own card, so one install brings both? | Iteration 1 depends on it. | Yes. The card is served and loaded by the integration alone. |
+
+## Iteration 1: Your physical remote runs actions
+
+The plugin reacts to your remotes’ button events and runs the action you mapped to each button. You can add more than one remote from the start. Setup is a plain, list-based setup panel in Home Assistant’s sidebar, with Home Assistant’s own action and trigger editors inside it, and no image yet. Activities come in iteration 2, and the image in iteration 3 reuses the same editing panel.
+
+| # | Story | Feature List | Status |
+| --- | --- | --- | --- |
+| S1 | I can install the plugin through the Home Assistant Marketplace and add it from the Home Assistant UI. | 9 | Not started |
+| S2 | My settings are saved in Home Assistant’s storage with a version number, so later updates can migrate them. | 9 | Done |
+| S36 | I can add a remote from Home Assistant’s device settings by choosing a model and a name, and it appears as a device. I can rename or delete it there. | 3.2, 9 | Done |
+| S37 | A Qlick entry in Home Assistant’s sidebar opens a setup panel, where I choose which remote to configure. | 3.2 | Done |
+| S5 | The setup panel lists the remote’s buttons with ids and labels, and opens an editing panel for the button I select. | 8, 3.3 | Done |
+| S6 | In that panel, I can bind a trigger to a button, choosing it with Home Assistant’s trigger editor. | 3.3 | Done |
+| S7 | In that panel, I can give a button an action list, using Home Assistant’s action editor and script format, with several steps and delays, as a global mapping. | 3.3, 7 | Done |
+| S10 | When a physical button fires on a remote, the plugin runs that button’s global mapping on that remote, else nothing. All presses go through one “button pressed” entry point that later cards reuse. | 5, 4 | Done |
+| S11 | Mappings are checked when I save them, so errors show up at setup rather than on a button press. | 3.3 | Done |
+| S42 | When HAIR is installed, I can import triggers from one of its remotes: Qlick proposes which HAIR trigger belongs to each button, I correct the matches, and the triggers are saved as ordinary bindings. It is a one-time fill, not a link. | new | Done |
+| S43 | When a saved trigger or action isn’t working as set up, the setup panel flags it on its button and lists it by category: something it refers to is missing, Home Assistant refuses it, or the button isn’t on the remote. Clicking a line opens the button. A restart or reload never runs an action. | new | Done |
+
+## Iteration 2: Your remote works by activity
+
+Each remote has activities, and a button can do something different in each one.
+
+| # | Story | Feature List | Status |
+| --- | --- | --- | --- |
+| S3 | In the setup panel, I can create, rename and delete activities for a remote. | 3.1 | Not started |
+| S4 | Each remote’s current activity is an entity I can change from automations and dashboards, and it is restored after a restart. | 9, 6 | Not started |
+| S8 | I can give the same button a different action in each activity, and a press runs the current activity’s mapping, else the global one. | 3.3, 5 | Not started |
+| S9 | A mapping can be a switch to an activity instead of an action list. Until iteration 4, a switch only sets the current activity. | 3.3 | Not started |
+
+## Iteration 3: The Harmony One on screen
+
+You see your remote as an image, set it up by clicking buttons, and tap the image to trigger actions.
+
+| # | Story | Feature List | Status |
+| --- | --- | --- | --- |
+| S13 | The Harmony One has an image and a list of button positions, built by hand. | 8 | Not started |
+| S14 | A remote card shows the image and the current activity, and tapping a button runs its mapped action. | 4 | Not started |
+| S15 | The setup panel lets me click a button on the image and edit its trigger, action and scope. | 3.2, 3.3 | Not started |
+| S16 | A “listen” mode captures the next real event or state change and fills in the trigger when I map a button. | 3.3 | Not started |
+| S17 | Buttons that have a mapping are marked on the image. | 3.3 | Not started |
+| S18 | I can switch activity from the remote card. | 4 | Not started |
+| S19 | A button briefly shows feedback when it fires. | 4 | Not started |
+
+## Iteration 4: Devices power on and off with the activity
+
+Choosing an activity gets your equipment into the right state, without you touching a power button.
+
+| # | Story | Feature List | Status |
+| --- | --- | --- | --- |
+| S20 | I can pick devices from Home Assistant and assign them to activities. | 3.4, 3.5 | Not started |
+| S21 | Starting an activity turns on its devices that aren’t already on. | 6 | Not started |
+| S22 | Switching turns off devices the previous activity turned on and the new one doesn’t need. Shared devices stay on. | 6 | Not started |
+| S38 | A device used by several remotes is turned off only when no remote’s current activity needs it. | 6 | Not started |
+| S23 | Devices with no state feedback are tracked by dead reckoning, and devices with an entity use its state. | 6 | Not started |
+| S24 | After a Home Assistant restart, the restored activity’s devices are assumed to be on, so the next switch turns off the right ones. | 6 | Not started |
+| S25 | I can override a device’s power on or off action when the standard one isn’t enough. | 3.4 | Not started |
+| S26 | Re-selecting the current activity does nothing. | 6 | Not started |
+
+## Iteration 5: Startup, shutdown and ordering
+
+Switching activities can run your own actions before and after the device changes, in a defined order.
+
+| # | Story | Feature List | Status |
+| --- | --- | --- | --- |
+| S27 | Each activity can have startup and shutdown action lists, with several steps and delays. | 3.5 | Not started |
+| S28 | Switching runs shutdown actions, then power off, then power on, then startup actions, and continues if one fails. Nothing is rolled back, and the failure is reported. | 6.1 | Not started |
+| S41 | Switches on one remote run one at a time, and the remote shows that it is switching until the sequence ends. | 6 | Not started |
+| S29 | I can set a per-device order and delay for power changes. | 6 | Not started |
+
+## Later, not yet scheduled
+
+| # | Story | Feature List | Status |
+| --- | --- | --- | --- |
+| S30 | A test button runs an action from the mapping editor. | 3.3 | Not started |
+| S31 | An “All off” action turns off everything the plugin turned on. | 6 | Not started |
+| S32 | I can reorder activities and give them icons. | 3.1 | Not started |
+| S33 | A “help” action troubleshoots devices that aren’t in the right state. | 11 | Not started |
+| S34 | I can define remotes other than the Harmony One, with a simple way to author them. | 8 | Not started |
+| S35 | I can create a remote from an existing Home Assistant device, such as a remote defined in HAIR, so its buttons and triggers are filled in and I don’t define it twice. | 11 | Not started |
+| S39 | Automations and scripts can press a button on a remote. | 9 | Not started |
+| S40 | (proposed) I can copy a remote’s setup to another remote of the same model. | 11 | Not started |
+| S12 | The plugin fires events for button presses and activity changes, each naming its remote, which I can use in my own automations and see in Developer Tools. | 9 | Not started |

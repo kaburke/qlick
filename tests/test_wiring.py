@@ -6,6 +6,7 @@ import pytest
 from fakes import FakeAdapter, FakeStore, run
 
 import qlick as pkg
+from qlick import ha_adapter
 from qlick import config_flow, websocket_api
 from qlick.definition import parse_definition
 from qlick.integration import Qlick
@@ -227,4 +228,4 @@ def test_the_panels_address_is_not_where_its_files_are_served():
 
     assert const.STATIC_URL != "/" + const.PANEL_URL_PATH
     assert not const.STATIC_URL.startswith("/" + const.PANEL_URL_PATH + "/")
-    assert const.PANEL_MODULE_URL.startswith(const.STATIC_URL + "/")
+    assert ha_adapter.static_url(const.PANEL_MODULE_FILE, "1.2.3").startswith(const.STATIC_URL + "/")

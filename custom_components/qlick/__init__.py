@@ -43,7 +43,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await ha_adapter.serve_static(hass, STATIC_DIR)
     for command in COMMANDS:
         ha_websocket_api.async_register_command(hass, command)
-    await ha_adapter.register_panel(hass)
+    version = await ha_adapter.integration_version(hass)
+    icon_registered = ha_adapter.register_icon(hass, version)
+    await ha_adapter.register_panel(hass, version, icon_registered)
 
     known = {entry.entry_id for entry in hass.config_entries.async_entries(DOMAIN)}
     for remote_id in qlick.persistence.remote_ids():

@@ -28,10 +28,18 @@ def test_manifest_keys_are_in_the_order_hassfest_wants():
     assert keys[2:] == sorted(keys[2:])
 
 
-def test_the_version_in_the_manifest_and_in_the_code_agree():
-    from qlick.const import VERSION
+def test_the_version_is_written_only_in_the_manifest():
+    from qlick import const
 
-    assert manifest()["version"] == VERSION
+    assert not hasattr(const, "VERSION")
+    assert not hasattr(const, "PANEL_MODULE_URL")
+    for source in COMPONENT.glob("*.py"):
+        assert not re.search(r"""["']\d+\.\d+\.\d+["']""", source.read_text()), source.name
+
+
+def test_the_sidebar_icon_script_registers_the_icon_set():
+    text = (COMPONENT / "www" / "qlick-icon.js").read_text()
+    assert "customIcons.qlick" in text and "customIconsets.qlick" in text
 
 
 def test_hacs_json_has_a_name():

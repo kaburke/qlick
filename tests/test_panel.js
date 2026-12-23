@@ -220,6 +220,35 @@ const check = (name, cond, extra = "") => {
   r = await q(`(() => { try { return localStorage.getItem("qlick.lastRemote"); } catch (e) { return "unavailable"; } })()`);
   check("the chosen remote is remembered (or storage is unavailable without a crash)", r === "r2" || r === "unavailable", String(r));
 
+  // The sidebar icon script: loaded in a fresh page, as Home Assistant loads it on every page.
+  const ICON = fs.readFileSync(path.join(ROOT, "www", "qlick-icon.js"), "utf8");
+  const iconPage = await browser.newPage();
+  await iconPage.setContent("<html><body></body></html>");
+  await iconPage.evaluate(ICON);
+  const icon = await iconPage.evaluate(async () => ({
+    viaIcons: await window.customIcons.qlick.getIcon("remote"),
+    viaIconsets: await window.customIconsets.qlick("remote"),
+    unknown: await window.customIcons.qlick.getIcon("nope"),
+    list: await window.customIcons.qlick.getIconList(),
+  }));
+  check("the icon is registered in both places and gives the same path", icon.viaIcons.path.length > 200 && icon.viaIcons.path === icon.viaIconsets.path);
+  check("the icon path is a closed 24x24 path", /^M[\d. ]+/.test(icon.viaIcons.path) && icon.viaIcons.path.endsWith("Z"));
+  check("an unknown icon name gives an empty path and no error", icon.unknown.path === "");
+  check("the icon list names the remote", icon.list.length === 1 && icon.list[0].name === "remote");
+  const drawn = await iconPage.evaluate((d) => {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", "24");
+    svg.setAttribute("height", "24");
+    const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    p.setAttribute("d", d);
+    svg.appendChild(p);
+    document.body.appendChild(svg);
+    const box = p.getBBox();
+    return { w: box.width, h: box.height };
+  }, icon.viaIcons.path);
+  check("the glyph fills most of its 24x24 box", drawn.h > 20 && drawn.w > 10, JSON.stringify(drawn));
+
   check("no page errors", errors.length === 0, errors.join(" | "));
   if (process.env.QLICK_SCREENSHOT) await page.screenshot({ path: process.env.QLICK_SCREENSHOT });
   await browser.close();

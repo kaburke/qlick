@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 DOMAIN = "qlick"
-VERSION = "0.2.7"
 
 STATIC_URL = f"/{DOMAIN}_static"
 PANEL_URL_PATH = DOMAIN
 PANEL_COMPONENT = "qlick-panel"
-PANEL_MODULE_URL = f"{STATIC_URL}/qlick-panel.js?v={VERSION}"
+PANEL_MODULE_FILE = "qlick-panel.js"
+ICON_MODULE_FILE = "qlick-icon.js"
 PANEL_TITLE = "Qlick"
-PANEL_ICON = "mdi:remote"
+# The icon is Qlick's own glyph, registered by qlick-icon.js under this prefix. If
+# that script could not be added, the sidebar uses the stock icon instead.
+ICON_PREFIX = DOMAIN
+PANEL_ICON = f"{ICON_PREFIX}:remote"
+PANEL_ICON_FALLBACK = "mdi:remote"
 
 STORAGE_KEY = DOMAIN
 STORAGE_VERSION = 1
