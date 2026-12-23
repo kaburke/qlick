@@ -7,6 +7,7 @@ from pathlib import Path
 
 from homeassistant.components import websocket_api as ha_websocket_api
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers import config_validation as cv
@@ -29,6 +30,8 @@ _LOGGER = logging.getLogger(__name__)
 HERE = Path(__file__).parent
 REMOTES_DIR = HERE / "remotes"
 STATIC_DIR = HERE / "www"
+
+PLATFORMS = [Platform.REMOTE]
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -65,13 +68,14 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Start one remote and show it as a device."""
+    """Start one remote and show it as a device with a `remote` entity."""
     qlick: Qlick = hass.data[DOMAIN]
     try:
         remote = await qlick.async_add_remote(entry.entry_id, entry.data["model"])
     except ConfigError as err:
         raise ConfigEntryError(str(err)) from err
     devices.ensure_device(hass, entry, remote.definition)
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_entry_updated))
     return True
 
@@ -86,6 +90,8 @@ async def _entry_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Stop one remote. Its saved settings stay, in case it is turned back on."""
+    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        return False
     qlick: Qlick = hass.data[DOMAIN]
     await qlick.async_remove_remote(entry.entry_id)
     return True

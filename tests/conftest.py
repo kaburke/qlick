@@ -103,7 +103,15 @@ def _install_stubs():
     class ConfigEntryError(Exception):
         pass
 
-    _mod("homeassistant.exceptions", ConfigEntryError=ConfigEntryError)
+    class ServiceValidationError(Exception):
+        pass
+
+    _mod(
+        "homeassistant.exceptions",
+        ConfigEntryError=ConfigEntryError,
+        ServiceValidationError=ServiceValidationError,
+    )
+    _mod("homeassistant.const", Platform=SimpleNamespace(REMOTE="remote"))
     _mod("homeassistant.helpers")
     _mod(
         "homeassistant.helpers.config_validation",
@@ -145,7 +153,7 @@ def _install_stubs():
         def async_get(self, device_id):
             return getattr(sys.modules["homeassistant.helpers.device_registry"], "known", {}).get(device_id)
 
-    _mod("homeassistant.helpers.device_registry", async_get=lambda hass: Registry(), devices=devices)
+    _mod("homeassistant.helpers.device_registry", async_get=lambda hass: Registry(), devices=devices, DeviceInfo=dict)
 
     class EntityRegistry:
         @property
@@ -153,6 +161,49 @@ def _install_stubs():
             return SimpleNamespace(values=lambda: list(getattr(sys.modules["homeassistant.helpers.entity_registry"], "known", [])))
 
     _mod("homeassistant.helpers.entity_registry", async_get=lambda hass: EntityRegistry())
+    _mod("homeassistant.helpers.entity_platform", AddConfigEntryEntitiesCallback=object)
+
+    # the remote entity: only what QlickRemoteEntity uses
+    class RemoteEntity:
+        _context = None
+
+        async def async_added_to_hass(self):
+            pass
+
+        def async_on_remove(self, fn):
+            self.__dict__.setdefault("on_remove", []).append(fn)
+
+        def async_write_ha_state(self):
+            self.__dict__.setdefault("written", []).append(self.current_activity)
+
+    class RestoreEntity:
+        saved = None
+
+        async def async_get_last_extra_data(self):
+            return self.saved
+
+    class RestoredExtraData:
+        def __init__(self, data):
+            self.data = data
+
+        def as_dict(self):
+            return self.data
+
+    _mod(
+        "homeassistant.components.remote",
+        ATTR_ACTIVITY="activity",
+        ATTR_DELAY_SECS="delay_secs",
+        ATTR_NUM_REPEATS="num_repeats",
+        DEFAULT_DELAY_SECS=0.4,
+        DEFAULT_NUM_REPEATS=1,
+        RemoteEntity=RemoteEntity,
+        RemoteEntityFeature=SimpleNamespace(ACTIVITY=4),
+    )
+    _mod(
+        "homeassistant.helpers.restore_state",
+        RestoreEntity=RestoreEntity,
+        RestoredExtraData=RestoredExtraData,
+    )
 
 
 _install_stubs()

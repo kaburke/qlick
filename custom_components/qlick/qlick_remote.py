@@ -4,6 +4,9 @@ An object: it encapsulates a data structure (its configuration) together with th
 methods that change it, and it owns that data's invariants. It does no I/O. It
 does not register triggers, run actions or save anything; other objects do that.
 
+It also owns the remote's state: the current activity, and the last one used. That is
+not part of the configuration. The `remote` entity shows it and restores it.
+
 Stored configuration (one per remote):
 
     {
@@ -19,6 +22,7 @@ A mapping's scope is "global" or the id of one of the remote's activities.
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable
 from typing import Any, NamedTuple
 
 from .activity import Activity, clean_name, new_id, parse_activities
@@ -86,6 +90,9 @@ class QlickRemote:
         self._activities: list[Activity] = parse_activities(cfg["activities"])
         self._bindings: dict[str, list[dict[str, Any]]] = cfg["bindings"]
         self._mappings: dict[str, dict[str, list[dict[str, Any]]]] = cfg["mappings"]
+        self._current: str | None = None
+        self._last: str | None = None
+        self._observers: list[Callable[[], None]] = []
 
     # -- what it is ---------------------------------------------------------------
 
@@ -124,6 +131,65 @@ class QlickRemote:
             "bindings": self.bindings(),
             "mappings": self.mappings(),
         }
+
+    # -- the current activity --------------------------------------------------------
+
+    @property
+    def current_activity(self) -> Activity | None:
+        """The current activity. None means the remote is off."""
+        return self.activity(self._current)
+
+    @property
+    def last_activity(self) -> Activity | None:
+        """The activity used most recently, which is the current one while on."""
+        return self.activity(self._last)
+
+    @property
+    def default_activity(self) -> Activity | None:
+        """What to start when no activity is named: the last used, else the first."""
+        return self.last_activity or next(iter(self._activities), None)
+
+    def find_activity(self, name_or_id: str) -> Activity | None:
+        """The activity with this id or, if there is none, with this name."""
+        return self.activity(name_or_id) or next(
+            (a for a in self._activities if a.name == name_or_id), None
+        )
+
+    def activate(self, activity_id: str | None) -> None:
+        """Make an activity current, or none to turn the remote off.
+
+        The only way the current activity changes. The Coordinator calls it at the
+        end of a switch.
+        """
+        if activity_id is not None:
+            self._last = self._check_activity(activity_id).id
+        self._current = activity_id
+        self._changed()
+
+    def restore(self, current: str | None, last: str | None) -> None:
+        """Bring back the state from before a restart.
+
+        An activity that is gone is ignored, and so is everything if the remote has
+        already been switched on.
+        """
+        if self._current is not None:
+            return
+        if self.activity(last) is not None:
+            self._last = last
+        if self.activity(current) is not None:
+            self.activate(current)
+
+    def subscribe(self, observer: Callable[[], None]) -> Callable[[], None]:
+        """Call `observer` when the current activity or the list of activities changes.
+
+        Returns a function that ends the subscription.
+        """
+        self._observers.append(observer)
+        return lambda: self._observers.remove(observer)
+
+    def _changed(self) -> None:
+        for observer in list(self._observers):
+            observer()
 
     # -- resolving a press -----------------------------------------------------
 
@@ -170,6 +236,7 @@ class QlickRemote:
     def add_activity(self, name: Any) -> Activity:
         activity = self.check_add_activity(name)
         self._activities.append(activity)
+        self._changed()
         return activity
 
     def check_rename_activity(self, activity_id: Any, name: Any) -> Activity:
@@ -180,15 +247,21 @@ class QlickRemote:
     def rename_activity(self, activity_id: Any, name: Any) -> None:
         renamed = self.check_rename_activity(activity_id, name)
         self._activities = [renamed if a.id == renamed.id else a for a in self._activities]
+        self._changed()
 
     def check_delete_activity(self, activity_id: Any) -> Activity:
-        return self._check_activity(activity_id)
+        """The current activity is refused: the remote has to be turned off first."""
+        activity = self._check_activity(activity_id)
+        if activity.id == self._current:
+            raise ConfigError("That activity is running. Turn the remote off first.")
+        return activity
 
     def delete_activity(self, activity_id: Any) -> None:
         """Delete an activity and its own mappings."""
         activity = self.check_delete_activity(activity_id)
         self._activities = [a for a in self._activities if a.id != activity.id]
         self._mappings.pop(activity.id, None)
+        self._changed()
 
     def _check_button(self, button: Any) -> str:
         if not isinstance(button, str) or not self.has_button(button):

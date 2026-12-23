@@ -1,8 +1,9 @@
-"""Coordinator: the single entry point for a button press.
+"""Coordinator: the single entry point for button presses and activity switches.
 
 It holds no state. It asks the QlickRemote what a press means and hands the result to
-the Executor. Every way of pressing a button (a bound trigger now; the remote
-entity and the card later) ends up in `press`, so they cannot behave differently.
+the Executor. Every way of pressing a button (a bound trigger, the `remote` entity)
+ends up in `press`, and every way of changing the activity in `switch`, so they
+cannot behave differently.
 """
 
 from __future__ import annotations
@@ -20,6 +21,17 @@ _LOGGER = logging.getLogger(__name__)
 class Coordinator:
     def __init__(self, executor: Executor) -> None:
         self._executor = executor
+
+    async def switch(self, remote: QlickRemote, target: str | None) -> None:
+        """Switch a remote to an activity, or to none, which turns it off.
+
+        Switching to what is already current does nothing. Raises ConfigError if the
+        activity does not exist.
+        """
+        current = remote.current_activity
+        if target == (current.id if current is not None else None):
+            return
+        remote.activate(target)
 
     async def press(
         self,

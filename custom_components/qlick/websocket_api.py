@@ -170,8 +170,16 @@ async def ws_activity_delete(hass: HomeAssistant, connection: Any, msg: dict) ->
             name,
             connection,
             msg,
-            lambda: qlick.configurator.delete_activity(remote, msg["activity_id"]),
+            lambda: _delete_activity(qlick, remote, msg["activity_id"]),
         )
+
+
+async def _delete_activity(qlick: Any, remote: Any, activity_id: str) -> None:
+    """Delete an activity. If it is current, turn the remote off first."""
+    current = remote.current_activity
+    if current is not None and current.id == activity_id:
+        await qlick.coordinator.switch(remote, None)
+    await qlick.configurator.delete_activity(remote, activity_id)
 
 
 @websocket_api.websocket_command({"type": f"{DOMAIN}/hair/remotes"})

@@ -49,7 +49,7 @@ Each remote has activities, and a button can do something different in each one.
 | # | Story | Feature List | Status |
 | --- | --- | --- | --- |
 | S3 | In the setup panel, I can create, rename and delete activities for a remote. | 3.1 | Needs testing |
-| S4 | Each remote’s current activity is an entity I can change from automations and dashboards, and it is restored after a restart. | 9, 6 | Not started |
+| S4 | Each remote’s current activity is an entity I can change from automations and dashboards, and it is restored after a restart. | 9, 6 | Needs testing |
 | S8 | I can give the same button a different action in each activity, and a press runs the current activity’s mapping, else the global one. With no current activity the remote is off, and only a global switch to an activity works. | 3.3, 5 | Not started |
 | S9 | A mapping can be a switch to an activity instead of an action list. Until iteration 3, a switch only sets the current activity. | 3.3 | Not started |
 
@@ -103,6 +103,6 @@ You see your remote as an image, set it up by clicking buttons, and tap the imag
 | S33 | A “help” action troubleshoots devices that aren’t in the right state. | 11 | Not started |
 | S34 | I can define remotes other than the Harmony One, with a simple way to author them. | 8 | Not started |
 | S35 | I can create a remote from an existing Home Assistant device, such as a remote defined in HAIR, so its buttons and triggers are filled in and I don’t define it twice. | 11 | Not started |
-| S39 | Automations and scripts can press a button on a remote. | 9 | Not started |
+| S39 | Automations and scripts can press a button on a remote. Came with the `remote` entity (S4), as `remote.send_command`. | 9 | Needs testing |
 | S40 | (proposed) I can copy a remote’s setup to another remote of the same model. | 11 | Not started |
 | S12 | The plugin fires events for button presses and activity changes, each naming its remote, which I can use in my own automations and see in Developer Tools. Open: one `event` entity with all button types, or one per button. | 9 | Not started |

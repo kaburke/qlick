@@ -42,6 +42,12 @@ class Entries:
     def async_entries(self, domain):
         return list(self.entries.values())
 
+    async def async_forward_entry_setups(self, entry, platforms):
+        self.forwarded = (entry.entry_id, list(platforms))
+
+    async def async_unload_platforms(self, entry, platforms):
+        return getattr(self, "unloads", True)
+
 
 def entry(entry_id, title="Lounge", model="tiny"):
     return SimpleNamespace(
@@ -197,7 +203,12 @@ def test_entry_points_start_stop_and_remove_a_remote(monkeypatch):
     e = hass.config_entries.async_get_entry("r1")
     assert run(pkg.async_setup_entry(hass, e)) is True
     assert q.remote("r1") is not None and devices == [("r1", "tiny")]
+    assert hass.config_entries.forwarded == ("r1", ["remote"])
     run(q.configurator.set_mapping(q.remote("r1"), "a", GOOD))
+    hass.config_entries.unloads = False
+    assert run(pkg.async_unload_entry(hass, e)) is False
+    assert q.remote("r1") is not None
+    hass.config_entries.unloads = True
     assert run(pkg.async_unload_entry(hass, e)) is True
     assert q.remote("r1") is None and q.persistence.get("r1") is not None
     run(pkg.async_remove_entry(hass, e))

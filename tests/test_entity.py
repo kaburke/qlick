@@ -1,0 +1,192 @@
+"""The current activity, switching, and the `remote` entity that shows and changes it."""
+
+from types import SimpleNamespace
+
+import pytest
+from fakes import run
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers.restore_state import RestoredExtraData
+from test_activities import remote_with
+from test_runtime import GOOD, build, make_qlick
+from test_wiring import Connection, entry, hass_with
+
+from qlick import remote as platform
+from qlick import websocket_api
+from qlick.errors import ConfigError
+
+
+def make_entity(*activities):
+    adapter, _s, _p, _e, coordinator, *_ = build()
+    remote = remote_with(*activities)
+    return platform.QlickRemoteEntity(remote, coordinator), remote, adapter
+
+
+# -- the current activity ----------------------------------------------------------------
+
+
+def test_a_remote_starts_off_and_activate_changes_that():
+    remote = remote_with("TV", "Music")
+    assert remote.current_activity is None and remote.last_activity is None
+    remote.activate("music")
+    assert remote.current_activity.name == "Music"
+    remote.activate(None)
+    assert remote.current_activity is None and remote.last_activity.id == "music"
+    with pytest.raises(ConfigError):
+        remote.activate("nope")
+
+
+def test_the_default_is_the_last_used_then_the_first():
+    remote = remote_with()
+    assert remote.default_activity is None
+    remote.add_activity("TV")
+    remote.add_activity("Music")
+    assert remote.default_activity.id == "tv"
+    remote.activate("music")
+    remote.activate(None)
+    assert remote.default_activity.id == "music"
+    remote.delete_activity("music")
+    assert remote.default_activity.id == "tv"
+
+
+def test_an_activity_is_found_by_id_or_name():
+    remote = remote_with("Watch TV")
+    remote.rename_activity("watch_tv", "Telly")
+    assert remote.find_activity("watch_tv") == remote.find_activity("Telly")
+    assert remote.find_activity("Watch TV") is None
+
+
+def test_the_current_activity_cannot_be_deleted_under_the_remote():
+    remote = remote_with("TV")
+    remote.activate("tv")
+    with pytest.raises(ConfigError):
+        remote.delete_activity("tv")
+    assert remote.current_activity.id == "tv"
+
+
+def test_restore_ignores_what_is_gone_and_does_not_override_a_switch():
+    remote = remote_with("TV", "Music")
+    remote.restore("gone", "gone")
+    assert remote.current_activity is None and remote.last_activity is None
+    remote.restore(None, "music")
+    assert remote.current_activity is None and remote.last_activity.id == "music"
+    remote.activate("tv")
+    remote.restore("music", "music")
+    assert remote.current_activity.id == remote.last_activity.id == "tv"
+
+
+def test_the_current_activity_is_not_in_the_saved_configuration():
+    remote = remote_with("TV")
+    before = remote.to_config()
+    remote.activate("tv")
+    assert remote.to_config() == before
+
+
+# -- switching -----------------------------------------------------------------------------
+
+
+def test_switching_to_what_is_current_does_nothing():
+    *_, coordinator, _l, _c = build()
+    remote = remote_with("TV")
+    seen = []
+    remote.subscribe(lambda: seen.append(remote.current_activity))
+    for target in (None, "tv", "tv", None, None):
+        run(coordinator.switch(remote, target))
+    assert [a and a.id for a in seen] == ["tv", None]
+    with pytest.raises(ConfigError):
+        run(coordinator.switch(remote, "nope"))
+
+
+def test_deleting_the_current_activity_turns_the_remote_off_first():
+    q, *_ = make_qlick()
+    remote = run(q.async_add_remote("r1", "tiny"))
+    run(q.configurator.add_activity(remote, "TV"))
+    run(q.coordinator.switch(remote, "tv"))
+    seen = []
+    remote.subscribe(lambda: seen.append((remote.current_activity, len(remote.activities()))))
+    conn = Connection()
+    msg = {"id": 1, "remote_id": "r1", "activity_id": "tv"}
+    run(websocket_api.ws_activity_delete(hass_with(entry("r1"), qlick=q), conn, msg))
+    assert conn.results[0][1]["activities"] == []
+    assert seen == [(None, 1), (None, 0)]
+
+
+# -- the entity ------------------------------------------------------------------------------
+
+
+def test_the_platform_adds_one_entity_on_the_remotes_device():
+    q, *_ = make_qlick()
+    run(q.async_add_remote("r1", "tiny"))
+    added = []
+    run(platform.async_setup_entry(hass_with(qlick=q), entry("r1"), added.extend))
+    assert [e._attr_unique_id for e in added] == ["r1"]
+    assert added[0]._attr_device_info["identifiers"] == {("qlick", "r1")}
+
+
+def test_it_shows_names_and_is_on_while_an_activity_is_current():
+    ent, remote, _ = make_entity("TV", "Music")
+    assert (ent.is_on, ent.current_activity, ent.activity_list) == (False, None, ["TV", "Music"])
+    remote.activate("music")
+    assert (ent.is_on, ent.current_activity) == (True, "Music")
+    assert ent.extra_state_attributes == {"last_activity": "Music"}
+
+
+def test_turn_on_takes_a_name_an_id_or_nothing():
+    ent, remote, _ = make_entity("TV", "Music")
+    for kwargs, expected in (({"activity": "Music"}, "music"), ({"activity": "tv"}, "tv")):
+        run(ent.async_turn_on(**kwargs))
+        assert remote.current_activity.id == expected
+    run(ent.async_turn_off())
+    assert not ent.is_on
+    run(ent.async_turn_on())
+    assert remote.current_activity.id == "tv"
+    with pytest.raises(ServiceValidationError):
+        run(ent.async_turn_on(activity="Nope"))
+
+
+def test_turn_on_without_any_activities_does_nothing():
+    ent, *_ = make_entity()
+    run(ent.async_turn_on())
+    assert not ent.is_on
+
+
+def test_any_change_writes_the_state_until_the_entity_is_removed():
+    ent, remote, _ = make_entity("TV")
+    run(ent.async_added_to_hass())
+    remote.activate("tv")
+    remote.rename_activity("tv", "Telly")
+    assert ent.written == ["TV", "Telly"]
+    for fn in ent.on_remove:
+        fn()
+    remote.activate(None)
+    assert len(ent.written) == 2
+
+
+def test_the_state_survives_a_restart_by_id():
+    ent, remote, _ = make_entity("TV", "Music")
+    remote.activate("music")
+    saved = ent.extra_restore_state_data.as_dict()
+    again, fresh, _ = make_entity("TV", "Music")
+    fresh.rename_activity("music", "Radio")
+    again.saved = RestoredExtraData(saved)
+    run(again.async_added_to_hass())
+    assert again.current_activity == "Radio"
+
+
+def test_send_command_presses_buttons_in_order():
+    ent, remote, _ = make_entity()
+    pressed = []
+
+    async def press(_remote, button, source, context=None):
+        pressed.append((button, source))
+
+    ent._coordinator = SimpleNamespace(press=press)
+    run(ent.async_send_command(["a", "b"], num_repeats=2, delay_secs=0))
+    assert pressed == [(b, "entity") for b in ("a", "b", "a", "b")]
+
+
+def test_an_unknown_button_is_refused_before_anything_is_pressed():
+    ent, remote, adapter = make_entity("TV")
+    remote.set_mapping("a", GOOD)
+    with pytest.raises(ServiceValidationError):
+        run(ent.async_send_command(["a", "zzz"], delay_secs=0))
+    assert adapter.scripts == []
