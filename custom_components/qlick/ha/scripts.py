@@ -20,11 +20,19 @@ class HaScripts:
         self._hass = hass
 
     async def validate_actions(self, actions: list[dict[str, Any]]) -> list[Any]:
-        """Check an action list with Home Assistant's own validator."""
+        """Check an action list the way Home Assistant does for a script.
+
+        It takes two passes. The schema checks each step's fields and turns text
+        into what a running script needs, such as templates and durations. The
+        second pass checks what depends on the running system, such as devices.
+        """
+        from homeassistant.helpers import config_validation as cv
         from homeassistant.helpers.script import async_validate_actions_config
 
         try:
-            return await async_validate_actions_config(self._hass, actions)
+            return await async_validate_actions_config(
+                self._hass, cv.SCRIPT_SCHEMA(actions)
+            )
         except Exception as err:  # noqa: BLE001 - anything here means "not valid"
             raise ConfigError(message_of(err)) from err
 
