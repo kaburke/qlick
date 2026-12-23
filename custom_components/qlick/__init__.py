@@ -12,10 +12,14 @@ from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from . import ha_adapter
 from .const import DOMAIN
 from .definition import load_definitions
 from .errors import ConfigError
+from .ha import devices, frontend, storage
+from .ha.hair import HaHair
+from .ha.references import HaReferences
+from .ha.scripts import HaScripts
+from .ha.triggers import HaTriggers
 from .integration import Qlick
 from .persistence import Persistence
 from .websocket_api import COMMANDS
@@ -33,19 +37,22 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Build Qlick once. Each config entry (one per remote) registers with it."""
     definitions = await hass.async_add_executor_job(load_definitions, REMOTES_DIR)
     qlick = Qlick(
-        ha_adapter.HaAdapter(hass),
-        Persistence(ha_adapter.make_store(hass)),
-        definitions,
+        actions=HaScripts(hass),
+        triggers=HaTriggers(hass),
+        references=HaReferences(hass),
+        hair=HaHair(hass),
+        persistence=Persistence(storage.make_store(hass)),
+        definitions=definitions,
     )
     await qlick.async_load()
     hass.data[DOMAIN] = qlick
 
-    await ha_adapter.serve_static(hass, STATIC_DIR)
+    await frontend.serve_static(hass, STATIC_DIR)
     for command in COMMANDS:
         ha_websocket_api.async_register_command(hass, command)
-    version = await ha_adapter.integration_version(hass)
-    icon_registered = ha_adapter.register_icon(hass, version)
-    await ha_adapter.register_panel(hass, version, icon_registered)
+    version = await frontend.integration_version(hass)
+    icon_registered = frontend.register_icon(hass, version)
+    await frontend.register_panel(hass, version, icon_registered)
 
     known = {entry.entry_id for entry in hass.config_entries.async_entries(DOMAIN)}
     for remote_id in qlick.persistence.remote_ids():
@@ -64,7 +71,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         remote = await qlick.async_add_remote(entry.entry_id, entry.data["model"])
     except ConfigError as err:
         raise ConfigEntryError(str(err)) from err
-    ha_adapter.ensure_device(hass, entry, remote.definition)
+    devices.ensure_device(hass, entry, remote.definition)
     entry.async_on_unload(entry.add_update_listener(_entry_updated))
     return True
 
@@ -74,7 +81,7 @@ async def _entry_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
     qlick: Qlick = hass.data[DOMAIN]
     remote = qlick.remote(entry.entry_id)
     if remote is not None:
-        ha_adapter.ensure_device(hass, entry, remote.definition)
+        devices.ensure_device(hass, entry, remote.definition)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

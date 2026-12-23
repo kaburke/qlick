@@ -17,7 +17,7 @@ from typing import Any, Protocol
 
 from .coordinator import Coordinator
 from .errors import ConfigError
-from .remote import Remote
+from .qlick_remote import QlickRemote
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -66,7 +66,7 @@ class Listener:
         self._detach: dict[tuple[str, str], Callable[[], None]] = {}
         self._validated: dict[tuple[str, str], list[Any]] = {}
 
-    async def register(self, remote: Remote) -> dict[str, dict[str, str]]:
+    async def register(self, remote: QlickRemote) -> dict[str, dict[str, str]]:
         """Register every binding a remote has.
 
         A binding that cannot be registered is skipped, so one bad trigger does
@@ -92,7 +92,7 @@ class Listener:
         """The validated triggers registered for a button; [] if there are none."""
         return self._validated.get((remote_id, button), [])
 
-    async def bind(self, remote: Remote, button: str, triggers: list[dict[str, Any]]) -> None:
+    async def bind(self, remote: QlickRemote, button: str, triggers: list[dict[str, Any]]) -> None:
         """Replace the registration for one button. An empty list removes it.
 
         The new triggers are registered before the old ones are released, so if
@@ -117,7 +117,7 @@ class Listener:
     # -- internals ---------------------------------------------------------------
 
     async def _attach(
-        self, remote: Remote, button: str, triggers: list[dict[str, Any]]
+        self, remote: QlickRemote, button: str, triggers: list[dict[str, Any]]
     ) -> tuple[Callable[[], None], list[Any]]:
         validated = await self._adapter.validate_triggers(triggers)
         detach = await self._adapter.attach_triggers(
@@ -125,7 +125,7 @@ class Listener:
         )
         return detach, validated
 
-    def _make_action(self, remote: Remote, button: str) -> Callable[..., Any]:
+    def _make_action(self, remote: QlickRemote, button: str) -> Callable[..., Any]:
         async def _action(run_variables: Any, context: Any = None, *a: Any, **k: Any) -> None:
             variables = run_variables if isinstance(run_variables, dict) else {}
             if not_a_press(variables):

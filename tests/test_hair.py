@@ -3,11 +3,11 @@
 import sys
 from types import SimpleNamespace
 
-from fakes import FakeAdapter, FakeStore, run
+from fakes import FakeAdapter, FakeStore, qlick_from, run
 
-from qlick import ha_adapter, hair_import, websocket_api
+from qlick import hair_import, websocket_api
 from qlick.definition import load_definition
-from qlick.integration import Qlick
+from qlick.ha.hair import HaHair
 from qlick.persistence import Persistence
 
 from pathlib import Path
@@ -73,7 +73,7 @@ def read(entities, devices):
     sys.modules["homeassistant.helpers.entity_registry"].known = entities
     sys.modules["homeassistant.helpers.device_registry"].known = devices
     hass = SimpleNamespace(states=SimpleNamespace(get=lambda eid: None))
-    return ha_adapter.HaAdapter(hass).hair_remotes()
+    return HaHair(hass).hair_remotes()
 
 
 def test_hair_remotes_are_found_from_the_signal_entities():
@@ -120,7 +120,7 @@ def make():
         {"id": "h1", "name": "Onkyo Ctrl Remote", "triggers": [
             trig("Play", "event.p"), trig("Five", "event.f"), trig("Banana", "event.b")]},
     ]
-    q = Qlick(adapter, Persistence(FakeStore()), {"harmony_one": HARMONY})
+    q = qlick_from(adapter, Persistence(FakeStore()), {"harmony_one": HARMONY})
     run(q.async_load())
     run(q.async_add_remote("r1", "harmony_one"))
     return q, adapter

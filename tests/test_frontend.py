@@ -5,11 +5,11 @@ import types
 from types import SimpleNamespace
 
 import pytest
-from fakes import FakeAdapter, FakeStore, run
+from fakes import FakeStore, run
 from test_wiring import DEFINITION, Entries
 
 import qlick as pkg
-from qlick import const, ha_adapter
+from qlick.ha import frontend, storage
 
 
 @pytest.fixture
@@ -35,7 +35,7 @@ def test_the_version_comes_from_what_home_assistant_read_from_the_manifest(monke
         return SimpleNamespace(version="0.2.8")
 
     stub(monkeypatch, "homeassistant.loader", async_get_integration=get)
-    assert run(ha_adapter.integration_version(object())) == "0.2.8"
+    assert run(frontend.integration_version(object())) == "0.2.8"
 
 
 def test_no_version_is_a_warning_and_not_a_failure(monkeypatch, caplog):
@@ -43,7 +43,7 @@ def test_no_version_is_a_warning_and_not_a_failure(monkeypatch, caplog):
         raise RuntimeError("unknown integration")
 
     stub(monkeypatch, "homeassistant.loader", async_get_integration=get)
-    assert run(ha_adapter.integration_version(object())) is None
+    assert run(frontend.integration_version(object())) is None
     assert "Could not read Qlick's version" in caplog.text
 
 
@@ -52,12 +52,12 @@ def test_an_integration_without_a_version_gives_none(monkeypatch):
         return SimpleNamespace(version=None)
 
     stub(monkeypatch, "homeassistant.loader", async_get_integration=get)
-    assert run(ha_adapter.integration_version(object())) is None
+    assert run(frontend.integration_version(object())) is None
 
 
 def test_the_address_carries_the_version_only_when_there_is_one():
-    assert ha_adapter.static_url("qlick-panel.js", "0.2.8") == "/qlick_static/qlick-panel.js?v=0.2.8"
-    assert ha_adapter.static_url("qlick-panel.js", None) == "/qlick_static/qlick-panel.js"
+    assert frontend.static_url("qlick-panel.js", "0.2.8") == "/qlick_static/qlick-panel.js?v=0.2.8"
+    assert frontend.static_url("qlick-panel.js", None) == "/qlick_static/qlick-panel.js"
 
 
 # -- the icon script ---------------------------------------------------------------
@@ -66,7 +66,7 @@ def test_the_address_carries_the_version_only_when_there_is_one():
 def test_the_icon_script_is_added_to_every_page_with_the_version(monkeypatch):
     added = []
     stub(monkeypatch, "homeassistant.components.frontend", add_extra_js_url=lambda hass, url: added.append(url))
-    assert ha_adapter.register_icon(object(), "0.2.8") is True
+    assert frontend.register_icon(object(), "0.2.8") is True
     assert added == ["/qlick_static/qlick-icon.js?v=0.2.8"]
 
 
@@ -75,34 +75,34 @@ def test_a_refused_icon_script_returns_false_and_logs(monkeypatch, caplog):
         raise KeyError("frontend_extra_module_url")
 
     stub(monkeypatch, "homeassistant.components.frontend", add_extra_js_url=refuse)
-    assert ha_adapter.register_icon(object(), "0.2.8") is False
+    assert frontend.register_icon(object(), "0.2.8") is False
     assert "using the stock icon" in caplog.text
 
 
 def test_a_missing_helper_returns_false(monkeypatch):
     stub(monkeypatch, "homeassistant.components.frontend")  # no add_extra_js_url at all
-    assert ha_adapter.register_icon(object(), None) is False
+    assert frontend.register_icon(object(), None) is False
 
 
 # -- the panel ---------------------------------------------------------------------
 
 
 def test_the_panel_uses_the_custom_icon_when_it_was_registered(panels):
-    run(ha_adapter.register_panel(SimpleNamespace(data={}), "0.2.8", True))
+    run(frontend.register_panel(SimpleNamespace(data={}), "0.2.8", True))
     assert panels[-1]["sidebar_icon"] == "qlick:remote"
     assert panels[-1]["module_url"] == "/qlick_static/qlick-panel.js?v=0.2.8"
     assert panels[-1]["require_admin"] is True
 
 
 def test_the_panel_keeps_the_stock_icon_when_it_was_not(panels):
-    run(ha_adapter.register_panel(SimpleNamespace(data={}), None, False))
+    run(frontend.register_panel(SimpleNamespace(data={}), None, False))
     assert panels[-1]["sidebar_icon"] == "mdi:remote"
     assert panels[-1]["module_url"] == "/qlick_static/qlick-panel.js"
 
 
 def test_an_existing_panel_is_left_alone(panels):
     hass = SimpleNamespace(data={"frontend_panels": {"qlick": object()}})
-    run(ha_adapter.register_panel(hass, "0.2.8", True))
+    run(frontend.register_panel(hass, "0.2.8", True))
     assert panels == []
 
 
@@ -130,12 +130,11 @@ def test_setup_registers_the_icon_before_the_panel_and_passes_the_result_on(monk
         calls.append(("panel", v, icon_registered))
 
     monkeypatch.setattr(pkg, "load_definitions", lambda directory: {"tiny": DEFINITION})
-    monkeypatch.setattr(ha_adapter, "HaAdapter", lambda hass: FakeAdapter())
-    monkeypatch.setattr(ha_adapter, "make_store", lambda hass: FakeStore())
-    monkeypatch.setattr(ha_adapter, "serve_static", serve_static)
-    monkeypatch.setattr(ha_adapter, "integration_version", version)
-    monkeypatch.setattr(ha_adapter, "register_icon", icon)
-    monkeypatch.setattr(ha_adapter, "register_panel", panel)
+    monkeypatch.setattr(storage, "make_store", lambda hass: FakeStore())
+    monkeypatch.setattr(frontend, "serve_static", serve_static)
+    monkeypatch.setattr(frontend, "integration_version", version)
+    monkeypatch.setattr(frontend, "register_icon", icon)
+    monkeypatch.setattr(frontend, "register_panel", panel)
 
     hass = SimpleNamespace(data={}, async_add_executor_job=executor, config_entries=Entries([]))
     assert run(pkg.async_setup(hass, {})) is True

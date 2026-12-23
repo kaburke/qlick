@@ -4,14 +4,13 @@ import sys
 import types
 from types import SimpleNamespace
 
-from fakes import FakeAdapter, FakeStore, run
+from fakes import FakeAdapter, FakeStore, qlick_from, run
 
-from qlick import ha_adapter
 from qlick.definition import parse_definition
-from qlick.integration import Qlick
+from qlick.ha.references import HaReferences
 from qlick.listener import Listener, not_a_press
 from qlick.persistence import Persistence
-from qlick.remote import Remote
+from qlick.qlick_remote import QlickRemote
 from qlick.coordinator import Coordinator
 from qlick.executor import Executor
 
@@ -55,7 +54,7 @@ def test_the_listener_drops_them_before_the_action():
     adapter = FakeAdapter()
     ex = Executor(adapter)
     listener = Listener(adapter, Coordinator(ex))
-    remote = Remote("r1", DEFINITION, {"mappings": {"global": {"a": [{"action": "x.y"}]}}})
+    remote = QlickRemote("r1", DEFINITION, {"mappings": {"global": {"a": [{"action": "x.y"}]}}})
     run(listener.bind(remote, "a", [{"trigger": "state", "entity_id": "event.e"}]))
     reg = adapter.live()[0]
     run(reg.fire(change("unavailable", "2026-12-22T05:00:00")))
@@ -120,7 +119,7 @@ def adapter_with(monkeypatch, states=(), devices=(), areas=(), floors=(), labels
                 async_extract_entities=ids("entity"), async_extract_devices=ids("device"),
                 async_extract_targets=ids(None))
     hass = SimpleNamespace(states=SimpleNamespace(get=lambda eid: object() if eid in gets["states"] else None))
-    return ha_adapter.HaAdapter(hass)
+    return HaReferences(hass)
 
 
 def test_triggers_report_each_kind_of_missing_thing_once_in_a_fixed_order(monkeypatch):
@@ -192,7 +191,7 @@ def test_a_script_that_cannot_list_a_kind_still_reports_the_others(monkeypatch):
 
 
 def qlick_with(adapter):
-    q = Qlick(adapter, Persistence(FakeStore()), {"tiny": DEFINITION})
+    q = qlick_from(adapter, Persistence(FakeStore()), {"tiny": DEFINITION})
     run(q.async_load())
     return q, run(q.async_add_remote("r1", "tiny"))
 
@@ -219,7 +218,7 @@ def test_missing_things_show_up_as_problems_in_the_payload():
 def test_refused_and_missing_problems_can_both_be_on_one_button():
     adapter = FakeAdapter()
     adapter.missing_in_triggers = lambda validated: ["missing_entity"]
-    q = Qlick(adapter, Persistence(FakeStore({"version": 1, "remotes": {"r1": {
+    q = qlick_from(adapter, Persistence(FakeStore({"version": 1, "remotes": {"r1": {
         "bindings": {"a": [{"trigger": "state", "entity_id": "event.e"}], "ghost": [{"trigger": "state", "entity_id": "event.e"}]},
         "mappings": {"global": {"a": [{"action": "bad.thing"}], "ghost": [{"action": "x.y"}]}}}}})), {"tiny": DEFINITION})
     run(q.async_load())

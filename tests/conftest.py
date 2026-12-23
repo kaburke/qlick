@@ -1,8 +1,8 @@
 """Test setup.
 
 Qlick's objects are plain Python and are tested directly, with fake adapters. The
-files that talk to Home Assistant (`__init__`, `config_flow`, `websocket_api`,
-`ha_adapter`) are tested against small stand-ins for the Home Assistant modules
+files that talk to Home Assistant (`__init__`, `config_flow`, `websocket_api`, the
+`ha` package) are tested against small stand-ins for the Home Assistant modules
 they import. That checks our own logic and wiring. It cannot check Home
 Assistant's real behavior, which the spike proved for scripts and triggers and
 which iteration 1 checks on a real system for the rest.

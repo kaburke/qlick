@@ -1,16 +1,16 @@
-"""Configurator: keeps the live pieces in step with a Remote's configuration.
+"""Configurator: keeps the live pieces in step with a QlickRemote's configuration.
 
-A Remote only holds configuration. Making it live means registering its triggers
+A QlickRemote only holds configuration. Making it live means registering its triggers
 (Listener) and building its scripts (Executor). The Configurator does that when a
 remote starts, and again on every change, and it saves the result.
 
 Every change is checked first and committed last, so a change that Home Assistant
 refuses leaves everything exactly as it was:
 
-    1. check the change against the Remote (nothing changes)
+    1. check the change against the QlickRemote (nothing changes)
     2. make it live: register the new triggers, or build the new script
        (if Home Assistant refuses, stop here: the old ones are still in place)
-    3. commit it to the Remote, which cannot fail after step 1
+    3. commit it to the QlickRemote, which cannot fail after step 1
     4. save it through Persistence
 
 It also remembers what could not be made live at start, so the setup panel can
@@ -28,7 +28,7 @@ from .executor import Executor, owner_for
 from .listener import Listener
 from .persistence import Persistence
 from .problems import make_problem
-from .remote import Remote
+from .qlick_remote import QlickRemote
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -44,7 +44,7 @@ class Configurator:
 
     # -- starting and stopping a remote ------------------------------------------
 
-    async def activate(self, remote: Remote) -> None:
+    async def activate(self, remote: QlickRemote) -> None:
         """Make a remote's saved configuration live."""
         problems: dict[str, dict[str, str]] = {}
         for scope, buttons in remote.mappings().items():
@@ -81,7 +81,7 @@ class Configurator:
     # -- changing a remote ----------------------------------------------------------
 
     async def set_binding(
-        self, remote: Remote, button: str, triggers: list[dict[str, Any]]
+        self, remote: QlickRemote, button: str, triggers: list[dict[str, Any]]
     ) -> None:
         triggers = remote.check_binding(button, triggers)
         await self._listener.bind(remote, button, triggers)
@@ -91,7 +91,7 @@ class Configurator:
 
     async def set_mapping(
         self,
-        remote: Remote,
+        remote: QlickRemote,
         button: str,
         actions: list[dict[str, Any]],
         scope: str = GLOBAL,

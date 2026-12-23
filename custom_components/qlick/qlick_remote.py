@@ -1,4 +1,4 @@
-"""Remote: one remote's buttons, trigger bindings and mappings.
+"""QlickRemote: one remote's buttons, trigger bindings and mappings.
 
 An object: it encapsulates a data structure (its configuration) together with the
 methods that change it, and it owns that data's invariants. It does no I/O. It
@@ -68,7 +68,7 @@ def normalise_config(data: Any) -> dict[str, Any]:
     return cfg
 
 
-class Remote:
+class QlickRemote:
     """One remote built from a RemoteDefinition."""
 
     def __init__(

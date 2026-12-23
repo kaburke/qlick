@@ -1,6 +1,6 @@
 """Coordinator: the single entry point for a button press.
 
-It holds no state. It asks the Remote what a press means and hands the result to
+It holds no state. It asks the QlickRemote what a press means and hands the result to
 the Executor. Every way of pressing a button (a bound trigger now; the remote
 entity and the card later) ends up in `press`, so they cannot behave differently.
 """
@@ -12,7 +12,7 @@ from typing import Any
 
 from .errors import ConfigError
 from .executor import Executor, owner_for
-from .remote import Remote
+from .qlick_remote import QlickRemote
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -23,7 +23,7 @@ class Coordinator:
 
     async def press(
         self,
-        remote: Remote,
+        remote: QlickRemote,
         button: str,
         source: str = "trigger",
         run_variables: dict[str, Any] | None = None,

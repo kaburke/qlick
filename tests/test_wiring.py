@@ -3,13 +3,12 @@
 from types import SimpleNamespace
 
 import pytest
-from fakes import FakeAdapter, FakeStore, run
+from fakes import FakeAdapter, FakeStore, qlick_from, run
 
 import qlick as pkg
-from qlick import ha_adapter
+from qlick.ha import frontend
 from qlick import config_flow, websocket_api
 from qlick.definition import parse_definition
-from qlick.integration import Qlick
 from qlick.persistence import Persistence
 
 DEFINITION = parse_definition(
@@ -63,7 +62,7 @@ def hass_with(*entries, qlick=None):
 
 def make_qlick():
     adapter = FakeAdapter()
-    q = Qlick(adapter, Persistence(FakeStore()), {"tiny": DEFINITION})
+    q = qlick_from(adapter, Persistence(FakeStore()), {"tiny": DEFINITION})
     run(q.async_load())
     return q, adapter
 
@@ -193,7 +192,7 @@ def test_two_entries_can_be_added():
 def test_entry_points_start_stop_and_remove_a_remote(monkeypatch):
     q, adapter = make_qlick()
     devices = []
-    monkeypatch.setattr(pkg.ha_adapter, "ensure_device", lambda hass, e, d: devices.append((e.entry_id, d.id)))
+    monkeypatch.setattr(pkg.devices, "ensure_device", lambda hass, e, d: devices.append((e.entry_id, d.id)))
     hass = hass_with(entry("r1"), qlick=q)
     e = hass.config_entries.async_get_entry("r1")
     assert run(pkg.async_setup_entry(hass, e)) is True
@@ -207,7 +206,7 @@ def test_entry_points_start_stop_and_remove_a_remote(monkeypatch):
 
 def test_an_unknown_model_fails_the_entry_not_the_integration(monkeypatch):
     q, _ = make_qlick()
-    monkeypatch.setattr(pkg.ha_adapter, "ensure_device", lambda *a: None)
+    monkeypatch.setattr(pkg.devices, "ensure_device", lambda *a: None)
     hass = hass_with(entry("r1", model="nope"), qlick=q)
     with pytest.raises(Exception, match="no remote model"):
         run(pkg.async_setup_entry(hass, hass.config_entries.async_get_entry("r1")))
@@ -217,7 +216,7 @@ def test_renaming_updates_the_device(monkeypatch):
     q, _ = make_qlick()
     run(q.async_add_remote("r1", "tiny"))
     seen = []
-    monkeypatch.setattr(pkg.ha_adapter, "ensure_device", lambda hass, e, d: seen.append(e.title))
+    monkeypatch.setattr(pkg.devices, "ensure_device", lambda hass, e, d: seen.append(e.title))
     hass = hass_with(entry("r1", "New name"), qlick=q)
     run(pkg._entry_updated(hass, hass.config_entries.async_get_entry("r1")))
     assert seen == ["New name"]
@@ -228,4 +227,4 @@ def test_the_panels_address_is_not_where_its_files_are_served():
 
     assert const.STATIC_URL != "/" + const.PANEL_URL_PATH
     assert not const.STATIC_URL.startswith("/" + const.PANEL_URL_PATH + "/")
-    assert ha_adapter.static_url(const.PANEL_MODULE_FILE, "1.2.3").startswith(const.STATIC_URL + "/")
+    assert frontend.static_url(const.PANEL_MODULE_FILE, "1.2.3").startswith(const.STATIC_URL + "/")

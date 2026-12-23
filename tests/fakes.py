@@ -1,9 +1,10 @@
-"""Stand-ins for what the Home Assistant adapter and the Store provide."""
+"""Stand-ins for what the `ha` package and the Store provide."""
 
 import asyncio
 import json
 
 from qlick.errors import ConfigError
+from qlick.integration import Qlick
 
 
 def run(coro):
@@ -44,7 +45,7 @@ class Registration:
 
 
 class FakeAdapter:
-    """Follows the adapter interface. Anything containing "bad" is refused."""
+    """Plays all four adapters Qlick is given. Anything containing "bad" is refused."""
 
     def __init__(self):
         self.log = []
@@ -54,6 +55,12 @@ class FakeAdapter:
 
     def hair_remotes(self):
         return self.hair
+
+    def missing_in_triggers(self, validated):
+        return []
+
+    def missing_in_script(self, script):
+        return []
 
     async def validate_actions(self, actions):
         self.log.append(("validate_actions",))
@@ -84,6 +91,18 @@ class FakeAdapter:
 
     def live(self):
         return [r for r in self.registrations if not r.detached]
+
+
+def qlick_from(adapter, persistence, definitions):
+    """A Qlick whose four adapters are all the same fake."""
+    return Qlick(
+        actions=adapter,
+        triggers=adapter,
+        references=adapter,
+        hair=adapter,
+        persistence=persistence,
+        definitions=definitions,
+    )
 
 
 class FakeStore:

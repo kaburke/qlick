@@ -1,0 +1,54 @@
+"""Validating action lists and building the Script that runs one."""
+
+from __future__ import annotations
+
+import inspect
+import logging
+from typing import Any
+
+from ..const import DOMAIN, MAX_RUNS, SCRIPT_MODE
+from ..errors import ConfigError
+from .errors import message_of
+
+_LOGGER = logging.getLogger(__name__)
+
+
+class HaScripts:
+    """The Executor's ActionAdapter."""
+
+    def __init__(self, hass: Any) -> None:
+        self._hass = hass
+
+    async def validate_actions(self, actions: list[dict[str, Any]]) -> list[Any]:
+        """Check an action list with Home Assistant's own validator."""
+        from homeassistant.helpers.script import async_validate_actions_config
+
+        try:
+            return await async_validate_actions_config(self._hass, actions)
+        except Exception as err:  # noqa: BLE001 - anything here means "not valid"
+            raise ConfigError(message_of(err)) from err
+
+    def build_script(self, validated: list[Any], name: str) -> Any:
+        """Build a runner for an action list. It is not registered, so it is not listed."""
+        from homeassistant.helpers.script import Script
+
+        try:
+            return Script(
+                self._hass,
+                validated,
+                name,
+                DOMAIN,
+                script_mode=SCRIPT_MODE,
+                max_runs=MAX_RUNS,
+            )
+        except Exception as err:  # noqa: BLE001
+            raise ConfigError(message_of(err)) from err
+
+    async def unload_script(self, script: Any) -> None:
+        """Discard a runner. Works whether Home Assistant makes this sync or async."""
+        try:
+            result = script.async_unload()
+            if inspect.isawaitable(result):
+                await result
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Unloading a script failed")

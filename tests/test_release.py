@@ -33,7 +33,7 @@ def test_the_version_is_written_only_in_the_manifest():
 
     assert not hasattr(const, "VERSION")
     assert not hasattr(const, "PANEL_MODULE_URL")
-    for source in COMPONENT.glob("*.py"):
+    for source in COMPONENT.rglob("*.py"):
         assert not re.search(r"""["']\d+\.\d+\.\d+["']""", source.read_text()), source.name
 
 

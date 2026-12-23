@@ -2,17 +2,17 @@
 
 It builds the objects, wires them together and owns their lifecycle. It is built
 once, when Home Assistant sets the integration up, and each config entry (one per
-remote) then registers its Remote with it and removes it again on unload.
+remote) then registers its QlickRemote with it and removes it again on unload.
 
 Plain Python: nothing here imports Home Assistant. The Home Assistant side
 (config entries, the device, the sidebar panel, the websocket commands) lives in
-`__init__.py`, `config_flow.py`, `ha_adapter.py` and `websocket_api.py`.
+`__init__.py`, `config_flow.py`, `websocket_api.py` and the `ha` package.
 """
 
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Protocol
 
 from .configurator import Configurator
 from .coordinator import Coordinator
@@ -23,26 +23,40 @@ from .executor import ActionAdapter, Executor, owner_for
 from .problems import make_problem
 from .listener import Listener, TriggerAdapter
 from .persistence import Persistence
-from .remote import Remote
+from .qlick_remote import QlickRemote
 
 _LOGGER = logging.getLogger(__name__)
+
+
+class ReferenceAdapter(Protocol):
+    def missing_in_triggers(self, validated: list[Any]) -> list[str]: ...
+    def missing_in_script(self, script: Any) -> list[str]: ...
+
+
+class HairAdapter(Protocol):
+    def hair_remotes(self) -> list[dict[str, Any]]: ...
 
 
 class Qlick:
     def __init__(
         self,
-        adapter: ActionAdapter | TriggerAdapter | Any,
+        *,
+        actions: ActionAdapter,
+        triggers: TriggerAdapter,
+        references: ReferenceAdapter,
+        hair: HairAdapter,
         persistence: Persistence,
         definitions: dict[str, RemoteDefinition],
     ) -> None:
-        self._adapter = adapter
+        self._references = references
+        self._hair = hair
         self.definitions = definitions
         self.persistence = persistence
-        self.executor = Executor(adapter)
+        self.executor = Executor(actions)
         self.coordinator = Coordinator(self.executor)
-        self.listener = Listener(adapter, self.coordinator)
+        self.listener = Listener(triggers, self.coordinator)
         self.configurator = Configurator(self.listener, self.executor, persistence)
-        self._remotes: dict[str, Remote] = {}
+        self._remotes: dict[str, QlickRemote] = {}
 
     async def async_load(self) -> None:
         """Read the saved configuration."""
@@ -50,14 +64,14 @@ class Qlick:
 
     # -- remotes come and go with their config entries ------------------------------
 
-    async def async_add_remote(self, remote_id: str, model: str) -> Remote:
-        """Build a Remote from its model and saved configuration, and make it live."""
+    async def async_add_remote(self, remote_id: str, model: str) -> QlickRemote:
+        """Build a QlickRemote from its model and saved configuration, and make it live."""
         definition = self.definitions.get(model)
         if definition is None:
             raise ConfigError(f"Qlick has no remote model called {model}.")
         if remote_id in self._remotes:
             await self.async_remove_remote(remote_id)
-        remote = Remote(remote_id, definition, self.persistence.get(remote_id))
+        remote = QlickRemote(remote_id, definition, self.persistence.get(remote_id))
         self._remotes[remote_id] = remote
         await self.configurator.activate(remote)
         return remote
@@ -71,7 +85,7 @@ class Qlick:
         """Delete a remote's saved configuration, once its entry is gone."""
         await self.persistence.async_delete(remote_id)
 
-    def remote(self, remote_id: str) -> Remote | None:
+    def remote(self, remote_id: str) -> QlickRemote | None:
         return self._remotes.get(remote_id)
 
     def remote_ids(self) -> list[str]:
@@ -87,8 +101,7 @@ class Qlick:
 
     def hair_remotes(self) -> list[dict[str, Any]]:
         """HAIR's remotes with their triggers, or [] when HAIR is not there."""
-        finder = getattr(self._adapter, "hair_remotes", None)
-        return finder() if finder is not None else []
+        return self._hair.hair_remotes()
 
     def _hair_remote(self, hair_id: str) -> dict[str, Any]:
         for found in self.hair_remotes():
@@ -129,25 +142,23 @@ class Qlick:
 
     # -- what the setup panel shows ---------------------------------------------------
 
-    def _live_problems(self, remote: Remote) -> list[dict[str, Any]]:
+    def _live_problems(self, remote: QlickRemote) -> list[dict[str, Any]]:
         """Problems that can appear after saving, such as a trigger on a deleted entity.
 
         Each saved trigger and action is asked, through Home Assistant's own extraction,
         what it refers to, and each of those is looked up.
         """
         found: list[dict[str, Any]] = []
-        triggers_check = getattr(self._adapter, "missing_in_triggers", None)
-        script_check = getattr(self._adapter, "missing_in_script", None)
-        if triggers_check is not None:
-            for button in remote.bindings():
-                validated = self.listener.validated(remote.id, button)
-                for category in (triggers_check(validated) if validated else []):
+        for button in remote.bindings():
+            validated = self.listener.validated(remote.id, button)
+            if validated:
+                for category in self._references.missing_in_triggers(validated):
                     found.append(make_problem(f"bindings.{button}", category))
-        if script_check is not None:
-            for scope, buttons in remote.mappings().items():
-                for button in buttons:
-                    script = self.executor.script(owner_for(remote.id, scope, button))
-                    for category in (script_check(script) if script is not None else []):
+        for scope, buttons in remote.mappings().items():
+            for button in buttons:
+                script = self.executor.script(owner_for(remote.id, scope, button))
+                if script is not None:
+                    for category in self._references.missing_in_script(script):
                         found.append(make_problem(f"mappings.{scope}.{button}", category))
         return found
 
