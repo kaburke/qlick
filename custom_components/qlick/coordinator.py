@@ -1,0 +1,59 @@
+"""Coordinator: the single entry point for a button press.
+
+It holds no state. It asks the Remote what a press means and hands the result to
+the Executor. Every way of pressing a button (a bound trigger now; the remote
+entity and the card later) ends up in `press`, so they cannot behave differently.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from .errors import ConfigError
+from .executor import Executor, owner_for
+from .remote import Remote
+
+_LOGGER = logging.getLogger(__name__)
+
+
+class Coordinator:
+    def __init__(self, executor: Executor) -> None:
+        self._executor = executor
+
+    async def press(
+        self,
+        remote: Remote,
+        button: str,
+        source: str = "trigger",
+        run_variables: dict[str, Any] | None = None,
+        context: Any = None,
+    ) -> dict[str, Any]:
+        """Handle one press. Never raises: a failing action must not break triggers.
+
+        Returns what happened: whether anything was mapped and whether it failed.
+        """
+        found = remote.resolve(button)
+        if found is None:
+            return {"mapped": False}
+        variables = dict(run_variables or {})
+        variables.update(
+            qlick_remote=remote.id, qlick_button=button, qlick_source=source
+        )
+        owner = owner_for(remote.id, found.scope, button)
+        try:
+            await self._executor.run(owner, found.actions, variables, context)
+        except ConfigError as err:
+            # A mapping that cannot be built does nothing. It does not fall back to
+            # another mapping, which could do something the person did not intend.
+            _LOGGER.warning(
+                "The %s action for %s could not be built, so nothing ran: %s",
+                found.scope,
+                button,
+                err.message,
+            )
+            return {"mapped": True, "scope": found.scope, "error": True}
+        except Exception:  # noqa: BLE001 - a bad action must not stop Qlick
+            _LOGGER.exception("The %s action for %s failed", found.scope, button)
+            return {"mapped": True, "scope": found.scope, "error": True}
+        return {"mapped": True, "scope": found.scope}

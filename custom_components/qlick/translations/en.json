@@ -1,0 +1,20 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add a remote",
+        "description": "Choose the model of remote and give it a name. Then open Qlick in the sidebar to set up its buttons.",
+        "data": {
+          "model": "Remote model",
+          "name": "Name"
+        }
+      }
+    },
+    "error": {
+      "name_required": "Give the remote a name."
+    },
+    "abort": {
+      "no_models": "Qlick has no remote models to choose from."
+    }
+  }
+}

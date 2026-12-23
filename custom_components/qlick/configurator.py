@@ -1,0 +1,110 @@
+"""Configurator: keeps the live pieces in step with a Remote's configuration.
+
+A Remote only holds configuration. Making it live means registering its triggers
+(Listener) and building its scripts (Executor). The Configurator does that when a
+remote starts, and again on every change, and it saves the result.
+
+Every change is checked first and committed last, so a change that Home Assistant
+refuses leaves everything exactly as it was:
+
+    1. check the change against the Remote (nothing changes)
+    2. make it live: register the new triggers, or build the new script
+       (if Home Assistant refuses, stop here: the old ones are still in place)
+    3. commit it to the Remote, which cannot fail after step 1
+    4. save it through Persistence
+
+It also remembers what could not be made live at start, so the setup panel can
+show it.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from .const import GLOBAL
+from .errors import ConfigError
+from .executor import Executor, owner_for
+from .listener import Listener
+from .persistence import Persistence
+from .problems import make_problem
+from .remote import Remote
+
+_LOGGER = logging.getLogger(__name__)
+
+
+class Configurator:
+    def __init__(
+        self, listener: Listener, executor: Executor, persistence: Persistence
+    ) -> None:
+        self._listener = listener
+        self._executor = executor
+        self._persistence = persistence
+        self._problems: dict[str, dict[str, dict[str, str]]] = {}
+
+    # -- starting and stopping a remote ------------------------------------------
+
+    async def activate(self, remote: Remote) -> None:
+        """Make a remote's saved configuration live."""
+        problems: dict[str, dict[str, str]] = {}
+        for scope, buttons in remote.mappings().items():
+            for button, actions in buttons.items():
+                where = f"mappings.{scope}.{button}"
+                if not remote.has_button(button):
+                    message = "That button is not on this remote."
+                    _LOGGER.warning("Skipping %s: %s", where, message)
+                    problems[where] = {"category": "not_on_remote", "message": message}
+                    continue
+                try:
+                    await self._executor.validate(
+                        owner_for(remote.id, scope, button), actions
+                    )
+                except ConfigError as err:
+                    _LOGGER.warning("Skipping %s: %s", where, err.message)
+                    problems[where] = {"category": "bad", "message": err.message}
+        problems.update(await self._listener.register(remote))
+        self._problems[remote.id] = problems
+
+    async def deactivate(self, remote_id: str) -> None:
+        """Release everything a remote made live."""
+        self._listener.unregister(remote_id)
+        await self._executor.discard_remote(remote_id)
+        self._problems.pop(remote_id, None)
+
+    def problems(self, remote_id: str) -> list[dict[str, Any]]:
+        """What could not be made live for a remote, as problems (see problems.py)."""
+        return [
+            make_problem(where, found["category"], found["message"])
+            for where, found in self._problems.get(remote_id, {}).items()
+        ]
+
+    # -- changing a remote ----------------------------------------------------------
+
+    async def set_binding(
+        self, remote: Remote, button: str, triggers: list[dict[str, Any]]
+    ) -> None:
+        triggers = remote.check_binding(button, triggers)
+        await self._listener.bind(remote, button, triggers)
+        remote.set_binding(button, triggers)
+        self._persistence.save(remote.id, remote.to_config())
+        self._clear(remote.id, f"bindings.{button}")
+
+    async def set_mapping(
+        self,
+        remote: Remote,
+        button: str,
+        actions: list[dict[str, Any]],
+        scope: str = GLOBAL,
+    ) -> None:
+        actions = remote.check_mapping(button, actions, scope)
+        owner = owner_for(remote.id, scope, button)
+        if actions:
+            await self._executor.validate(owner, actions)
+        else:
+            await self._executor.discard(owner)
+        remote.set_mapping(button, actions, scope)
+        self._persistence.save(remote.id, remote.to_config())
+        self._clear(remote.id, f"mappings.{scope}.{button}")
+
+    def _clear(self, remote_id: str, where: str) -> None:
+        self._problems.get(remote_id, {}).pop(where, None)

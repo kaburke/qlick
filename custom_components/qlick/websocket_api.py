@@ -1,0 +1,178 @@
+"""Commands the Qlick setup panel sends over Home Assistant's websocket connection.
+
+All of them are admin-only, like the panel. A rejected change returns the error
+message and saves nothing.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from homeassistant.components import websocket_api
+from homeassistant.core import HomeAssistant
+
+from .const import DOMAIN
+from .errors import ConfigError
+
+
+def _find(hass: HomeAssistant, connection: Any, msg: dict) -> tuple[Any, Any, str] | None:
+    """Find Qlick and the remote a command is about, or reply with an error."""
+    qlick = hass.data.get(DOMAIN)
+    if qlick is None:
+        connection.send_error(msg["id"], "not_ready", "Qlick is not set up")
+        return None
+    remote = qlick.remote(msg["remote_id"])
+    entry = hass.config_entries.async_get_entry(msg["remote_id"])
+    if remote is None or entry is None:
+        connection.send_error(msg["id"], "not_found", "That remote is not set up")
+        return None
+    return qlick, remote, entry.title
+
+
+async def _change(
+    qlick: Any,
+    remote: Any,
+    name: str,
+    connection: Any,
+    msg: dict,
+    change: Callable[[], Awaitable[Any]],
+) -> None:
+    """Run a configuration change. Reply with the new state, or the error."""
+    try:
+        await change()
+    except ConfigError as err:
+        connection.send_error(msg["id"], "invalid_config", str(err))
+        return
+    connection.send_result(msg["id"], qlick.payload(remote.id, name))
+
+
+@websocket_api.websocket_command({"type": f"{DOMAIN}/remotes/list"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_remotes_list(hass: HomeAssistant, connection: Any, msg: dict) -> None:
+    qlick = hass.data.get(DOMAIN)
+    if qlick is None:
+        connection.send_error(msg["id"], "not_ready", "Qlick is not set up")
+        return
+    remotes = []
+    for remote_id in qlick.remote_ids():
+        entry = hass.config_entries.async_get_entry(remote_id)
+        if entry is None:
+            continue
+        definition = qlick.remote(remote_id).definition
+        remotes.append(
+            {
+                "id": remote_id,
+                "name": entry.title,
+                "model": definition.id,
+                "model_name": definition.name,
+            }
+        )
+    remotes.sort(key=lambda r: r["name"].casefold())
+    connection.send_result(msg["id"], {"remotes": remotes})
+
+
+@websocket_api.websocket_command({"type": f"{DOMAIN}/remote/get", "remote_id": str})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_remote_get(hass: HomeAssistant, connection: Any, msg: dict) -> None:
+    if (found := _find(hass, connection, msg)) is not None:
+        qlick, remote, name = found
+        connection.send_result(msg["id"], qlick.payload(remote.id, name))
+
+
+@websocket_api.websocket_command(
+    {"type": f"{DOMAIN}/binding/set", "remote_id": str, "button": str, "triggers": list}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_binding_set(hass: HomeAssistant, connection: Any, msg: dict) -> None:
+    if (found := _find(hass, connection, msg)) is not None:
+        qlick, remote, name = found
+        await _change(
+            qlick,
+            remote,
+            name,
+            connection,
+            msg,
+            lambda: qlick.configurator.set_binding(remote, msg["button"], msg["triggers"]),
+        )
+
+
+@websocket_api.websocket_command(
+    {"type": f"{DOMAIN}/mapping/set", "remote_id": str, "button": str, "actions": list}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_mapping_set(hass: HomeAssistant, connection: Any, msg: dict) -> None:
+    if (found := _find(hass, connection, msg)) is not None:
+        qlick, remote, name = found
+        await _change(
+            qlick,
+            remote,
+            name,
+            connection,
+            msg,
+            lambda: qlick.configurator.set_mapping(remote, msg["button"], msg["actions"]),
+        )
+
+
+@websocket_api.websocket_command({"type": f"{DOMAIN}/hair/remotes"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_hair_remotes(hass: HomeAssistant, connection: Any, msg: dict) -> None:
+    qlick = hass.data.get(DOMAIN)
+    if qlick is None:
+        connection.send_error(msg["id"], "not_ready", "Qlick is not set up")
+        return
+    connection.send_result(msg["id"], {"remotes": qlick.hair_remotes()})
+
+
+@websocket_api.websocket_command(
+    {"type": f"{DOMAIN}/hair/propose", "remote_id": str, "hair_id": str}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_hair_propose(hass: HomeAssistant, connection: Any, msg: dict) -> None:
+    if (found := _find(hass, connection, msg)) is None:
+        return
+    qlick, remote, _name = found
+    try:
+        matches = qlick.hair_proposal(remote.id, msg["hair_id"])
+    except ConfigError as err:
+        connection.send_error(msg["id"], "invalid_config", str(err))
+        return
+    connection.send_result(msg["id"], {"matches": matches})
+
+
+@websocket_api.websocket_command(
+    {"type": f"{DOMAIN}/hair/import", "remote_id": str, "hair_id": str, "picks": dict}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_hair_import(hass: HomeAssistant, connection: Any, msg: dict) -> None:
+    if (found := _find(hass, connection, msg)) is None:
+        return
+    qlick, remote, name = found
+    try:
+        failed = await qlick.async_hair_import(
+            remote.id, msg["hair_id"], msg["picks"]
+        )
+    except ConfigError as err:
+        connection.send_error(msg["id"], "invalid_config", str(err))
+        return
+    connection.send_result(
+        msg["id"], {**qlick.payload(remote.id, name), "failed": failed}
+    )
+
+
+COMMANDS = (
+    ws_hair_remotes,
+    ws_hair_propose,
+    ws_hair_import,
+    ws_remotes_list,
+    ws_remote_get,
+    ws_binding_set,
+    ws_mapping_set,
+)

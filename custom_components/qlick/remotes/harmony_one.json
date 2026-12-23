@@ -1,0 +1,228 @@
+{
+  "id": "harmony_one",
+  "name": "Logitech Harmony One (R-IY17)",
+  "groups": [
+    {
+      "id": "power",
+      "label": "Power and screen"
+    },
+    {
+      "id": "nav",
+      "label": "Navigation"
+    },
+    {
+      "id": "volch",
+      "label": "Volume and channel"
+    },
+    {
+      "id": "transport",
+      "label": "Playback"
+    },
+    {
+      "id": "keypad",
+      "label": "Keypad"
+    }
+  ],
+  "buttons": [
+    {
+      "id": "off",
+      "label": "Off",
+      "group": "power"
+    },
+    {
+      "id": "activities",
+      "label": "Activities",
+      "group": "nav"
+    },
+    {
+      "id": "help",
+      "label": "Help",
+      "group": "nav"
+    },
+    {
+      "id": "menu",
+      "label": "Menu",
+      "group": "nav"
+    },
+    {
+      "id": "info",
+      "label": "Info",
+      "group": "nav"
+    },
+    {
+      "id": "exit",
+      "label": "Exit",
+      "group": "nav"
+    },
+    {
+      "id": "guide",
+      "label": "Guide",
+      "group": "nav"
+    },
+    {
+      "id": "page_up",
+      "label": "Page up",
+      "group": "nav"
+    },
+    {
+      "id": "page_down",
+      "label": "Page down",
+      "group": "nav"
+    },
+    {
+      "id": "up",
+      "label": "Up",
+      "group": "nav"
+    },
+    {
+      "id": "down",
+      "label": "Down",
+      "group": "nav"
+    },
+    {
+      "id": "left",
+      "label": "Left",
+      "group": "nav"
+    },
+    {
+      "id": "right",
+      "label": "Right",
+      "group": "nav"
+    },
+    {
+      "id": "ok",
+      "label": "OK",
+      "group": "nav"
+    },
+    {
+      "id": "back",
+      "label": "Back",
+      "group": "nav"
+    },
+    {
+      "id": "vol_up",
+      "label": "Volume up",
+      "group": "volch"
+    },
+    {
+      "id": "vol_down",
+      "label": "Volume down",
+      "group": "volch"
+    },
+    {
+      "id": "mute",
+      "label": "Mute",
+      "group": "volch"
+    },
+    {
+      "id": "ch_up",
+      "label": "Channel up",
+      "group": "volch"
+    },
+    {
+      "id": "ch_down",
+      "label": "Channel down",
+      "group": "volch"
+    },
+    {
+      "id": "rewind",
+      "label": "Rewind",
+      "group": "transport"
+    },
+    {
+      "id": "fast_forward",
+      "label": "Fast forward",
+      "group": "transport"
+    },
+    {
+      "id": "play",
+      "label": "Play",
+      "group": "transport"
+    },
+    {
+      "id": "pause",
+      "label": "Pause",
+      "group": "transport"
+    },
+    {
+      "id": "skip_back",
+      "label": "Replay (skip back)",
+      "group": "transport"
+    },
+    {
+      "id": "skip_forward",
+      "label": "Skip (skip forward)",
+      "group": "transport"
+    },
+    {
+      "id": "record",
+      "label": "Record",
+      "group": "transport"
+    },
+    {
+      "id": "stop",
+      "label": "Stop",
+      "group": "transport"
+    },
+    {
+      "id": "num_1",
+      "label": "1",
+      "group": "keypad"
+    },
+    {
+      "id": "num_2",
+      "label": "2",
+      "group": "keypad"
+    },
+    {
+      "id": "num_3",
+      "label": "3",
+      "group": "keypad"
+    },
+    {
+      "id": "num_4",
+      "label": "4",
+      "group": "keypad"
+    },
+    {
+      "id": "num_5",
+      "label": "5",
+      "group": "keypad"
+    },
+    {
+      "id": "num_6",
+      "label": "6",
+      "group": "keypad"
+    },
+    {
+      "id": "num_7",
+      "label": "7",
+      "group": "keypad"
+    },
+    {
+      "id": "num_8",
+      "label": "8",
+      "group": "keypad"
+    },
+    {
+      "id": "num_9",
+      "label": "9",
+      "group": "keypad"
+    },
+    {
+      "id": "num_0",
+      "label": "0",
+      "group": "keypad"
+    },
+    {
+      "id": "clear",
+      "label": "Clear",
+      "group": "keypad"
+    },
+    {
+      "id": "enter",
+      "label": "Enter",
+      "group": "keypad"
+    }
+  ]
+}

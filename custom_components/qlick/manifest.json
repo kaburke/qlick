@@ -1,0 +1,13 @@
+{
+  "domain": "qlick",
+  "name": "Qlick",
+  "codeowners": ["@kaburke"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http", "panel_custom", "websocket_api"],
+  "documentation": "https://github.com/kaburke/qlick",
+  "integration_type": "device",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/kaburke/qlick/issues",
+  "requirements": [],
+  "version": "0.2.7"
+}
