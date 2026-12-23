@@ -1,5 +1,5 @@
 // Load the setup panel in headless Chromium with fake editors and a fake backend.
-const { chromium } = require("/home/claude/.npm-global/lib/node_modules/playwright");
+const { chromium } = require("playwright");
 const fs = require("fs");
 const path = require("path");
 
@@ -221,7 +221,7 @@ const check = (name, cond, extra = "") => {
   check("the chosen remote is remembered (or storage is unavailable without a crash)", r === "r2" || r === "unavailable", String(r));
 
   check("no page errors", errors.length === 0, errors.join(" | "));
-  await page.screenshot({ path: "/home/claude/build/qlick_panel.png" });
+  if (process.env.QLICK_SCREENSHOT) await page.screenshot({ path: process.env.QLICK_SCREENSHOT });
   await browser.close();
   console.log(failures ? `${failures} FAILED` : "ALL PASSED");
   process.exit(failures ? 1 : 0);

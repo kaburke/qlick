@@ -1,6 +1,7 @@
 {
   "domain": "qlick",
   "name": "Qlick",
+  "categories": ["buttons_remotes", "media_entertainment"],
   "codeowners": ["@kaburke"],
   "config_flow": true,
   "dependencies": ["frontend", "http", "panel_custom", "websocket_api"],
