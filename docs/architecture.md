@@ -21,7 +21,7 @@ flowchart TD
     U["Home Assistant<br/>dashboards, automations"] -->|"remote.* actions"| N["Entry points<br/>QlickRemoteEntity,<br/>runtime card"]
     L -->|press| C["Coordinator<br/>press: resolve, then run<br/>switch: plan, then run<br/>holds no state"]
     N -->|"press, switch"| C
-    C -->|"resolve, activate"| R["QlickRemote<br/>bindings, mappings, activities,<br/>current activity"]
+    C -->|"resolve, activate"| R["QlickRemote<br/>buttons, bindings, mappings,<br/>activities,<br/>current activity"]
     C -->|device plan| D["DeviceTracker<br/>believed device power"]
     C -->|steps| E["Executor<br/>builds and runs scripts"]
     E -->|actions| HA2["Home Assistant<br/>runs the action steps"]
@@ -46,7 +46,8 @@ A data structure holds values and has no behavior of its own. An object encapsul
 | Name | Kind | Holds | Responsible for, and not responsible for |
 | --- | --- | --- | --- |
 | RemoteDefinition | data structure | Buttons (id, label, group), groups, the image and the hotspot positions | Immutable, loaded from a definition file in `remotes/`. Shared by every QlickRemote of that model. |
-| QlickRemote | object | Its trigger bindings (by button), activities, mappings (one per button), current activity and last used activity | The domain model of one remote, and an aggregate root: its activities, mappings and bindings are changed only through it, and it enforces the invariants across them. Single source of truth for the current activity. `resolve(button)` returns an action list, a switch or nothing. `activate(activity)` is the only mutator of the current activity. As the subject of an Observer pattern, it publishes changes of the current activity and of the list of activities, and is decoupled from its subscribers. Each configuration change is split into a `check_` method, which validates without side effects, and a `set_` method, which commits. Does no I/O. |
+| Button | data structure, part of a RemoteDefinition or of a QlickRemote | A fixed id, a label, a group | The same type wherever it is defined. |
+| QlickRemote | object | Its own buttons, trigger bindings (by button), activities, mappings (one per button), current activity and last used activity | The domain model of one remote, and an aggregate root: its own buttons, activities, mappings and bindings are changed only through it, and it enforces the invariants across them. Single source of truth for the current activity. `resolve(button)` returns an action list, a switch or nothing. `activate(activity)` is the only mutator of the current activity. As the subject of an Observer pattern, it publishes changes of the current activity and of the list of activities, and is decoupled from its subscribers. Each configuration change is split into a `check_` method, which validates without side effects, and a `set_` method, which commits. Does no I/O. |
 | Activity | data structure, part of the QlickRemote aggregate | A fixed id, a name, devices (optional power override, order, delay), startup actions, shutdown actions | Declares the desired state. Has no dependency on buttons. |
 | Mapping | object, part of the QlickRemote aggregate | What one button does. An interface with two implementations. A **SwitchMapping** holds its target: an activity, or Off. An **ActionMapping** holds action lists by scope: one per activity, and a global one | Polymorphic: callers depend on the interface, not on the concrete type. Referential integrity (whether a button or an activity exists) is the QlickRemote’s job. No reference to a mapping leaves the aggregate. Does no I/O. |
 | Listener | object | One detach handle and the validated triggers per (remote, button) | Translates Home Assistant’s trigger events into presses. Registers each binding through the trigger adapter, with a callback that closes over (remote, button) and calls `coordinator.press`. Filters out state changes that are not presses. Home Assistant does the matching. |
@@ -61,7 +62,7 @@ A data structure holds values and has no behavior of its own. An object encapsul
 | Setup panel backend | module, `websocket_api.py` | Nothing | The setup panel’s API. Admin only. Queries the QlickRemote and the QlickRemoteHealthCheck, and sends changes through the Configurator and imports through the HairImporter. Before it deletes the current activity, it switches to Off through the Coordinator. |
 | Integration instance (`Qlick`) | object | The other objects, and the running QlickRemotes | The composition root. Builds the objects, injects their dependencies and owns their lifecycle. |
 | Problem | data structure | The button, whether it is the trigger or the action, a category and a message | Describes something that isn’t working as set up, for the setup panel. |
-| Remote view | frontend object | The image | Lives in the JavaScript frontend, in the runtime card and the setup panel. Maps image regions to button ids, so it depends on the RemoteDefinition’s button list. |
+| Remote view | frontend object | The image | Lives in the JavaScript frontend, in the runtime card and the setup panel. Maps image regions to button ids, so it depends on the RemoteDefinition’s button list. A QlickRemote’s own buttons have no position on the image and are shown beside it. |
 
 What the user calls a remote, such as “Living room”, is three things in Home Assistant: a config entry (its model and name), a device, and a QlickRemoteEntity on that device. Behind them is one QlickRemote. The dependency is one-way, from the QlickRemoteEntity to the QlickRemote. Where it matters which of these is meant, this document uses the exact name, and “physical remote” for the one in your hand.
 
@@ -121,6 +122,8 @@ One change covers one button’s trigger, one button’s switch, or one button�
 
 Deleting an activity also removes the action lists that belong to it and every mapping that switches to it. Deleting the current activity takes one step more. The backend first calls `coordinator.switch(remote, None)` and waits for it to finish, so the shutdown actions run while the activity still exists. Then it calls the Configurator to delete it. The backend orchestrates the two. The Configurator and the Coordinator have no dependency on each other.
 
+Deleting one of a QlickRemote’s own buttons also deletes its bindings and its mapping.
+
 **Startup.**
 
 1. Home Assistant sets up a config entry, which gives the model and the name.
@@ -130,7 +133,7 @@ Deleting an activity also removes the action lists that belong to it and every m
 
 **Finding problems.** Problems come from two places, and the QlickRemoteHealthCheck merges them each time the panel asks for a QlickRemote’s configuration.
 
-- *At startup*, the Configurator tries to make every saved trigger and action live. Each one that fails is skipped, so it doesn’t stop the others, and is recorded as `bad` (Home Assistant refuses it) or `not_on_remote` (the button isn’t in the definition file).
+- *At startup*, the Configurator tries to make every saved trigger and action live. Each one that fails is skipped, so it doesn’t stop the others, and is recorded as `bad` (Home Assistant refuses it) or `not_on_remote` (the QlickRemote has no such button).
 - *Each time the panel asks*, every live trigger and script is asked what it refers to, and each of those is looked up. This finds things deleted after saving, reported as `missing_entity`, `missing_device`, `missing_area`, `missing_floor` or `missing_label`.
 
 What a trigger or script refers to comes from Home Assistant’s own extraction. Templates and services are not checked, and a lookup that fails counts as found. A missing reference is a warning and never blocks a save.
@@ -144,6 +147,9 @@ What a trigger or script refers to comes from Home Assistant’s own extraction.
 | Off is the state in which no activity is running. In Off, action lists don’t run, including global ones. Buttons that switch still work. | Off means it does nothing, but a physical button must still be able to start an activity. |
 | Off is not an activity. | It has no action lists or devices, can’t be renamed or deleted, and is never what `turn_on` starts. It would be a special case almost everywhere. |
 | Ending an activity is a switch to Off, not just clearing the current activity. A button can switch to Off as it can to an activity. | Shutdown actions run and devices power off as in any other switch, and the current activity has only one way to change. |
+| A QlickRemote’s buttons are the union of its RemoteDefinition’s and its own. Bindings, mappings and presses treat both alike. | Physical buttons are the same on every remote of a model. Others, such as the soft buttons on a touchscreen, depend on how the user set up the physical remote. The RemoteDefinition stays immutable and shared. |
+| The QlickRemote’s own buttons can be added, renamed and deleted. Those of the RemoteDefinition can’t. | A definition describes the model, not one user’s remote. A fixed id lets bindings and mappings survive a rename. |
+| Which soft buttons the physical remote shows at a given moment is not modeled. | Qlick can’t see it and doesn’t need it: a trigger identifies the button. |
 | Mappings and bindings live on the QlickRemote. | An Activity must not depend on buttons. |
 | A trigger belongs to a button, not to an activity. A button can have several. | A trigger identifies the physical button. What the button does is the mapping’s job. |
 | A button has one mapping, which is action lists or a switch, never a mix. | The Coordinator has two operations, `press` and `switch`, and the Executor never calls back into it, so there is no re-entrancy or deadlock. |
@@ -177,6 +183,7 @@ What a trigger or script refers to comes from Home Assistant’s own extraction.
 - **Activity holds the mappings.** It would couple the Activity to the buttons.
 - **The Coordinator owns the current activity.** It is part of the QlickRemote’s state, and the Coordinator has none.
 - **The QlickRemoteEntity owns the current activity, or restores it with `RestoreEntity`.** It would persist the same state twice, and the copies could diverge. Home Assistant writes its own every 15 minutes and on a clean stop, so it can be out of date after a crash.
+- **Soft buttons as fixed slots in the RemoteDefinition.** It would set an arbitrary limit, and put one user’s setup in a shared definition.
 - **A switch with a scope.** Whether a button changed activity would depend on the current activity, and only global switches would work in Off.
 - **A switch as an action inside a sequence.** It would create a circular dependency between the Executor and the Coordinator, and make switches re-entrant.
 - **Rolling back after a failed step.** A partial failure is reported and the sequence continues.
