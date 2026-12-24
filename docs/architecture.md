@@ -65,16 +65,6 @@ What the user calls a remote, such as “Living room”, is three things in Home
 
 Mappings and bindings live on the QlickRemote, not on the Activity, because an Activity must not depend on buttons. Each QlickRemote has its own activities. Devices can be shared between QlickRemotes.
 
-In memory a mapping is a SwitchMapping or an ActionMapping. JSON is only the format on disk, converted when the file is loaded and saved:
-
-```json
-{
-  "num_1": {"switch": "watch_tv"},
-  "off": {"switch": null},
-  "vol_up": {"actions": {"global": [], "watch_tv": []}}
-}
-```
-
 ## The boundary with Home Assistant
 
 Home Assistant’s helpers for scripts, triggers, registries, storage and panels are internal code, not a published interface, and can change in any release. Only the `ha/` package calls them, with one module per job:
