@@ -7,6 +7,7 @@ from test_model import tiny
 from test_runtime import GOOD, build, make_qlick
 from test_wiring import Connection, entry, hass_with
 
+from qlick.websocket_api import payload
 from qlick import websocket_api
 from qlick.errors import ConfigError
 from qlick.qlick_remote import QlickRemote
@@ -70,12 +71,12 @@ def test_a_switch_to_a_deleted_activity_stays_does_nothing_and_is_a_problem():
     for name in ("TV", "Music"):
         run(q.configurator.add_activity(remote, name))
     run(q.configurator.set_switch(remote, "a", "tv"))
-    assert q.payload("r1", "x")["problems"] == []
+    assert payload(q, q.remote("r1"), "x")["problems"] == []
     run(q.configurator.delete_activity(remote, "tv"))
     remote.activate("music")
     assert run(q.coordinator.press(remote, "a"))["error"] is True
     assert remote.current_activity.id == "music"
-    assert [(p["where"], p["category"]) for p in q.payload("r1", "x")["problems"]] == [
+    assert [(p["where"], p["category"]) for p in payload(q, q.remote("r1"), "x")["problems"]] == [
         ("mappings.global.a", "missing_activity")
     ]
 

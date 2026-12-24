@@ -30,6 +30,19 @@ def _find(hass: HomeAssistant, connection: Any, msg: dict) -> tuple[Any, Any, st
     return qlick, remote, entry.title
 
 
+def payload(qlick: Any, remote: Any, name: str) -> dict[str, Any]:
+    """What the setup panel shows of one remote: its configuration and its problems."""
+    return {
+        "id": remote.id,
+        "name": name,
+        "remote": remote.definition.to_payload(),
+        "activities": [a.to_dict() for a in remote.activities()],
+        "bindings": remote.bindings(),
+        "mappings": remote.mappings(),
+        "problems": qlick.health_check.problems(remote),
+    }
+
+
 async def _change(
     qlick: Any,
     remote: Any,
@@ -44,7 +57,7 @@ async def _change(
     except ConfigError as err:
         connection.send_error(msg["id"], "invalid_config", str(err))
         return
-    connection.send_result(msg["id"], qlick.payload(remote.id, name))
+    connection.send_result(msg["id"], payload(qlick, remote, name))
 
 
 @websocket_api.websocket_command({"type": f"{DOMAIN}/remotes/list"})
@@ -79,7 +92,7 @@ async def ws_remotes_list(hass: HomeAssistant, connection: Any, msg: dict) -> No
 async def ws_remote_get(hass: HomeAssistant, connection: Any, msg: dict) -> None:
     if (found := _find(hass, connection, msg)) is not None:
         qlick, remote, name = found
-        connection.send_result(msg["id"], qlick.payload(remote.id, name))
+        connection.send_result(msg["id"], payload(qlick, remote, name))
 
 
 @websocket_api.websocket_command(
@@ -218,7 +231,7 @@ async def ws_hair_remotes(hass: HomeAssistant, connection: Any, msg: dict) -> No
     if qlick is None:
         connection.send_error(msg["id"], "not_ready", "Qlick is not set up")
         return
-    connection.send_result(msg["id"], {"remotes": qlick.hair_remotes()})
+    connection.send_result(msg["id"], {"remotes": qlick.hair_importer.hair_remotes()})
 
 
 @websocket_api.websocket_command(
@@ -231,7 +244,7 @@ async def ws_hair_propose(hass: HomeAssistant, connection: Any, msg: dict) -> No
         return
     qlick, remote, _name = found
     try:
-        matches = qlick.hair_proposal(remote.id, msg["hair_id"])
+        matches = qlick.hair_importer.propose(remote, msg["hair_id"])
     except ConfigError as err:
         connection.send_error(msg["id"], "invalid_config", str(err))
         return
@@ -248,14 +261,12 @@ async def ws_hair_import(hass: HomeAssistant, connection: Any, msg: dict) -> Non
         return
     qlick, remote, name = found
     try:
-        failed = await qlick.async_hair_import(
-            remote.id, msg["hair_id"], msg["picks"]
-        )
+        failed = await qlick.hair_importer.apply(remote, msg["hair_id"], msg["picks"])
     except ConfigError as err:
         connection.send_error(msg["id"], "invalid_config", str(err))
         return
     connection.send_result(
-        msg["id"], {**qlick.payload(remote.id, name), "failed": failed}
+        msg["id"], {**payload(qlick, remote, name), "failed": failed}
     )
 
 

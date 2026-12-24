@@ -3,6 +3,7 @@
 import pytest
 from fakes import FakeAdapter, FakeStore, on, qlick_from, run
 
+from qlick.websocket_api import payload
 from qlick.configurator import Configurator
 from qlick.coordinator import Coordinator
 from qlick.definition import parse_definition
@@ -403,11 +404,11 @@ def test_the_payload_is_what_the_panel_reads():
     qlick, *_ = make_qlick()
     remote = run(qlick.async_add_remote("r1", "tiny"))
     run(qlick.configurator.set_mapping(remote, "a", GOOD))
-    payload = qlick.payload("r1", "Lounge")
-    assert payload["name"] == "Lounge"
-    assert payload["remote"]["id"] == "tiny"
-    assert payload["mappings"] == {"global": {"a": GOOD}}
-    assert payload["problems"] == []
+    shown = payload(qlick, qlick.remote("r1"), "Lounge")
+    assert shown["name"] == "Lounge"
+    assert shown["remote"]["id"] == "tiny"
+    assert shown["mappings"] == {"global": {"a": GOOD}}
+    assert shown["problems"] == []
 
 
 def test_owner_keys_do_not_collide_between_remotes_or_buttons():

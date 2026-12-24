@@ -5,7 +5,7 @@ Home Assistant `event` entities. For each trigger you create in HAIR it makes an
 entity named "<trigger name> - Signal" on the HAIR remote's device. Qlick reads
 those entities (through Home Assistant's registries, never HAIR's own code) and
 offers to bind each one to a button. This file holds only the pure rules; the
-registry reading is in `ha/hair.py` and the saving goes through the Configurator.
+registry reading is in `ha/hair.py`, and `hair_importer.py` applies the matches.
 """
 
 from __future__ import annotations

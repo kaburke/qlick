@@ -128,12 +128,12 @@ def make():
 
 def test_the_proposal_is_by_name():
     q, _ = make()
-    assert q.hair_proposal("r1", "h1") == {"play": "event.p", "num_5": "event.f"}
+    assert q.hair_importer.propose(q.remote("r1"), "h1") == {"play": "event.p", "num_5": "event.f"}
 
 
 def test_importing_saves_ordinary_bindings_and_attaches_them():
     q, adapter = make()
-    failed = run(q.async_hair_import("r1", "h1", {"play": "event.p", "num_5": "event.f", "mute": ""}))
+    failed = run(q.hair_importer.apply(q.remote("r1"), "h1", {"play": "event.p", "num_5": "event.f", "mute": ""}))
     assert failed == {}
     assert q.remote("r1").bindings() == {
         "play": [{"trigger": "state", "entity_id": "event.p"}],
@@ -146,14 +146,14 @@ def test_importing_saves_ordinary_bindings_and_attaches_them():
 def test_a_refused_trigger_fails_only_that_button():
     q, adapter = make()
     adapter.hair[0]["triggers"].append(trig("bad one", "event.bad"))
-    failed = run(q.async_hair_import("r1", "h1", {"play": "event.p", "mute": "event.bad"}))
+    failed = run(q.hair_importer.apply(q.remote("r1"), "h1", {"play": "event.p", "mute": "event.bad"}))
     assert list(failed) == ["mute"]
     assert list(q.remote("r1").bindings()) == ["play"]
 
 
 def test_an_entity_from_another_remote_is_refused():
     q, _ = make()
-    failed = run(q.async_hair_import("r1", "h1", {"play": "light.kitchen"}))
+    failed = run(q.hair_importer.apply(q.remote("r1"), "h1", {"play": "light.kitchen"}))
     assert "not a trigger" in failed["play"]
     assert q.remote("r1").bindings() == {}
 
@@ -163,12 +163,12 @@ def test_an_unknown_hair_remote_is_an_error():
     import pytest
     from qlick.errors import ConfigError
     with pytest.raises(ConfigError):
-        q.hair_proposal("r1", "nope")
+        q.hair_importer.propose(q.remote("r1"), "nope")
 
 
 def test_a_button_not_on_the_remote_fails_on_its_own():
     q, _ = make()
-    failed = run(q.async_hair_import("r1", "h1", {"nope": "event.p", "play": "event.p"}))
+    failed = run(q.hair_importer.apply(q.remote("r1"), "h1", {"nope": "event.p", "play": "event.p"}))
     assert list(failed) == ["nope"]
     assert "play" in q.remote("r1").bindings()
 
@@ -176,7 +176,7 @@ def test_a_button_not_on_the_remote_fails_on_its_own():
 def test_without_hair_the_list_is_empty():
     q, adapter = make()
     adapter.hair = []
-    assert q.hair_remotes() == []
+    assert q.hair_importer.hair_remotes() == []
 
 
 # -- the websocket commands ----------------------------------------------------------------------------

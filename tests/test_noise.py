@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 from fakes import FakeAdapter, FakeStore, on, qlick_from, run
 
+from qlick.websocket_api import payload
 from qlick.definition import parse_definition
 from qlick.ha.references import HaReferences
 from qlick.listener import Listener, not_a_press
@@ -204,7 +205,7 @@ def test_missing_things_show_up_as_problems_in_the_payload():
     run(q.configurator.set_binding(remote, "a", [{"trigger": "state", "entity_id": "event.gone"}]))
     run(q.configurator.set_binding(remote, "b", [{"trigger": "state", "entity_id": "event.fine"}]))
     run(q.configurator.set_mapping(remote, "a", [{"action": "light.turn_on", "target": {"area_id": "attic"}}]))
-    problems = q.payload("r1", "Lounge")["problems"]
+    problems = payload(q, q.remote("r1"), "Lounge")["problems"]
     assert [(p["where"], p["button"], p["kind"], p["category"], p["text"]) for p in problems] == [
         ("bindings.a", "a", "trigger", "missing_entity", "missing entity in trigger"),
         ("bindings.a", "a", "trigger", "missing_device", "missing device in trigger"),
@@ -212,7 +213,7 @@ def test_missing_things_show_up_as_problems_in_the_payload():
     ]
     adapter.missing_in_triggers = lambda validated: []
     adapter.missing_in_script = lambda script: []
-    assert q.payload("r1", "Lounge")["problems"] == []
+    assert payload(q, q.remote("r1"), "Lounge")["problems"] == []
 
 
 def test_refused_and_missing_problems_can_both_be_on_one_button():
@@ -223,7 +224,7 @@ def test_refused_and_missing_problems_can_both_be_on_one_button():
         "mappings": {"global": {"a": [{"action": "bad.thing"}], "ghost": [{"action": "x.y"}]}}}}})), {"tiny": DEFINITION})
     run(q.async_load())
     run(q.async_add_remote("r1", "tiny"))
-    got = {(p["where"], p["category"]) for p in q.payload("r1", "Lounge")["problems"]}
+    got = {(p["where"], p["category"]) for p in payload(q, q.remote("r1"), "Lounge")["problems"]}
     assert got == {
         ("bindings.a", "missing_entity"),
         ("mappings.global.a", "bad"),

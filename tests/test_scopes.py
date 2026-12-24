@@ -5,6 +5,7 @@ from test_activities import remote_with
 from test_runtime import GOOD, build, make_qlick
 from test_wiring import Connection, entry, hass_with
 
+from qlick.websocket_api import payload
 from qlick import websocket_api
 
 SHARED, OWN = [{"action": "shared.run"}], [{"action": "own.run"}]
@@ -75,6 +76,6 @@ def test_the_command_takes_a_scope_and_problems_name_it():
     assert conn.results[-1][1]["mappings"] == {"tv": {"a": GOOD}}
     run(websocket_api.ws_mapping_set(hass, conn, {**msg, "scope": "nope"}))
     assert conn.errors[-1][1] == "invalid_config"
-    q._references = type("R", (), {"missing_in_script": lambda self, s: ["missing_entity"]})()
-    problem = q.payload("r1", "x")["problems"][0]
+    q.health_check._references = type("R", (), {"missing_in_script": lambda self, s: ["missing_entity"]})()
+    problem = payload(q, q.remote("r1"), "x")["problems"][0]
     assert (problem["where"], problem["scope"]) == ("mappings.tv.a", "tv")
