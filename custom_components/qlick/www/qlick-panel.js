@@ -2,7 +2,8 @@
  * Plain JavaScript, no build step. A page in Home Assistant's sidebar: choose a
  * remote, then one of three tabs. Activities: what the remote can switch to, and the
  * buttons that do it. Actions: what each button does, in one activity or globally.
- * Triggers: what counts as a press, which is the same in every activity. The trigger
+ * Triggers: what counts as a press, which is the same in every activity, and the
+ * buttons you add to the remote yourself. The trigger
  * and action editors are Home Assistant's own (ha-selector). Triggers and actions are
  * saved when you press Save; the Activities tab saves each change as you make it.
  */
@@ -39,6 +40,8 @@ const STYLE = `
   .tabs button[aria-selected="true"] { color: var(--primary-color); border-bottom-color: var(--primary-color); font-weight: 500; }
   .arow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid var(--divider-color); }
   .arow .name { flex: 1; min-width: 140px; overflow-wrap: anywhere; font-weight: 500; }
+  .etools { margin-bottom: 8px; }
+  .etools, .bar .naming { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; border-bottom: none; padding: 0; }
   .arow .sw { flex: 2; min-width: 260px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .arow select { min-width: 140px; }
   .swbtn { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 8px;
@@ -197,7 +200,7 @@ class QlickPanel extends HTMLElement {
       acts: h("div", { class: "card acts", hidden: true }),
       bar: h("div", { class: "pick bar", hidden: true }),
       empty: h("div", { class: "empty", hidden: true }),
-      importBtn: h("button", { class: "secondary", hidden: true, onClick: () => this._toggleImport() }, "Import triggers from HAIR"),
+      importBtn: h("button", { class: "secondary importbtn", hidden: true, onClick: () => this._toggleImport() }, "Import triggers from HAIR"),
       imp: h("div", { class: "card import", hidden: true }),
       banner: h("div", { class: "banner", hidden: true }),
       problems: h("div"),
@@ -205,6 +208,7 @@ class QlickPanel extends HTMLElement {
       bhead: h("h3", {}, "Buttons"),
       blist: h("div"),
       ehead: h("h3", {}, "Editor"),
+      etools: h("div", { class: "etools", hidden: true }),
       emsg: h("div", { class: "note" }, "Choose a button to set what it does."),
       eform: h("div", { hidden: true }),
       trigHold: h("div"),
@@ -247,7 +251,7 @@ class QlickPanel extends HTMLElement {
         "div",
         { class: "grid" },
         h("section", { class: "card" }, e.bhead, e.blist),
-        h("section", { class: "card" }, e.ehead, e.emsg, e.eform)
+        h("section", { class: "card" }, e.ehead, e.etools, e.emsg, e.eform)
       )
     );
     this._root.append(
@@ -601,33 +605,72 @@ class QlickPanel extends HTMLElement {
     this._renderAll();
   }
 
-  // Start naming a new activity (no id) or renaming an existing one.
-  _startNaming(id) {
-    const existing = this._activities().find((a) => a.id === id);
-    this._naming = { id: existing?.id || null, value: existing?.name || "", error: "" };
-    this._renderActivities();
+  // Start naming a new activity or button (no id), or renaming an existing one.
+  _startNaming(kind, id = null, value = "") {
+    this._naming = { kind, id, value, error: "" };
+    this._renderNaming();
   }
 
   _stopNaming() {
     this._naming = null;
+    this._renderNaming();
+  }
+
+  _renderNaming() {
     this._renderActivities();
+    this._renderBar();
+    this._renderEditorState();
+    this._root.querySelector(".naming input")?.focus();
+  }
+
+  // What is being named, if it is of this kind.
+  _namingOf(kind) {
+    return this._naming?.kind === kind ? this._naming : null;
   }
 
   async _saveName() {
     const naming = this._naming;
     if (!naming || this._busy) return;
     this._busy = true;
-    const ok = await this._call(naming.id
-      ? { type: "qlick/activity/rename", activity_id: naming.id, name: naming.value }
-      : { type: "qlick/activity/add", name: naming.value });
+    const { kind, id, value: name } = naming;
+    const before = this._cfg.own_buttons || [];
+    const ok = await this._call(id
+      ? { type: `qlick/${kind}/rename`, [kind === "button" ? "button" : "activity_id"]: id, name }
+      : { type: `qlick/${kind}/add`, name });
     this._busy = false;
     if (!ok) {
       naming.error = this._errors.general;
       this._setGeneral("");
-      this._renderActivities();
+      this._renderNaming();
       return;
     }
     this._naming = null;
+    // Open a new button, so its trigger can be set next.
+    const added = kind === "button" && !id && this._cfg.own_buttons.find((b) => !before.includes(b));
+    if (added) {
+      this._button = added;
+      this._loadDraft();
+    }
+    this._renderAll();
+  }
+
+  _newButton() {
+    if (!this._canLeave()) return;
+    this._loadDraft();
+    this._closeImport();
+    this._startNaming("button");
+  }
+
+  async _deleteButton(button) {
+    if (this._busy) return;
+    if (!window.confirm(`Delete the button "${button.label}", its triggers and what it does?`)) return;
+    this._busy = true;
+    const ok = await this._call({ type: "qlick/button/delete", button: button.id });
+    this._busy = false;
+    if (ok) {
+      this._button = null;
+      this._loadDraft();
+    }
     this._renderAll();
   }
 
@@ -669,10 +712,8 @@ class QlickPanel extends HTMLElement {
     }
     await this._refreshProblems();
     if (moves) {
-      if (tab !== this._tab) {
-        this._closeImport();
-        this._naming = null;
-      }
+      if (tab !== this._tab) this._closeImport();
+      this._naming = null;
       this._tab = tab;
       this._button = button;
       this._scope = scope;
@@ -757,7 +798,12 @@ class QlickPanel extends HTMLElement {
     const bar = this._els.bar;
     bar.hidden = this._tab === "activities";
     if (this._tab !== "actions") {
-      bar.replaceChildren(this._els.importBtn);
+      const naming = this._namingOf("button");
+      bar.replaceChildren(
+        naming && !naming.id
+          ? this._nameRow()
+          : h("button", { class: "secondary newbutton", onClick: () => this._newButton() }, "New button"),
+        this._els.importBtn);
       return;
     }
     const select = h("select", { id: "scope", onChange: (ev) => this._goTo({ scope: ev.target.value }) },
@@ -769,7 +815,7 @@ class QlickPanel extends HTMLElement {
 
   _renderActivities() {
     const box = this._els.acts;
-    const naming = this._naming;
+    const naming = this._namingOf("activity");
     const rows = this._activities().map((a) => (naming?.id === a.id ? this._nameRow() : this._activityRow(a)));
     if (naming && !naming.id) rows.push(this._nameRow());
     box.replaceChildren(
@@ -777,8 +823,7 @@ class QlickPanel extends HTMLElement {
       h("div", { class: "note" }, "These buttons switch to the activity from any state, also from Off. They run no actions."),
       ...rows,
       this._activityRow(null),
-      h("div", { class: "row" }, h("button", { class: "new", disabled: !!naming, onClick: () => this._startNaming(null) }, "New activity")));
-    box.querySelector("input")?.focus();
+      h("div", { class: "row" }, h("button", { class: "new", disabled: !!naming, onClick: () => this._startNaming("activity") }, "New activity")));
   }
 
   // One activity, or Off (null), which cannot be renamed or deleted.
@@ -802,15 +847,16 @@ class QlickPanel extends HTMLElement {
             onClick: () => this._changeSwitch({ type: "qlick/switch/clear", button: b.id }) }, "\u00d7"))),
         select),
       h("span", { class: "tools" }, activity ? [
-        h("button", { class: "secondary rename", onClick: () => this._startNaming(activity.id) }, "Rename"),
+        h("button", { class: "secondary rename", onClick: () => this._startNaming("activity", activity.id, activity.name) }, "Rename"),
         h("button", { class: "secondary delete", onClick: () => this._deleteActivity(activity) }, "Delete"),
       ] : []));
   }
 
   _nameRow() {
-    const { id, value, error } = this._naming;
+    const { kind, id, value, error } = this._naming;
+    const button = kind === "button";
     return h("div", { class: "arow naming" },
-      h("input", { value, "aria-label": "Activity name", placeholder: "Watch TV", maxlength: 60,
+      h("input", { value, "aria-label": button ? "Button name" : "Activity name", placeholder: button ? "Netflix" : "Watch TV", maxlength: 60,
         onInput: (ev) => { this._naming.value = ev.target.value; },
         onKeydown: (ev) => {
           if (ev.key === "Enter") this._saveName();
@@ -897,6 +943,12 @@ class QlickPanel extends HTMLElement {
     const def = this._buttonDef();
     e.emsg.hidden = !!def;
     e.eform.hidden = !def;
+    const own = !!def && this._tab === "triggers" && (this._cfg.own_buttons || []).includes(def.id);
+    e.etools.hidden = !own;
+    e.etools.replaceChildren(...(!own ? [] : this._namingOf("button")?.id === def.id ? [this._nameRow()] : [
+      h("button", { class: "secondary rename", onClick: () => this._startNaming("button", def.id, def.label) }, "Rename"),
+      h("button", { class: "secondary delete", onClick: () => this._deleteButton(def) }, "Delete"),
+    ]));
     if (!def) {
       e.ehead.textContent = "Editor";
       return;

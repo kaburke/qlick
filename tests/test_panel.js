@@ -32,6 +32,10 @@ const check = (name, cond, extra = "") => {
     cfgs.r1.bindings.vol_up = [{ trigger: "button.pressed" }];
     cfgs.r1.mappings.vol_up = { actions: { global: [{ action: "media_player.volume_up" }] } };
     cfgs.r2.problems = [{ where: "bindings.mute", button: "mute", kind: "trigger", category: "bad", text: "bad trigger", message: "not a valid trigger" }];
+    for (const c of Object.values(cfgs)) {
+      c.own_buttons = [];
+      c.remote = { ...model, groups: [...model.groups, { id: "added", label: "Added buttons" }], buttons: [...model.buttons] };
+    }
     window.__cfgs = cfgs;
     window.__hair = [{ id: "h1", name: "Onkyo Ctrl Remote", triggers: [
       { name: "Play", entity_id: "event.p" }, { name: "Five", entity_id: "event.f" }, { name: "Bad", entity_id: "event.bad" } ] }];
@@ -64,6 +68,23 @@ const check = (name, cond, extra = "") => {
               if (m.switch === msg.activity_id) delete c.mappings[b];
               else if (m.actions) delete m.actions[msg.activity_id];
             }
+            return out();
+          }
+          case "qlick/button/add": {
+            const c = cfgs[msg.remote_id];
+            if (c.remote.buttons.some((b) => b.label === msg.name)) fail("This remote already has a button called " + msg.name + ".");
+            const id = msg.name.toLowerCase().replace(/ /g, "_");
+            c.remote.buttons.push({ id, label: msg.name, group: "added" }); c.own_buttons.push(id);
+            return out();
+          }
+          case "qlick/button/rename":
+            cfgs[msg.remote_id].remote.buttons.find((b) => b.id === msg.button).label = msg.name;
+            return out();
+          case "qlick/button/delete": {
+            const c = cfgs[msg.remote_id];
+            c.remote.buttons = c.remote.buttons.filter((b) => b.id !== msg.button);
+            c.own_buttons = c.own_buttons.filter((b) => b !== msg.button);
+            delete c.bindings[msg.button]; delete c.mappings[msg.button];
             return out();
           }
           case "qlick/hair/remotes": return { remotes: window.__hair };
@@ -288,12 +309,47 @@ const check = (name, cond, extra = "") => {
   r = await q(`${root}.querySelector("#scope").value`);
   check("its scope is gone and its button is an ordinary one again", r === "global" && (await chips("num_1")) === "", await chips("num_1"));
 
+  // ---- buttons of the remote's own ----
+  const heads = () => q(`[...${root}.querySelectorAll("section h4")].map(x => x.textContent).join("|")`);
+  const selected = () => q(`${root}.querySelector(".item.sel")?.dataset.button`);
+  check("there is no New button outside the Triggers tab, and no empty heading", !(await visible(".newbutton")) && !(await heads()).includes("Added buttons"));
+  await tab("triggers"); await pick("play");
+  check("a button of the model cannot be renamed or deleted", !(await visible(".etools")));
+  await fire("triggers", [{ trigger: "unsaved" }]);
+  await q(`window.__answers.confirm = false`); await click(".newbutton");
+  check("New button does not drop an unsaved edit without asking", !(await visible(".bar .naming")) && (await value("triggers")).includes("unsaved"));
+  await q(`window.__answers.confirm = true`); await click(".newbutton");
+  await typeName("Play"); await click(".bar .naming .ok");
+  check("a name in use shows why and keeps the field open", (await text(".bar .naming .error")) === "This remote already has a button called Play.", await text(".bar .naming .error"));
+  await typeName("Netflix"); await click(".bar .naming .ok");
+  sent = await last();
+  check("a new button is saved, listed under its own heading and opened", sent.type === "qlick/button/add" && sent.name === "Netflix" && (await heads()).includes("Added buttons") && (await selected()) === "netflix" && (await value("triggers")) === "[]" && (await visible(".newbutton")), await heads());
+  await fire("triggers", [{ trigger: "fine" }]); await save();
+  check("its trigger is saved like any other", (await last()).button === "netflix" && (await chips("netflix")) === "bound:set");
+  await click(".etools .rename");
+  r = await q(`${root}.querySelector(".etools input").value`);
+  await typeName("Films"); await click(".etools .ok");
+  sent = await last();
+  check("Rename starts from the name and keeps the id", r === "Netflix" && sent.button === "netflix" && sent.name === "Films" && (await text(".item.sel .name")) === "Films", JSON.stringify([r, sent]));
+  await click(".etools .rename"); await pick("mute"); await pick("netflix");
+  check("choosing another button ends the rename", !(await visible(".etools input")) && (await visible(".etools .rename")));
+  await tab("actions");
+  check("it is in the Actions tab, without Rename and Delete", (await selected()) === "netflix" && !(await visible(".etools")));
+  await tab("activities");
+  check("it can be made a switch button", (await offered("music")).includes("netflix"));
+  await tab("triggers");
+  await q(`window.__answers.confirm = false; window.__dialogs.length = 0`); await click(".etools .delete");
+  r = { asked: await q(`window.__dialogs.join()`), still: await visible('.item[data-button="netflix"]') };
+  await q(`window.__answers.confirm = true`); await click(".etools .delete");
+  check("Delete asks first, then removes the button", r.asked.includes("Films") && r.still && !(await visible('.item[data-button="netflix"]')) && !(await visible("section .row")), JSON.stringify(r));
+  await tab("actions");
+
   // ---- HAIR import ----
   await state(`(c) => { c.r2.bindings = {}; }`); await remote("r1"); await remote("r2");
-  check("the import is not offered on the Actions tab", !(await visible(".bar button")));
+  check("the import is not offered on the Actions tab", !(await visible(".bar .importbtn")));
   await tab("triggers");
-  check("the import is offered on the Triggers tab when HAIR has remotes", await visible(".bar button"));
-  await click(".bar button", 150);
+  check("the import is offered on the Triggers tab when HAIR has remotes", await visible(".bar .importbtn"));
+  await click(".bar .importbtn", 150);
   r = await q(`(() => { const box = ${root}.querySelector(".import"); const sel = (b) => box.querySelector('select[data-button="' + b + '"]');
     return { open: !box.hidden, rows: box.querySelectorAll(".irow").length, play: sel("play").value, five: sel("num_5").value, mute: sel("mute").value,
       go: box.querySelector("button.go").textContent, opts: [...sel("mute").options].map(o => o.textContent).join("|") }; })()`);
@@ -308,7 +364,7 @@ const check = (name, cond, extra = "") => {
   check("with nothing picked, Import is disabled", await q(`${root}.querySelector(".import button.go").disabled`));
   await q(`[...${root}.querySelectorAll(".import button")].find(b => b.textContent === "Cancel").click()`);
   check("Cancel closes it", !(await visible(".import")));
-  await click(".bar button", 150); await tab("actions");
+  await click(".bar .importbtn", 150); await tab("actions");
   check("leaving the tab closes it too", !(await visible(".import")));
 
   r = await q(`(() => { try { return localStorage.getItem("qlick.lastRemote"); } catch (e) { return "unavailable"; } })()`);

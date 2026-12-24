@@ -1,6 +1,5 @@
 """RemoteDefinition, QlickRemote and Persistence: plain data and rules, no I/O."""
 
-import copy
 from pathlib import Path
 
 import pytest
