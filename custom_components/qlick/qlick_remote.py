@@ -17,7 +17,8 @@ Stored configuration (one per remote):
                               "tv": {"switch": "watch_tv"}}}
     }
 
-A mapping is either an action list or a switch to an activity. Its scope is "global" or the id of one of the remote's activities.
+A mapping is either an action list or a switch, to an activity or, with
+{"switch": null}, to Off: the state in which no activity is running. Its scope is "global" or the id of one of the remote's activities.
 """
 
 from __future__ import annotations
@@ -31,6 +32,9 @@ from .const import GLOBAL, STORAGE_VERSION
 from .definition import RemoteDefinition
 from .errors import ConfigError
 
+# The panel lists these beside the activities, so no activity may be called the same.
+RESERVED_NAMES = ("off", "global")
+
 CONFIG_VERSION = STORAGE_VERSION
 
 
@@ -42,22 +46,22 @@ class Resolved(NamedTuple):
 
 
 class ResolvedSwitch(NamedTuple):
-    """What a press resolves to: the scope it came from and the activity to switch to."""
+    """What a press resolves to: the scope it came from and what to switch to."""
 
     scope: str
-    activity: str
+    target: str | None  # an activity id, or None for Off
 
 
-# A mapping as it is stored: an action list, or {"switch": <activity id>}.
-Mapping = list[dict[str, Any]] | dict[str, str]
+# A mapping as it is stored: an action list, or {"switch": <activity id, or None for Off>}.
+Mapping = list[dict[str, Any]] | dict[str, str | None]
 
 
-def switch_target(mapping: Any) -> str | None:
-    """The activity id a mapping switches to, or None if it is not a switch."""
-    if not isinstance(mapping, dict):
-        return None
-    target = mapping.get("switch")
-    return target if isinstance(target, str) and target else None
+def is_switch(mapping: Any) -> bool:
+    """Whether a mapping is a switch, and not an action list."""
+    if not isinstance(mapping, dict) or "switch" not in mapping:
+        return False
+    target = mapping["switch"]
+    return target is None or (isinstance(target, str) and target != "")
 
 
 def empty_config() -> dict[str, Any]:
@@ -88,7 +92,7 @@ def normalise_config(data: Any) -> dict[str, Any]:
             kept = {
                 str(b): copy.deepcopy(a)
                 for b, a in buttons.items()
-                if (_is_step_list(a) and a) or switch_target(a) is not None
+                if (_is_step_list(a) and a) or is_switch(a)
             }
             if kept:
                 cfg["mappings"][str(scope)] = kept
@@ -156,7 +160,7 @@ class QlickRemote:
 
     @property
     def current_activity(self) -> Activity | None:
-        """The current activity. None means the remote is off."""
+        """The current activity. None means Off."""
         return self.activity(self._current)
 
     @property
@@ -176,7 +180,7 @@ class QlickRemote:
         )
 
     def activate(self, activity_id: str | None) -> None:
-        """Make an activity current, or none to turn the remote off.
+        """Make an activity current, or none, which is Off.
 
         The only way the current activity changes. The Coordinator calls it at the
         end of a switch.
@@ -217,15 +221,14 @@ class QlickRemote:
         """Return the action list or the switch a press of this button means, or None.
 
         The current activity's mapping comes first, then the global one. A remote
-        with no current activity is off: only a global switch works.
+        in Off runs no action lists: only a global switch works.
         """
         for scope in (self._current, GLOBAL):
             mapping = self._mappings.get(scope, {}).get(button) if scope else None
             if not mapping:
                 continue
-            target = switch_target(mapping)
-            if target is not None:
-                return ResolvedSwitch(scope, target)
+            if is_switch(mapping):
+                return ResolvedSwitch(scope, mapping["switch"])
             if self._current is None:
                 return None
             return Resolved(scope, copy.deepcopy(mapping))
@@ -250,6 +253,8 @@ class QlickRemote:
         cleaned = clean_name(name)
         if not cleaned:
             raise ConfigError("An activity needs a name.")
+        if cleaned.casefold() in RESERVED_NAMES:
+            raise ConfigError(f"{cleaned} has its own meaning in Qlick. Choose another name.")
         for other in self._activities:
             if other.id != renaming and cleaned.casefold() in (other.name.casefold(), other.id):
                 raise ConfigError(f"There is already an activity called {cleaned}.")
@@ -278,10 +283,10 @@ class QlickRemote:
         self._changed()
 
     def check_delete_activity(self, activity_id: Any) -> Activity:
-        """The current activity is refused: the remote has to be turned off first."""
+        """The current activity is refused: the remote has to switch to Off first."""
         activity = self._check_activity(activity_id)
         if activity.id == self._current:
-            raise ConfigError("That activity is running. Turn the remote off first.")
+            raise ConfigError("That activity is running. Switch to Off first.")
         return activity
 
     def delete_activity(self, activity_id: Any) -> None:
@@ -318,14 +323,16 @@ class QlickRemote:
         if scope != GLOBAL:
             self._check_activity(scope)
 
-    def check_switch(self, button: Any, activity_id: Any, scope: str = GLOBAL) -> dict[str, str]:
-        """The mapping that makes a button switch to an activity."""
+    def check_switch(self, button: Any, activity_id: Any, scope: str = GLOBAL) -> Mapping:
+        """The mapping that makes a button switch to an activity, or to Off (None)."""
         self._check_button(button)
         self._check_scope(scope)
-        return {"switch": self._check_activity(activity_id).id}
+        if activity_id is not None:
+            self._check_activity(activity_id)
+        return {"switch": activity_id}
 
     def set_switch(self, button: Any, activity_id: Any, scope: str = GLOBAL) -> None:
-        """Make a button switch to an activity. Replaces any action list it had."""
+        """Make a button switch to an activity, or to Off. Replaces any action list."""
         mapping = self.check_switch(button, activity_id, scope)
         self._mappings.setdefault(scope, {})[button] = mapping
 

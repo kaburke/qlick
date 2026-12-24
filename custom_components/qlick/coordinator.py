@@ -23,7 +23,7 @@ class Coordinator:
         self._executor = executor
 
     async def switch(self, remote: QlickRemote, target: str | None) -> None:
-        """Switch a remote to an activity, or to none, which turns it off.
+        """Switch a remote to an activity, or to None, which is Off.
 
         Switching to what is already current does nothing. Raises ConfigError if the
         activity does not exist.
@@ -77,7 +77,7 @@ class Coordinator:
     ) -> dict[str, Any]:
         result: dict[str, Any] = {"mapped": True, "scope": found.scope}
         try:
-            await self.switch(remote, found.activity)
+            await self.switch(remote, found.target)
         except ConfigError as err:
             _LOGGER.warning(
                 "The %s switch for %s did nothing: %s", found.scope, button, err

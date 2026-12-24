@@ -50,7 +50,7 @@ def test_a_mapping_is_one_or_the_other():
 
 def test_a_switch_needs_a_real_activity_button_and_scope():
     remote = remote_with("TV")
-    for args in (("a", "nope"), ("a", None), ("zzz", "tv"), ("a", "tv", "nope")):
+    for args in (("a", "nope"), ("a", ""), ("a", 5), ("zzz", "tv"), ("a", "tv", "nope")):
         with pytest.raises(ConfigError):
             remote.set_switch(*args)
     assert remote.mappings() == {}
@@ -96,3 +96,41 @@ def test_the_command_saves_a_switch():
     msg = {"id": 1, "remote_id": "r1", "button": "a", "activity_id": "tv", "scope": "global"}
     run(websocket_api.ws_mapping_switch(hass_with(entry("r1"), qlick=q), conn, msg))
     assert conn.results[0][1]["mappings"] == {"global": {"a": {"switch": "tv"}}}
+
+
+def test_a_button_can_switch_to_off_from_any_scope():
+    q, *_ = make_qlick()
+    remote = run(q.async_add_remote("r1", "tiny"))
+    run(q.configurator.add_activity(remote, "TV"))
+    hass, conn = hass_with(entry("r1"), qlick=q), Connection()
+    for button, scope in (("a", "global"), ("b", "tv")):
+        msg = {"id": 1, "remote_id": "r1", "button": button, "activity_id": None, "scope": scope}
+        run(websocket_api.ws_mapping_switch(hass, conn, msg))
+        remote.activate("tv")
+        assert run(q.coordinator.press(remote, button)) == {"mapped": True, "scope": scope}
+        assert remote.current_activity is None
+    result = conn.results[-1][1]
+    assert result["mappings"] == {"global": {"a": {"switch": None}}, "tv": {"b": {"switch": None}}}
+    assert result["problems"] == []
+    again = QlickRemote("r1", remote.definition, remote.to_config())
+    assert again.mappings() == remote.mappings()
+
+
+def test_switching_to_off_in_off_does_nothing():
+    *_, coordinator, _l, _c = build()
+    remote = remote_with("TV")
+    remote.set_switch("a", None)
+    seen = []
+    remote.subscribe(lambda: seen.append(1))
+    run(coordinator.press(remote, "a"))
+    assert seen == []
+
+
+def test_off_ends_only_its_own_remotes_activity():
+    *_, coordinator, _l, _c = build()
+    one, two = remote_with("TV"), remote_with("TV")
+    one.set_switch("a", None)
+    for remote in (one, two):
+        remote.activate("tv")
+    run(coordinator.press(one, "a"))
+    assert one.current_activity is None and two.current_activity.id == "tv"

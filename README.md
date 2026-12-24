@@ -1,6 +1,6 @@
 # Qlick
 
-A Home Assistant integration that turns a physical remote into something you configure in Home Assistant: pick a remote, pick one of its buttons, choose what counts as a press (any Home Assistant trigger, for example a HAIR IR event), and choose what it does (any Home Assistant action list, or a switch to an activity). A button can do something different in each activity, such as "Watch TV" or "Play Xbox".
+A Home Assistant integration that turns a physical remote into something you configure in Home Assistant: pick a remote, pick one of its buttons, choose what counts as a press (any Home Assistant trigger, for example a HAIR IR event), and choose what it does (any Home Assistant action list, or a switch to another activity). A button can do something different in each activity, such as "Watch TV" or "Play Xbox".
 
 Qlick uses only built-in Home Assistant features. It needs no other custom integration or add-on. HAIR is only one possible source of trigger events.
 
@@ -18,7 +18,7 @@ Qlick uses only built-in Home Assistant features. It needs no other custom integ
 In the panel, choose a remote, choose a button, then set:
 
 - **Trigger**: what counts as that button being pressed.
-- **Action**: what it does when pressed: run an action, or switch to an activity.
+- **Action**: what it does when pressed: run an action, or switch to an activity or to Off.
 
 Nothing is saved until you press Save. A trigger or action Home Assistant refuses is reported next to its editor and nothing changes. If a saved trigger or action stops being valid later (for example a deleted entity), the panel flags it (see "Problems shown on the buttons") and the rest keeps working.
 
@@ -26,9 +26,9 @@ Actions run with these variables: `trigger` (from the trigger that fired), `qlic
 
 ## Activities
 
-Create a remote's activities with **New**, beside **Actions for** at the top of the panel. **Actions for** also chooses what you are editing: what a button does in every activity, or in one of them. A press does what the current activity has for the button, or else what is set for every activity.
+Create a remote's activities with **New**, beside **Actions for** at the top of the panel. **Actions for** also chooses what you are editing: what a button does in one activity, or globally. A press does what the current activity has for the button, or else what is set globally.
 
-**A remote is off until an activity is started, and while it is off its actions don't run.** Only a button that switches to an activity, set for every activity, works then. So give at least one button such a switch.
+**A remote is in Off when no activity is running, and no actions run in Off.** Only a button that switches to an activity, set globally, works then. So give at least one button such a switch, and one that switches to Off to end the activity.
 
 **If you update from 0.2.8 or earlier**, your buttons stop running their actions until you create an activity and start it. The settings themselves are kept.
 
@@ -37,7 +37,7 @@ For now, switching only changes which actions the buttons run. It does not turn 
 Each remote also has a `remote` entity, for dashboards and automations:
 
 - `remote.turn_on` starts an activity, given by name or id in `activity`. With none given, it starts the last one used, or else the first.
-- `remote.turn_off` turns the remote off.
+- `remote.turn_off` switches to Off, which ends the current activity.
 - `remote.send_command` presses buttons, given by id (for example `vol_up`) in `command`, just like the physical buttons.
 
 The current activity is restored after a restart.

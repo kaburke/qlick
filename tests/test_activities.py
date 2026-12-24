@@ -44,7 +44,7 @@ def test_an_id_never_repeats_and_is_never_the_global_scope():
 
 def test_a_name_must_be_there_and_be_unique():
     remote = remote_with("Watch TV")
-    for bad in ("", "   ", None, 5, "watch tv", "watch_tv"):
+    for bad in ("", "   ", None, 5, "watch tv", "watch_tv", "Off", "GLOBAL"):
         with pytest.raises(ConfigError):
             remote.add_activity(bad)
     assert names(remote) == ["Watch TV"]

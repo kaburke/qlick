@@ -23,7 +23,7 @@ from .executor import ActionAdapter, Executor, owner_for
 from .problems import make_problem
 from .listener import Listener, TriggerAdapter
 from .persistence import Persistence
-from .qlick_remote import QlickRemote, switch_target
+from .qlick_remote import QlickRemote, is_switch
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -156,9 +156,9 @@ class Qlick:
                     found.append(make_problem(f"bindings.{button}", category))
         for scope, buttons in remote.mappings().items():
             for button, mapping in buttons.items():
-                target = switch_target(mapping)
-                if target is not None:
-                    if remote.activity(target) is None:
+                if is_switch(mapping):
+                    target = mapping["switch"]
+                    if target is not None and remote.activity(target) is None:
                         found.append(
                             make_problem(f"mappings.{scope}.{button}", "missing_activity")
                         )

@@ -28,7 +28,7 @@ from .executor import Executor, owner_for
 from .listener import Listener
 from .persistence import Persistence
 from .problems import make_problem
-from .qlick_remote import QlickRemote, switch_target
+from .qlick_remote import QlickRemote, is_switch
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -55,7 +55,7 @@ class Configurator:
                     _LOGGER.warning("Skipping %s: %s", where, message)
                     problems[where] = {"category": "not_on_remote", "message": message}
                     continue
-                if switch_target(mapping) is not None:
+                if is_switch(mapping):
                     continue  # nothing to build
                 try:
                     await self._executor.validate(
@@ -109,9 +109,9 @@ class Configurator:
         self._clear(remote.id, f"mappings.{scope}.{button}")
 
     async def set_switch(
-        self, remote: QlickRemote, button: str, activity_id: str, scope: str = GLOBAL
+        self, remote: QlickRemote, button: str, activity_id: str | None, scope: str = GLOBAL
     ) -> None:
-        """Make a button switch to an activity instead of running an action list."""
+        """Make a button switch to an activity, or to Off (None), instead of running an action list."""
         remote.set_switch(button, activity_id, scope)
         self._persistence.save(remote.id, remote.to_config())
         self._clear(remote.id, f"mappings.{scope}.{button}")

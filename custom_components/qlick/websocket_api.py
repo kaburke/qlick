@@ -125,7 +125,7 @@ async def ws_mapping_set(hass: HomeAssistant, connection: Any, msg: dict) -> Non
         "type": f"{DOMAIN}/mapping/switch",
         "remote_id": str,
         "button": str,
-        "activity_id": str,
+        "activity_id": object,  # an activity id or null for Off; QlickRemote checks it
         "scope": str,
     }
 )
@@ -203,7 +203,7 @@ async def ws_activity_delete(hass: HomeAssistant, connection: Any, msg: dict) ->
 
 
 async def _delete_activity(qlick: Any, remote: Any, activity_id: str) -> None:
-    """Delete an activity. If it is current, turn the remote off first."""
+    """Delete an activity. If it is current, switch to Off first."""
     current = remote.current_activity
     if current is not None and current.id == activity_id:
         await qlick.coordinator.switch(remote, None)

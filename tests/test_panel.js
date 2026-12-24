@@ -272,11 +272,11 @@ const check = (name, cond, extra = "") => {
   await q(`${root}.querySelector("#remote").value = "r2"; ${root}.querySelector("#remote").dispatchEvent(new Event("change"))`); await wait(100);
   await q(`${root}.querySelector('.item[data-button="mute"]').click()`); await wait(50);
   r = await q(`({ scope: ${acts}.querySelector("select").value, act: JSON.stringify(${sels}[1].value), del: ${act("delete")}.disabled })`);
-  check("a remote opens on Every activity, which cannot be deleted", r.scope === "global" && r.act.includes("g.g") && r.del === true, JSON.stringify(r));
+  check("a remote opens on Global, which cannot be deleted", r.scope === "global" && r.act.includes("g.g") && r.del === true, JSON.stringify(r));
   await pickScope("watch_tv");
   r = await q(`({ act: JSON.stringify(${sels}[1].value), text: ${root}.querySelectorAll("section")[1].textContent })`);
-  check("in an activity the action starts empty and says the shared one runs", r.act === "[]" && r.text.includes("in Watch TV") && r.text.includes("what is set for every activity applies"), JSON.stringify(r));
-  check("the button list shows it runs the shared action", (await chips("mute")) === "chip shared:every activity", await chips("mute"));
+  check("in an activity the action starts empty and says the global one is used", r.act === "[]" && r.text.includes("in Watch TV") && r.text.includes("the global setting is used"), JSON.stringify(r));
+  check("the button list shows it runs the shared action", (await chips("mute")) === "chip shared:global", await chips("mute"));
   await fire(1, [{ action: "w.w" }]);
   await q(`window.__answers.confirm = false`); await pickScope("global");
   r = await q(`${acts}.querySelector("select").value`);
@@ -298,12 +298,21 @@ const check = (name, cond, extra = "") => {
   await q(`window.__cfgs.r2.problems = []`);
   await q(`${act("delete")}.click()`); await wait(100);
   r = await q(`({ scope: ${acts}.querySelector("select").value, act: JSON.stringify(${sels}[1].value) })`);
-  check("deleting the chosen activity goes back to Every activity", r.scope === "global" && r.act.includes("g.g"), JSON.stringify(r));
+  check("deleting the chosen activity goes back to Global", r.scope === "global" && r.act.includes("g.g"), JSON.stringify(r));
 
   // ---- a button that switches activity (r2 has no activities left) ----
   const choose = async (sel, value) => { await q(`(() => { const s = ${root}.querySelector("${sel}"); s.value = ${JSON.stringify(value)}; s.dispatchEvent(new Event("change")); })()`); await wait(20); };
-  r = await q(`${root}.querySelector('#kind option[value="switch"]').disabled`);
-  check("without activities a button cannot be made a switch", r === true, String(r));
+  await choose("#kind", "switch");
+  r = await q(`[...${root}.querySelector("#target").options].map(o => o.textContent).join("|")`);
+  check("without activities a button can only switch to Off", r === "Off", r);
+  await save();
+  sent = await q(`window.__calls.at(-1)`);
+  check("a switch to Off is saved as null and listed", sent.type === "qlick/mapping/switch" && sent.activity_id === null && (await chips("mute")).endsWith(":to Off"), JSON.stringify([sent, await chips("mute")]));
+  await q(`${root}.querySelector('.item[data-button="off"]').click()`); await wait(50);
+  await q(`${root}.querySelector('.item[data-button="mute"]').click()`); await wait(50);
+  r = await q(`({ kind: ${root}.querySelector("#kind").value, to: ${root}.querySelector("#target").selectedOptions[0].textContent, save: ${root}.querySelector("section .row button").disabled })`);
+  check("it loads back as a switch to Off", r.kind === "switch" && r.to === "Off" && r.save === true, JSON.stringify(r));
+  await choose("#kind", "actions"); await fire(1, [{ action: "g.g" }]); await save();
   for (const name of ["Watch TV", "Music"]) { await q(`${act("new")}.click()`); await typeName(name); await q(`${act("ok")}.click()`); await wait(50); }
   await pickScope("global");
   await choose("#kind", "switch"); await choose("#target", "music");
@@ -318,7 +327,7 @@ const check = (name, cond, extra = "") => {
   check("the button list says where it goes", (await chips("mute")).endsWith(":to Music"), await chips("mute"));
   await pickScope("music"); await q(`${act("delete")}.click()`); await wait(100);
   r = await q(`({ target: ${root}.querySelector("#target").selectedOptions[0].textContent, opts: ${root}.querySelector("#target").options.length })`);
-  check("a switch to a deleted activity says so", r.target === "(deleted activity)" && r.opts === 2, JSON.stringify(r));
+  check("a switch to a deleted activity says so", r.target === "(deleted activity)" && r.opts === 3, JSON.stringify(r));
   await choose("#kind", "actions"); await fire(1, [{ action: "n.n" }]); await save();
   r = await q(`JSON.stringify(window.__cfgs.r2.mappings.global.mute)`);
   check("a switch can be turned back into an action", r === JSON.stringify([{ action: "n.n" }]), r);

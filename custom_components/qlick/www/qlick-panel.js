@@ -6,7 +6,7 @@
  */
 
 const TAG = "qlick-panel";
-const GLOBAL = "global"; // the scope that applies in every activity
+const GLOBAL = "global"; // the scope used when the current activity has nothing for a button
 const LAST_REMOTE_KEY = "qlick.lastRemote";
 
 const STYLE = `
@@ -87,12 +87,14 @@ const h = (tag, props = {}, ...kids) => {
 };
 
 const same = (a, b) => JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
-// A mapping is an action list, or { switch: <activity id> }.
+// A mapping is an action list, or { switch: <activity id, or null for Off> }. In a
+// draft, switch is null when it is not a switch, and OFF when it switches to Off.
+const OFF = "";
 const isSwitch = (m) => !!m && !Array.isArray(m);
 const isSet = (m) => isSwitch(m) || !!m?.length;
 // What a draft would save. Its action list is kept while it is a switch, so changing
 // back and forth loses nothing.
-const mappingOf = (draft) => (draft.switch === null ? draft.actions : { switch: draft.switch });
+const mappingOf = (draft) => (draft.switch === null ? draft.actions : { switch: draft.switch || null });
 const copy = (v) => JSON.parse(JSON.stringify(v ?? []));
 
 const remember = (id) => {
@@ -639,7 +641,7 @@ class QlickPanel extends HTMLElement {
       this._saved = {
         triggers: copy(this._cfg.bindings?.[this._button]),
         actions: isSwitch(mapping) ? [] : copy(mapping),
-        switch: isSwitch(mapping) ? mapping.switch : null,
+        switch: isSwitch(mapping) ? mapping.switch ?? OFF : null,
       };
     }
     this._draft = { triggers: copy(this._saved.triggers), actions: copy(this._saved.actions), switch: this._saved.switch };
@@ -675,7 +677,7 @@ class QlickPanel extends HTMLElement {
       const target = { button: this._button, scope: this._scope };
       const ok = await this._call(this._draft.switch === null
         ? { type: "qlick/mapping/set", ...target, actions: this._draft.actions }
-        : { type: "qlick/mapping/switch", ...target, activity_id: this._draft.switch });
+        : { type: "qlick/mapping/switch", ...target, activity_id: this._draft.switch || null });
       if (ok) {
         if (this._draft.switch !== null) this._draft.actions = [];
         this._actSel.value = this._draft.actions;
@@ -722,7 +724,7 @@ class QlickPanel extends HTMLElement {
       return;
     }
     const select = h("select", { id: "activity", onChange: (ev) => this._onPickScope(ev.target) },
-      h("option", { value: GLOBAL }, "Every activity"),
+      h("option", { value: GLOBAL }, "Global"),
       ...activities.map((a) => h("option", { value: a.id }, a.name)));
     select.value = this._scope;
     const chosen = this._scope !== GLOBAL;
@@ -731,7 +733,7 @@ class QlickPanel extends HTMLElement {
       h("button", { class: "secondary new", onClick: () => this._startNaming(null) }, "New"),
       h("button", { class: "secondary rename", disabled: !chosen, onClick: () => this._startNaming(this._scope) }, "Rename"),
       h("button", { class: "secondary delete", disabled: !chosen, onClick: () => this._deleteActivity() }, "Delete"),
-      ...(activities.length ? [] : [h("span", { class: "note" }, "No activities yet. A remote is off until one is started, and while it is off its actions do not run.")]));
+      ...(activities.length ? [] : [h("span", { class: "note" }, "No activities yet. The remote stays in Off until one is started, and no actions run in Off.")]));
   }
 
   _renderProblems() {
@@ -778,11 +780,11 @@ class QlickPanel extends HTMLElement {
         };
         chips.push(pill("trigger", !!bindings[b.id]?.length, bad("bindings"), "bound", "A trigger is set"));
         if (isSwitch(own[b.id])) {
-          chips.push(pill(`to ${this._activityName(own[b.id].switch)}`, true, bad(`mappings.${this._scope}`), "", "Switches to an activity"));
+          chips.push(pill(`to ${own[b.id].switch === null ? "Off" : this._activityName(own[b.id].switch)}`, true, bad(`mappings.${this._scope}`), "", "Switches activity"));
         } else if (isSet(own[b.id]) || this._scope === GLOBAL) {
           chips.push(pill("action", isSet(own[b.id]), bad(`mappings.${this._scope}`), "", "An action is set"));
         } else {
-          chips.push(pill("every activity", isSet(shared[b.id]), bad(`mappings.${GLOBAL}`), "shared", "Does what is set for every activity"));
+          chips.push(pill("global", isSet(shared[b.id]), bad(`mappings.${GLOBAL}`), "shared", "Uses its global setting"));
         }
         out.push(
           h(
@@ -809,15 +811,16 @@ class QlickPanel extends HTMLElement {
       this._errors.action = "";
       this._renderEditorState();
     };
-    const kind = h("select", { id: "kind", onChange: (ev) => change(ev.target.value === "switch" ? this._saved.switch ?? activities[0].id : null) },
+    const kind = h("select", { id: "kind", onChange: (ev) => change(ev.target.value === "switch" ? this._saved.switch ?? activities[0]?.id ?? OFF : null) },
       h("option", { value: "actions" }, "Runs an action"),
-      h("option", { value: "switch", disabled: !activities.length && !isSwitching }, "Switches to an activity"));
+      h("option", { value: "switch" }, "Switches to"));
     kind.value = isSwitching ? "switch" : "actions";
     const parts = [kind];
     if (isSwitching) {
       const to = h("select", { id: "target", onChange: (ev) => change(ev.target.value) },
-        ...(activities.some((a) => a.id === target) ? [] : [h("option", { value: target }, "(deleted activity)")]),
-        ...activities.map((a) => h("option", { value: a.id }, a.name)));
+        ...(target === OFF || activities.some((a) => a.id === target) ? [] : [h("option", { value: target }, "(deleted activity)")]),
+        ...activities.map((a) => h("option", { value: a.id }, a.name)),
+        h("option", { value: OFF }, "Off"));
       to.value = target;
       parts.push(to);
     }
@@ -835,11 +838,11 @@ class QlickPanel extends HTMLElement {
     }
     e.ehead.textContent = `${def.label} on ${this._cfg.name}`;
     const inActivity = this._scope !== GLOBAL;
-    e.actHead.textContent = `Action: what it does when pressed, ${inActivity ? `in ${this._activityName(this._scope)}` : "in every activity"}`;
+    e.actHead.textContent = `Action${inActivity ? ` in ${this._activityName(this._scope)}` : ", global"}: what it does when pressed`;
     const shared = isSet(this._cfg.mappings?.[GLOBAL]?.[this._button]);
     e.actNote.textContent = !inActivity
-      ? "An activity can have its own action for this button, which then applies instead."
-      : shared && !isSet(mappingOf(this._draft)) ? "Nothing is set here, so what is set for every activity applies." : "";
+      ? "Used in any activity that has nothing of its own for this button."
+      : shared && !isSet(mappingOf(this._draft)) ? "Nothing is set here, so the global setting is used." : "";
     this._renderKind();
     e.trigErr.textContent = this._errors.trigger;
     e.actErr.textContent = this._errors.action;
