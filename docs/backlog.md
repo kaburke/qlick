@@ -56,7 +56,7 @@ Each remote has activities, and a button can do something different in each one.
 | S26 | Re-selecting the current activity does nothing. | 6 | Needs testing |
 | S44 | The setup panel has three tabs: Activities (with the buttons that switch to each), Actions and Triggers. | 3.2 | Needs testing |
 | S45 | After a crash or power cut, each remote comes back in the activity it was last switched to. | 9 | Needs testing |
-| S46 | I can add, rename and delete a remote’s own buttons, such as the soft buttons on a touchscreen, and use them like any other button. | 3.2 | Not started |
+| S46 | I can add, rename and delete a remote’s own buttons, such as the soft buttons on a touchscreen, and use them like any other button. | 3.2 | Needs testing |
 
 ## Iteration 3: Devices power on and off with the activity
 
@@ -106,5 +106,6 @@ You see your remote as an image, set it up by clicking buttons, and tap the imag
 | S33 | A “help” action troubleshoots devices that aren’t in the right state. | 11 | Not started |
 | S34 | I can define remotes other than the Harmony One, with a simple way to author them. | 8 | Not started |
 | S35 | I can create a remote from an existing Home Assistant device, such as a remote defined in HAIR, so its buttons and triggers are filled in and I don’t define it twice. | 11 | Not started |
+| S47 | The HAIR import can create a button for a HAIR trigger that matches none of the remote’s buttons, with that trigger already set. | 11 | Not started |
 | S40 | (proposed) I can copy a remote’s setup to another remote of the same model. | 11 | Not started |
 | S12 | The plugin fires events for button presses and activity changes, each naming its remote, which I can use in my own automations and see in Developer Tools. Open: one `event` entity with all button types, or one per button. | 9 | Not started |

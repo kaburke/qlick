@@ -19,11 +19,15 @@ In the panel, choose a remote. It has three tabs:
 
 - **Activities**: the remote's activities and Off, and the buttons that switch to each. A change here is saved straight away.
 - **Actions**: what each button runs, for the activity chosen in **Actions for**, or for **Global (except Off)**.
-- **Triggers**: what counts as each button being pressed. It is the same in every activity.
+- **Triggers**: what counts as each button being pressed. It is the same in every activity. This is also where you add buttons of your own.
 
 In Actions and Triggers, nothing is saved until you press Save. A trigger or action Home Assistant refuses is reported next to its editor and nothing changes. If a saved trigger or action stops being valid later (for example a deleted entity), the panel flags it (see "Problems shown on the buttons") and the rest keeps working.
 
 Actions run with these variables: `trigger` (from the trigger that fired), `qlick_remote`, `qlick_button`, `qlick_source`.
+
+## Your own buttons
+
+If your remote has buttons that Qlick doesn't list, such as the soft buttons on a touchscreen, add them with **New button** in the **Triggers** tab. They are listed under **Added buttons** and work like any other button. Each name can be used once per remote. You can rename or delete the buttons you added, but not the ones that come with the remote model. Deleting a button deletes its triggers and what it does.
 
 ## Activities
 
@@ -49,7 +53,7 @@ The current activity is kept through a restart, a crash or a power cut.
 
 ## Importing triggers from HAIR
 
-If HAIR is installed, an **Import triggers from HAIR** button appears in the **Triggers** tab. Name your HAIR triggers like Qlick's buttons ("Play", "Volume up", "5" or "Five"). Choose the HAIR remote and Qlick matches triggers to buttons by name. Correct any match, then import. Each import binds a button to the HAIR trigger's `<name> - Signal` event entity with a plain state trigger, and saves it like any trigger you set by hand. Qlick reads HAIR's entities from Home Assistant's registries and never changes anything in HAIR.
+If HAIR is installed, an **Import triggers from HAIR** button appears in the **Triggers** tab. Name your HAIR triggers like Qlick's buttons ("Play", "Volume up", "5" or "Five"). Choose the HAIR remote and Qlick matches triggers to buttons by name. Buttons you added yourself are matched too. Correct any match, then import. Each import binds a button to the HAIR trigger's `<name> - Signal` event entity with a plain state trigger, and saves it like any trigger you set by hand. Qlick reads HAIR's entities from Home Assistant's registries and never changes anything in HAIR.
 
 ## What counts as a press
 
@@ -72,7 +76,7 @@ What Qlick checks is what Home Assistant itself reports that a trigger or action
 ## Where things are stored
 
 - That a remote exists (its model and name): Home Assistant's own config entries.
-- Each remote's activities, triggers, actions and switches, and its current activity: `.storage/qlick`, keyed by the config entry id. Deleting a remote in Home Assistant deletes its section. Disabling a remote keeps it. An older Qlick cannot read this file once a newer one has updated it, so make a backup before you update if you might go back.
+- Each remote's own buttons, activities, triggers, actions and switches, and its current activity: `.storage/qlick`, keyed by the config entry id. Deleting a remote in Home Assistant deletes its section. Disabling a remote keeps it. An older Qlick cannot read this file once a newer one has updated it, so make a backup before you update if you might go back.
 
 ## Adding a remote model
 

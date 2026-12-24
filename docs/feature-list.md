@@ -149,6 +149,7 @@ Switching the current activity is not an action. A button has either actions or 
 
 - A “help” action that troubleshoots when devices are not in the correct state.
 - Define a remote once: create a remote’s button list and trigger bindings from an existing Home Assistant device, such as a remote defined in HAIR, so it doesn’t have to be defined twice.
+- Create a remote’s own buttons from HAIR triggers that match none of its buttons.
 - **(proposed)** Copy a remote’s setup to another remote of the same model.
 
 ## 12. Open questions
