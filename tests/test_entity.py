@@ -76,9 +76,9 @@ def test_restore_ignores_what_is_gone_and_does_not_override_a_switch():
 
 def test_the_current_activity_is_not_in_the_saved_configuration():
     remote = remote_with("TV")
-    before = remote.to_config()
+    before = remote.to_saved()
     remote.activate("tv")
-    assert remote.to_config() == before
+    assert remote.to_saved() == before
 
 
 # -- switching -----------------------------------------------------------------------------
@@ -186,7 +186,7 @@ def test_send_command_presses_buttons_in_order():
 
 def test_an_unknown_button_is_refused_before_anything_is_pressed():
     ent, remote, adapter = make_entity("TV")
-    remote.set_mapping("a", GOOD)
+    remote.set_actions("a", GOOD)
     with pytest.raises(ServiceValidationError):
         run(ent.async_send_command(["a", "zzz"], delay_secs=0))
     assert adapter.scripts == []

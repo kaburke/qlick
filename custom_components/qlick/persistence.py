@@ -7,7 +7,7 @@ touches this file, so removing a remote must delete its section here.
 The store is passed in, so this class needs no Home Assistant code to be tested.
 Anything with `async_load`, `async_delay_save` and `async_save` works.
 
-    {"version": 2, "remotes": {"<remote id>": <that remote's configuration>}}
+    {"version": 3, "remotes": {"<remote id>": <that QlickRemote's saved form>}}
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import copy
 import logging
 from typing import Any, Protocol
 
-from .const import SAVE_DELAY, STORAGE_VERSION
+from .const import GLOBAL, SAVE_DELAY, STORAGE_VERSION
 from .errors import ConfigError
 
 _LOGGER = logging.getLogger(__name__)
@@ -32,23 +32,56 @@ def migrate(old_version: int, data: dict[str, Any]) -> dict[str, Any]:
     """Bring stored data from an older version up to the current one.
 
     Each change to the stored shape adds a step here and a test that loads a sample.
+    What still has an equivalent is kept, and the rest is dropped.
 
     Version 1: bindings, and mappings with only the global scope.
     Version 2: each remote also has a list of activities.
+    Version 3: mappings are kept by button, and a switch has no scope.
     """
     if old_version > STORAGE_VERSION:
         raise ConfigError(
             f"The saved Qlick data is version {old_version}, but this Qlick only "
             f"understands up to version {STORAGE_VERSION}. Update Qlick."
         )
-    if old_version < 2:
-        remotes = data.get("remotes")
-        for remote in remotes.values() if isinstance(remotes, dict) else ():
-            if isinstance(remote, dict):
-                remote.setdefault("activities", [])
-                remote["version"] = 2
-        data["version"] = 2
+    remotes = data.get("remotes")
+    for remote in remotes.values() if isinstance(remotes, dict) else ():
+        if not isinstance(remote, dict):
+            continue
+        if old_version < 2:
+            remote.setdefault("activities", [])
+        if old_version < 3:
+            remote["mappings"] = _mappings_by_button(remote)
+            remote["version"] = 3
+    data["version"] = STORAGE_VERSION
     return data
+
+
+def _mappings_by_button(remote: dict[str, Any]) -> dict[str, Any]:
+    """Version 2 kept {scope: {button: <action list> or {"switch": <target>}}}."""
+    activities = remote.get("activities")
+    activities = activities if isinstance(activities, list) else []
+    targets = [None, *(a.get("id") for a in activities if isinstance(a, dict))]
+    old = remote.get("mappings")
+    by_button: dict[str, dict[str, Any]] = {}
+    for scope, buttons in old.items() if isinstance(old, dict) else ():
+        for button, mapping in buttons.items() if isinstance(buttons, dict) else ():
+            if isinstance(mapping, dict) and mapping.get("switch") not in targets:
+                _LOGGER.warning("Dropped the switch on %s: its activity is gone", button)
+                continue
+            by_button.setdefault(button, {})[scope] = mapping
+    new: dict[str, Any] = {}
+    for button, scopes in by_button.items():
+        if all(isinstance(m, list) for m in scopes.values()):
+            new[button] = {"actions": scopes}
+        elif set(scopes) == {GLOBAL}:
+            new[button] = scopes[GLOBAL]
+        else:
+            _LOGGER.warning(
+                "Dropped what %s does: a switch can no longer differ by activity or be "
+                "combined with actions. Set it again in the Qlick panel",
+                button,
+            )
+    return new
 
 
 class Persistence:
@@ -73,9 +106,9 @@ class Persistence:
         found = self._remotes.get(remote_id)
         return copy.deepcopy(found) if found is not None else None
 
-    def save(self, remote_id: str, config: dict[str, Any]) -> None:
-        """Keep one remote's configuration and schedule a write."""
-        self._remotes[remote_id] = copy.deepcopy(config)
+    def save(self, remote_id: str, saved: dict[str, Any]) -> None:
+        """Keep one remote's saved form and schedule a write."""
+        self._remotes[remote_id] = copy.deepcopy(saved)
         self._store.async_delay_save(self._snapshot, SAVE_DELAY)
 
     async def async_delete(self, remote_id: str) -> None:

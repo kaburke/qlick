@@ -13,7 +13,8 @@ from typing import Any
 
 from .errors import ConfigError
 from .executor import Executor, owner_for
-from .qlick_remote import QlickRemote, ResolvedSwitch
+from .mapping import ResolvedSwitch
+from .qlick_remote import QlickRemote
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -49,7 +50,7 @@ class Coordinator:
         if found is None:
             return {"mapped": False}
         if isinstance(found, ResolvedSwitch):
-            return await self._press_switch(remote, button, found)
+            return await self._press_switch(remote, button, found.target)
         variables = dict(run_variables or {})
         variables.update(
             qlick_remote=remote.id, qlick_button=button, qlick_source=source
@@ -73,14 +74,11 @@ class Coordinator:
         return {"mapped": True, "scope": found.scope}
 
     async def _press_switch(
-        self, remote: QlickRemote, button: str, found: ResolvedSwitch
+        self, remote: QlickRemote, button: str, target: str | None
     ) -> dict[str, Any]:
-        result: dict[str, Any] = {"mapped": True, "scope": found.scope}
         try:
-            await self.switch(remote, found.target)
+            await self.switch(remote, target)
         except ConfigError as err:
-            _LOGGER.warning(
-                "The %s switch for %s did nothing: %s", found.scope, button, err
-            )
-            result["error"] = True
-        return result
+            _LOGGER.warning("The switch for %s did nothing: %s", button, err)
+            return {"mapped": True, "error": True}
+        return {"mapped": True}

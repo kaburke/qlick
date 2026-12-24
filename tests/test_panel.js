@@ -27,10 +27,10 @@ const check = (name, cond, extra = "") => {
     window.__answers = { confirm: true };
     window.__dialogs = [];
     window.confirm = (t) => { window.__dialogs.push(t); return window.__answers.confirm; };
-    const mk = (id, name) => ({ id, name, remote: model, activities: [], bindings: {}, mappings: { global: {} }, problems: [] });
+    const mk = (id, name) => ({ id, name, remote: model, activities: [], bindings: {}, mappings: {}, problems: [] });
     const cfgs = { r1: mk("r1", "Lounge"), r2: mk("r2", "Bedroom") };
     cfgs.r1.bindings.vol_up = [{ trigger: "button.pressed" }];
-    cfgs.r1.mappings.global.vol_up = [{ action: "media_player.volume_up" }];
+    cfgs.r1.mappings.vol_up = { actions: { global: [{ action: "media_player.volume_up" }] } };
     cfgs.r2.problems = [{ where: "bindings.mute", button: "mute", kind: "trigger", category: "bad", text: "bad trigger", message: "not a valid trigger" }];
     window.__cfgs = cfgs;
     window.__hair = [{ id: "h1", name: "Onkyo Ctrl Remote", triggers: [
@@ -60,7 +60,10 @@ const check = (name, cond, extra = "") => {
           case "qlick/activity/delete": {
             const c = cfgs[msg.remote_id];
             c.activities = c.activities.filter((a) => a.id !== msg.activity_id);
-            delete c.mappings[msg.activity_id];
+            for (const [b, m] of Object.entries(c.mappings)) {
+              if (m.switch === msg.activity_id) delete c.mappings[b];
+              else if (m.actions) delete m.actions[msg.activity_id];
+            }
             return out();
           }
           case "qlick/hair/remotes": return { remotes: window.__hair };
@@ -79,13 +82,17 @@ const check = (name, cond, extra = "") => {
             if (msg.triggers.length) c.bindings[msg.button] = msg.triggers; else delete c.bindings[msg.button];
             return out();
           }
-          case "qlick/mapping/switch":
-            (cfgs[msg.remote_id].mappings[msg.scope] ||= {})[msg.button] = { switch: msg.activity_id };
+          case "qlick/switch/set":
+            if (window.__refuse) fail("That activity does not exist.");
+            cfgs[msg.remote_id].mappings[msg.button] = { switch: msg.target };
             return out();
-          case "qlick/mapping/set": {
+          case "qlick/switch/clear":
+            delete cfgs[msg.remote_id].mappings[msg.button];
+            return out();
+          case "qlick/actions/set": {
             if (JSON.stringify(msg.actions).includes("bad")) fail("mappings.global." + msg.button + ": not a valid action");
-            const m = (cfgs[msg.remote_id].mappings[msg.scope] ||= {});
-            if (msg.actions.length) m[msg.button] = msg.actions; else delete m[msg.button];
+            const { actions } = (cfgs[msg.remote_id].mappings[msg.button] ||= { actions: {} });
+            if (msg.actions.length) actions[msg.scope] = msg.actions; else delete actions[msg.scope];
             return out();
           }
         }
@@ -105,232 +112,207 @@ const check = (name, cond, extra = "") => {
   await wait(300);
   const q = (fn) => page.evaluate(fn);
   const root = "window.__p.shadowRoot";
-  const sels = `${root}.querySelectorAll("ha-selector")`;
-  const rowBtn = (i) => `[...${root}.querySelectorAll(".row button")][${i}]`;
-  const fire = (i, value) => q(`${sels}[${i}].dispatchEvent(new CustomEvent("value-changed", { detail: { value: ${JSON.stringify(value)} }, bubbles: true }))`);
+  const click = async (sel, ms = 60) => { await q(`${root}.querySelector(${JSON.stringify(sel)}).click()`); await wait(ms); };
+  const choose = async (sel, value) => { await q(`(() => { const s = ${root}.querySelector(${JSON.stringify(sel)}); s.value = ${JSON.stringify(value)}; s.dispatchEvent(new Event("change")); })()`); await wait(80); };
+  const editor = { triggers: 0, actions: 1 };
+  const fire = (which, value) => q(`${root}.querySelectorAll("ha-selector")[${editor[which]}].dispatchEvent(new CustomEvent("value-changed", { detail: { value: ${JSON.stringify(value)} }, bubbles: true }))`);
+  const value = (which) => q(`JSON.stringify(${root}.querySelectorAll("ha-selector")[${editor[which]}].value)`);
+  const editorButton = (text) => `[...${root}.querySelectorAll("section .row button")].find(b => b.textContent === "${text}")`;
+  const save = async () => { await q(`${editorButton("Save")}.click()`); await wait(80); };
+  const revert = () => q(`${editorButton("Revert")}.click()`);
+  const tab = (id) => click(`[data-tab="${id}"]`);
+  const pick = (button) => click(`.item[data-button="${button}"]`);
+  const chips = (b) => q(`[...${root}.querySelectorAll('.item[data-button="${b}"] .chip')].map(c => c.className.replace("chip", "").trim() + ":" + c.textContent).join("|")`);
+  const visible = (sel) => q(`(() => { const e = ${root}.querySelector(${JSON.stringify(sel)}); return !!e && !e.closest("[hidden]"); })()`);
+  const text = (sel) => q(`${root}.querySelector(${JSON.stringify(sel)})?.textContent`);
+  const calls = () => q(`window.__calls`);
+  const last = async () => (await calls()).at(-1);
+  const sets = async () => (await calls()).filter((c) => /set$/.test(c.type));
+  const state = (fn) => q(`(${fn})(window.__cfgs)`);
+  const remote = async (id) => { await choose("#remote", id); };
+  const status = () => q(`${root}.querySelector("section .row .note").textContent`);
+  let r;
 
-  let r = await q(`(() => { const r = ${root};
-    return { title: r.querySelector("h1").textContent, opts: [...r.querySelectorAll("#remote option")].map(o => o.textContent),
-      buttons: r.querySelectorAll(".item").length, selectors: r.querySelectorAll("ha-selector").length,
-      model: r.querySelector(".pick .note").textContent, empty: r.querySelector(".empty").hidden }; })()`);
-  check("panel renders the remotes and the first one's buttons", r.title === "Qlick" && r.opts.join("|") === "Lounge|Bedroom" && r.buttons === 40, JSON.stringify(r));
-  check("two editors, model shown, empty message hidden", r.selectors === 2 && r.model.includes("Harmony One") && r.empty === true, JSON.stringify(r));
+  // ---- the page and its tabs ----
+  r = await q(`(() => { const r = ${root}; return { title: r.querySelector("h1").textContent, opts: [...r.querySelectorAll("#remote option")].map(o => o.textContent).join("|"),
+    buttons: r.querySelectorAll(".item").length, selectors: r.querySelectorAll("ha-selector").length, model: r.querySelector(".pick .note").textContent,
+    tabs: [...r.querySelectorAll(".tabs button")].map(t => t.textContent + ":" + t.getAttribute("aria-selected")).join("|") }; })()`);
+  check("panel renders the remotes, the model, the buttons and two editors", r.title === "Qlick" && r.opts === "Lounge|Bedroom" && r.buttons === 40 && r.selectors === 2 && r.model.includes("Harmony One"), JSON.stringify(r));
+  check("three tabs, opening on Activities", r.tabs === "Activities:true|Actions:false|Triggers:false", r.tabs);
+  check("the empty message is hidden", !(await visible(".empty")));
+  check("the Activities tab shows only the activities", (await visible(".acts")) && !(await visible(".item")) && !(await visible("#scope")));
+  await tab("actions"); await pick("vol_up");
+  check("the Actions tab has the scope choice and only the action editor", (await visible("#scope")) && !(await visible(".acts")) && (await q(`[...${root}.querySelectorAll("ha-selector")].map(s => !s.closest("[hidden]")).join()`)) === "false,true");
+  await tab("triggers");
+  check("the Triggers tab has no scope choice and only the trigger editor", !(await visible("#scope")) && (await q(`[...${root}.querySelectorAll("ha-selector")].map(s => !s.closest("[hidden]")).join()`)) === "true,false");
+  check("the button stays selected across tabs, with its trigger loaded", (await text("section:nth-of-type(2) h3")) === "Volume up on Lounge" && (await value("triggers")).includes("button.pressed"));
+  check("the panel asks Home Assistant to load the editors' text", await q(`window.__loaded.join()`).then((t) => t.includes("fragment:config") && t.includes("backend:triggers")));
 
-  await q(`${root}.querySelector('[data-button="vol_up"]').click()`);
-  r = await q(`(() => { const s = ${sels}; return { trig: JSON.stringify(s[0].value), act: JSON.stringify(s[1].value),
-    head: ${root}.querySelectorAll("h3")[1].textContent, chips: [...${root}.querySelectorAll('[data-button="vol_up"] .chip')].map(c => c.textContent).join() }; })()`);
-  check("a button loads its saved trigger and action", r.trig.includes("button.pressed") && r.act.includes("volume_up") && r.head === "Volume up on Lounge" && r.chips === "trigger,action", JSON.stringify(r));
+  // ---- editing actions ----
+  await tab("actions");
+  check("a button loads its saved action", (await value("actions")).includes("volume_up"));
+  await fire("actions", [{ action: "media_player.volume_down" }]);
+  r = { back: await value("actions"), off: await q(`${editorButton("Save")}.disabled`), status: await status(), sets: (await sets()).length };
+  check("editing hands the value back, enables Save and does not save", r.back.includes("volume_down") && !r.off && r.status === "Unsaved changes." && r.sets === 0, JSON.stringify(r));
+  await save();
+  r = await sets();
+  check("Save sends the action with the remote, button and scope", r.length === 1 && r[0].type === "qlick/actions/set" && r[0].remote_id === "r1" && r[0].button === "vol_up" && r[0].scope === "global", JSON.stringify(r));
+  check("status says Saved", (await status()) === "Saved.", await status());
+  await fire("actions", [{ bad: 1 }]); await save();
+  r = await q(`[...${root}.querySelectorAll("section .error")].map(e => e.textContent).join("")`);
+  check("a refused action shows its message and stays unsaved", r.includes("not a valid action") && !(await q(`${editorButton("Save")}.disabled`)), r);
+  await revert();
+  r = await q(`[...${root}.querySelectorAll("section .error")].map(e => e.textContent).join("")`);
+  check("Revert restores the saved action and clears the error", (await value("actions")).includes("volume_down") && r === "", r);
 
-  await fire(1, [{ action: "media_player.volume_down" }]);
-  r = await q(`(() => ({ back: JSON.stringify(${sels}[1].value), save: ${rowBtn(0)}.disabled, status: ${root}.querySelector(".row .note").textContent,
-    sets: window.__calls.filter(c => c.type.includes("/set")).length }))()`);
-  check("editing hands the value back, enables Save and does not save", r.back.includes("volume_down") && !r.save && r.status === "Unsaved changes." && r.sets === 0, JSON.stringify(r));
-
-  await q(`${rowBtn(0)}.click()`); await wait(100);
-  r = await q(`(() => ({ sets: window.__calls.filter(c => c.type.includes("/set")), status: ${root}.querySelector(".row .note").textContent }))()`);
-  check("Save sends only the changed part, with the remote id", r.sets.length === 1 && r.sets[0].type === "qlick/mapping/set" && r.sets[0].remote_id === "r1" && r.sets[0].button === "vol_up", JSON.stringify(r.sets));
-  check("status says Saved", r.status === "Saved.", r.status);
-
-  await fire(1, [{ bad: 1 }]);
-  await q(`${rowBtn(0)}.click()`); await wait(100);
-  r = await q(`(() => ({ errs: [...${root}.querySelectorAll(".error")].map(e => e.textContent), dirty: !${rowBtn(0)}.disabled }))()`);
-  check("a refused action shows its message and stays unsaved", r.errs.some((t) => t.includes("not a valid action")) && r.dirty, JSON.stringify(r));
-  await q(`${rowBtn(1)}.click()`);
-  r = await q(`(() => ({ act: JSON.stringify(${sels}[1].value), err: [...${root}.querySelectorAll(".error")].map(e => e.textContent).join("") }))()`);
-  check("Revert restores the saved action and clears the error", r.act.includes("volume_down") && r.err === "", JSON.stringify(r));
-
-  await fire(0, [{ trigger: "bad" }]); await fire(1, [{ action: "light.toggle" }]);
-  const before = await q(`window.__calls.length`);
-  await q(`${rowBtn(0)}.click()`); await wait(100);
-  r = await q(`(() => ({ sets: window.__calls.slice(${before}).map(c => c.type), errs: [...${root}.querySelectorAll(".error")].map(e => e.textContent) }))()`);
-  check("a refused trigger stops the save before the action is sent", r.sets.join() === "qlick/binding/set" && r.errs[0].includes("not a valid trigger"), JSON.stringify(r));
-  await q(`${rowBtn(1)}.click()`);
-
-  await fire(1, [{ action: "a.b" }]);
+  // ---- an unsaved edit is never dropped without asking ----
+  await fire("actions", [{ action: "a.b" }]);
   await q(`window.__answers.confirm = false; window.__dialogs.length = 0`);
-  await q(`${root}.querySelector('[data-button="mute"]').click()`);
-  r = await q(`(() => ({ head: ${root}.querySelectorAll("h3")[1].textContent, d: window.__dialogs.length }))()`);
-  check("declining the discard prompt keeps the button", r.head === "Volume up on Lounge" && r.d === 1, JSON.stringify(r));
-  await q(`${root}.querySelector("select").value = "r2"; ${root}.querySelector("select").dispatchEvent(new Event("change"))`); await wait(50);
-  r = await q(`({ sel: ${root}.querySelector("select").value, d: window.__dialogs.length })`);
-  check("declining also keeps the remote when switching remotes", r.sel === "r1" && r.d === 2, JSON.stringify(r));
+  await pick("mute"); await tab("triggers"); await remote("r2");
+  r = await q(`({ sel: ${root}.querySelector(".item.sel").dataset.button, tab: ${root}.querySelector('[aria-selected="true"]').dataset.tab, remote: ${root}.querySelector("#remote").value, asked: window.__dialogs.length })`);
+  check("declining keeps the button, the tab and the remote", r.sel === "vol_up" && r.tab === "actions" && r.remote === "r1" && r.asked === 3 && (await value("actions")).includes("a.b"), JSON.stringify(r));
   await q(`window.__answers.confirm = true`);
-  await q(`${root}.querySelector("select").value = "r2"; ${root}.querySelector("select").dispatchEvent(new Event("change"))`); await wait(100);
-  r = await q(`(() => ({ sel: ${root}.querySelector("select").value, banners: [...${root}.querySelectorAll(".banner:not([hidden])")].map(b => b.textContent), mark: ${root}.querySelectorAll(".item .chip").length, editor: ${root}.querySelector("div[hidden]") !== null }))()`);
-  check("accepting switches remote; its problems show; its buttons are unmarked", r.sel === "r2" && r.banners.some((t) => t === "Mute: bad trigger") && r.mark === 0, JSON.stringify(r));
+  await tab("triggers"); await tab("actions");
+  check("accepting drops the edit", (await value("actions")).includes("volume_down"), await value("actions"));
 
-  r = await q(`(() => { try { return localStorage.getItem("qlick.lastRemote"); } catch (e) { return "unavailable"; } })()`);
-  r = await q(`window.__loaded.join()`);
-  check("the panel asks Home Assistant to load the editors' text", r.includes("fragment:config") && r.includes("backend:triggers"), r);
+  // ---- editing triggers ----
+  await tab("triggers");
+  await fire("triggers", [{ trigger: "bad" }]); await save();
+  r = await q(`[...${root}.querySelectorAll("section .error")].map(e => e.textContent).join("")`);
+  check("a refused trigger shows its message", r.includes("not a valid trigger"), r);
+  await fire("triggers", [{ trigger: "fine" }]); await save();
+  r = await last();
+  check("a trigger is saved without a scope", r.type === "qlick/binding/set" && r.button === "vol_up" && !("scope" in r), JSON.stringify(r));
 
-  // ---- problem pills ----
-  await q(`window.__cfgs.r2.bindings.mute = [{ trigger: "state", entity_id: "event.gone" }];
-           window.__cfgs.r2.mappings.global.mute = [{ action: "x.y" }];
-           window.__cfgs.r2.problems = [{ where: "bindings.mute", button: "mute", kind: "trigger", category: "missing_entity", text: "missing entity in trigger" },
-             { where: "mappings.global.mute", button: "mute", kind: "action", category: "bad", text: "bad action" },
-             { where: "mappings.global.mute", button: "mute", kind: "action", category: "missing_device", text: "missing device in action" }];`);
-  await q(`${root}.querySelector("select").value = "r1"; ${root}.querySelector("select").dispatchEvent(new Event("change"))`); await wait(100);
-  await q(`${root}.querySelector("select").value = "r2"; ${root}.querySelector("select").dispatchEvent(new Event("change"))`); await wait(100);
-  r = await q(`(() => { const chips = [...${root}.querySelectorAll('[data-button="mute"] .chip')];
-    return { cls: chips.map(c => c.className).join("|"), titles: chips.map(c => c.title).join("|"), icons: ${root}.querySelectorAll('[data-button="mute"] .chip.bad ha-icon').length }; })()`);
-  check("a trigger or action with a problem gets a red pill with an icon and its categories", r.cls === "chip bad|chip bad" && r.icons === 2 && r.titles === "missing entity in trigger|bad action; missing device in action", JSON.stringify(r));
-  await q(`window.__cfgs.r2.problems = [{ where: "bindings.mute", button: "mute", kind: "trigger", category: "bad", text: "bad trigger", message: "m" }]`);
-  await q(`${root}.querySelector("select").value = "r1"; ${root}.querySelector("select").dispatchEvent(new Event("change"))`); await wait(100);
-  await q(`${root}.querySelector("select").value = "r2"; ${root}.querySelector("select").dispatchEvent(new Event("change"))`); await wait(100);
-  r = await q(`[...${root}.querySelectorAll('[data-button="mute"] .chip')].map(c => c.className).join("|")`);
-  check("only the pill with the problem turns red", r === "chip bad|chip", r);
-  await q(`window.__cfgs.r2.bindings = {}; window.__cfgs.r2.mappings.global = {}; window.__cfgs.r2.problems = [];`);
-  await q(`${root}.querySelector("select").value = "r1"; ${root}.querySelector("select").dispatchEvent(new Event("change"))`); await wait(100);
-  await q(`${root}.querySelector("select").value = "r2"; ${root}.querySelector("select").dispatchEvent(new Event("change"))`); await wait(100);
+  // ---- activities (r2 has none) ----
+  await remote("r2"); await tab("activities");
+  const rows = () => q(`[...${root}.querySelectorAll(".arow .name")].map(n => n.textContent).join("|")`);
+  const row = (id) => `.arow[data-target="${id}"]`;
+  const typeName = (t) => q(`(() => { const i = ${root}.querySelector(".naming input"); i.value = ${JSON.stringify(t)}; i.dispatchEvent(new Event("input")); })()`);
+  const add = async (name) => { await click(".new"); await typeName(name); await click(".naming .ok"); };
+  check("Off is always listed and cannot be renamed or deleted", (await rows()) === "Off" && !(await visible(`${row("off")} .rename`)) && !(await visible(`${row("off")} .delete`)), await rows());
+  await click(".new"); await typeName(" "); await click(".naming .ok");
+  check("a refused name shows why and keeps the field open", (await text(".naming .error")) === "An activity needs a name.");
+  await typeName("Watch TV");
+  await q(`${root}.querySelector(".naming input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }))`); await wait(60);
+  await add("Music");
+  check("new activities are listed before Off", (await rows()) === "Watch TV|Music|Off", await rows());
+  await click(`${row("music")} .rename`);
+  r = await q(`${root}.querySelector(".naming input").value`);
+  await typeName("Radio"); await click(".naming .ok");
+  let sent = await last();
+  check("Rename starts from the current name and keeps the id", r === "Music" && sent.activity_id === "music" && sent.name === "Radio" && (await rows()) === "Watch TV|Radio|Off", JSON.stringify([r, sent]));
 
-  // ---- problems refresh when a button is selected ----
-  await q(`window.__cfgs.r2.bindings.mute = [{ trigger: "state", entity_id: "event.e" }]; window.__cfgs.r2.problems = [];`);
-  await q(`${root}.querySelector("select").value = "r1"; ${root}.querySelector("select").dispatchEvent(new Event("change"))`); await wait(100);
-  await q(`${root}.querySelector("select").value = "r2"; ${root}.querySelector("select").dispatchEvent(new Event("change"))`); await wait(100);
-  await q(`${root}.querySelector('[data-button="mute"]').click()`); await wait(100);
-  r = await q(`[...${root}.querySelectorAll('[data-button="mute"] .chip')].map(c => c.className).join("|")`);
-  check("a bound button starts with a plain pill", r === "chip bound", r);
-  await q(`window.__cfgs.r2.problems = [{ where: "bindings.mute", button: "mute", kind: "trigger", category: "missing_entity", text: "missing entity in trigger" }]`);
-  await q(`${root}.querySelector('[data-button="mute"]').click()`); await wait(100);
-  r = await q(`(() => ({ pills: [...${root}.querySelectorAll('[data-button="mute"] .chip')].map(c => c.className).join("|"), banner: [...${root}.querySelectorAll(".banner:not([hidden])")].map(b => b.textContent).join() }))()`);
-  check("selecting the same button again turns the pill red and shows the banner", r.pills === "chip bad" && r.banner === "Mute: missing entity in trigger", JSON.stringify(r));
-  await q(`window.__cfgs.r2.problems = [{ where: "bindings.mute", button: "mute", kind: "trigger", category: "missing_entity", text: "missing entity in trigger" },
-    { where: "bindings.ghost", button: "ghost", kind: "trigger", category: "not_on_remote", text: "not on this remote" }]`);
-  await q(`${root}.querySelector('[data-button="off"]').click()`); await wait(100);
-  r = await q(`(() => { const lines = [...${root}.querySelectorAll(".banner[data-problem]")];
-    return { texts: lines.map(l => l.textContent), links: lines.map(l => l.classList.contains("link")) }; })()`);
-  check("a problem line names the button and the category; a button that is not on the remote is not a link",
-    JSON.stringify(r.texts) === JSON.stringify(["Mute: missing entity in trigger", "ghost: not on this remote"]) && r.links.join() === "true,false", JSON.stringify(r));
-  await q(`${root}.querySelector(".banner.link").click()`); await wait(100);
-  r = await q(`${root}.querySelector(".item.sel")?.getAttribute("data-button")`);
-  check("clicking a problem line opens that button", r === "mute", String(r));
-  await q(`${root}.querySelector('[data-button="off"]').click()`); await wait(100);
-  await q(`window.__cfgs.r2.problems = []`);
-  await q(`${root}.querySelector('[data-button="off"]').click()`); await wait(100);
-  r = await q(`[...${root}.querySelectorAll('[data-button="mute"] .chip')].map(c => c.className).join("|")`);
-  check("selecting another button clears it once the problem is gone", r === "chip bound", r);
-  await q(`window.__cfgs.r2.bindings = {}`);
+  // ---- switch buttons ----
+  const offered = (id) => q(`[...${root}.querySelector('${row(id)} select').options].map(o => o.value)`);
+  const shown = (id) => q(`[...${root}.querySelectorAll('${row(id)} .swbtn')].map(b => b.dataset.switch).join("|")`);
+  await choose(`${row("watch_tv")} select`, "num_1");
+  sent = await last();
+  check("adding a button saves it straight away", sent.type === "qlick/switch/set" && sent.target === "watch_tv" && sent.button === "num_1", JSON.stringify(sent));
+  await choose(`${row("watch_tv")} select`, "num_2");
+  check("an activity can have several buttons", (await shown("watch_tv")) === "num_1|num_2" && (await shown("music")) === "", await shown("watch_tv"));
+  await choose(`${row("off")} select`, "off");
+  sent = await last();
+  check("Off is sent as null", sent.target === null && sent.button === "off" && (await shown("off")) === "off", JSON.stringify(sent));
+  check("a button that switches already is not offered again", !(await offered("music")).includes("num_1") && !(await offered("watch_tv")).includes("num_1") && (await offered("music")).includes("num_3"));
+  check("a switch button without a trigger is marked", (await text(`${row("watch_tv")} .chip`)) === "no trigger");
+  await click(`${row("watch_tv")} [data-switch="num_2"] .remove`);
+  sent = await last();
+  check("removing a button clears only that switch", sent.type === "qlick/switch/clear" && sent.button === "num_2" && (await shown("watch_tv")) === "num_1" && (await offered("music")).includes("num_2"), JSON.stringify(sent));
+  await q(`window.__refuse = true`); await choose(`${row("music")} select`, "num_3"); await q(`window.__refuse = false`);
+  check("a refused switch shows why and changes nothing", (await text(".banner")) === "That activity does not exist." && (await shown("music")) === "" && (await q(`${root}.querySelector('${row("music")} select').value`)) === "");
+  await state(`(c) => { c.r2.mappings.mute = { actions: { global: [{ action: "g.g" }] } }; }`); await remote("r1"); await remote("r2");
+  await q(`window.__answers.confirm = false; window.__dialogs.length = 0`);
+  await choose(`${row("music")} select`, "mute");
+  r = await q(`({ d: window.__dialogs.join(), v: ${root}.querySelector('${row("music")} select').value })`);
+  check("adding a button with actions asks first; declining changes nothing", r.d.includes("Mute") && r.d.includes("Radio") && r.v === "" && (await state(`(c) => "actions" in c.r2.mappings.mute`)), JSON.stringify(r));
+  await q(`window.__answers.confirm = true; window.__dialogs.length = 0`);
+  await choose(`${row("music")} select`, "play");
+  check("adding a button without actions does not ask", (await q(`window.__dialogs.length`)) === 0 && (await shown("music")) === "play");
+  await click(`${row("music")} .remove`);
+  await tab("actions"); await pick("num_1");
+  check("the button list says what a switch button does, in any scope", (await chips("num_1")) === ":switches to Watch TV|shared:no trigger", await chips("num_1"));
+  check("its editor explains it and offers no action editor", (await text(".switches")).includes("Switches to Watch TV, from any state") && !(await visible("section .row")) && (await q(`[...${root}.querySelectorAll("ha-selector")].every(s => s.closest("[hidden]"))`)));
+  await tab("triggers");
+  check("its trigger can still be edited", await visible("section .row"));
+  await tab("actions"); await click(".switches button");
+  check("the link goes to the Activities tab", await visible(".acts"));
 
-  // ---- HAIR import (remote r2 is open; no bindings) ----
-  r = await q(`(() => ({ btn: !${root}.querySelector(".pick button").hidden }))()`);
-  check("the import button shows when HAIR has remotes", r.btn === true, JSON.stringify(r));
-  await q(`${root}.querySelector(".pick button").click()`); await wait(150);
-  r = await q(`(() => { const r = ${root}; const box = r.querySelector(".import");
-    const sel = (b) => box.querySelector('select[data-button="' + b + '"]');
+  // ---- an action per activity ----
+  await tab("actions"); await pick("mute");
+  r = await q(`[...${root}.querySelectorAll("#scope option")].map(o => o.textContent).join("|")`);
+  check("the scopes are global and the activities, without Off", r === "Global (except Off)|Watch TV|Radio", r);
+  check("a set action without a trigger is marked", (await chips("mute")) === "bound:set|shared:no trigger", await chips("mute"));
+  await choose("#scope", "watch_tv");
+  r = await text("section:nth-of-type(2)");
+  check("in an activity the action starts empty and says the global one runs", (await value("actions")) === "[]" && r.includes("Action in Watch TV") && r.includes("the global action runs"), r);
+  check("the button list shows it uses the global action", (await chips("mute")).startsWith("shared:global"), await chips("mute"));
+  await fire("actions", [{ action: "w.w" }]);
+  await q(`window.__answers.confirm = false`); await choose("#scope", "global");
+  r = await q(`${root}.querySelector("#scope").value`);
+  await q(`window.__answers.confirm = true`);
+  check("declining the discard prompt keeps the scope", r === "watch_tv", r);
+  await save();
+  r = await state(`(c) => JSON.stringify(c.r2.mappings.mute)`);
+  check("it is saved for that activity only", r === JSON.stringify({ actions: { global: [{ action: "g.g" }], watch_tv: [{ action: "w.w" }] } }), r);
+
+  // ---- problems ----
+  await state(`(c) => { c.r2.bindings.mute = [{ trigger: "state", entity_id: "event.gone" }]; c.r2.problems = [
+    { where: "bindings.mute", button: "mute", kind: "trigger", scope: null, category: "missing_entity", text: "missing entity in trigger" },
+    { where: "mappings.watch_tv.mute", button: "mute", kind: "action", scope: "watch_tv", category: "bad", text: "bad action" },
+    { where: "mappings.watch_tv.mute", button: "mute", kind: "action", scope: "watch_tv", category: "missing_device", text: "missing device in action" },
+    { where: "bindings.ghost", button: "ghost", kind: "trigger", scope: null, category: "not_on_remote", text: "not on this remote" }]; }`);
+  await pick("mute"); // the problems refresh, without reloading the remote
+  r = await q(`[...${root}.querySelectorAll(".banner[data-problem]")].map(l => l.textContent + ":" + l.classList.contains("link")).join("|")`);
+  check("selecting a button again refreshes the problems; each line names its button and activity",
+    r === "Mute: missing entity in trigger:true|Mute in Watch TV: bad action:true|Mute in Watch TV: missing device in action:true|ghost: not on this remote:false", r);
+  r = await q(`(() => { const c = ${root}.querySelector('.item[data-button="mute"] .chip'); return c.className + ":" + c.title + ":" + c.querySelectorAll("ha-icon").length; })()`);
+  check("an action with problems gets a red label with an icon and its categories", r === "chip bad:bad action; missing device in action:1", r);
+  await remote("r1"); await remote("r2"); // load the trigger set above
+  await click(".banner.link");
+  check("clicking a trigger's problem opens it on the Triggers tab", (await visible("section")) && !(await visible("#scope")) && (await chips("mute")) === "bad:set", await chips("mute"));
+  await tab("activities");
+  await q(`${root}.querySelectorAll(".banner.link")[1].click()`); await wait(80);
+  r = await q(`({ scope: ${root}.querySelector("#scope")?.value, sel: ${root}.querySelector(".item.sel").dataset.button })`);
+  check("clicking an action's problem opens it in its activity", r.scope === "watch_tv" && r.sel === "mute" && (await value("actions")).includes("w.w"), JSON.stringify(r));
+  await state(`(c) => { c.r2.problems = []; }`); await pick("play");
+  check("the red label goes once the problem is gone", (await chips("mute")) === "bound:set", await chips("mute"));
+
+  // ---- deleting an activity ----
+  await tab("activities");
+  await q(`window.__answers.confirm = false`); await click(`${row("watch_tv")} .delete`);
+  r = await rows();
+  await q(`window.__answers.confirm = true`); await click(`${row("watch_tv")} .delete`);
+  check("Delete asks first, then removes the activity", r === "Watch TV|Radio|Off" && (await rows()) === "Radio|Off", await rows());
+  await tab("actions");
+  r = await q(`${root}.querySelector("#scope").value`);
+  check("its scope is gone and its button is an ordinary one again", r === "global" && (await chips("num_1")) === "", await chips("num_1"));
+
+  // ---- HAIR import ----
+  await state(`(c) => { c.r2.bindings = {}; }`); await remote("r1"); await remote("r2");
+  check("the import is not offered on the Actions tab", !(await visible(".bar button")));
+  await tab("triggers");
+  check("the import is offered on the Triggers tab when HAIR has remotes", await visible(".bar button"));
+  await click(".bar button", 150);
+  r = await q(`(() => { const box = ${root}.querySelector(".import"); const sel = (b) => box.querySelector('select[data-button="' + b + '"]');
     return { open: !box.hidden, rows: box.querySelectorAll(".irow").length, play: sel("play").value, five: sel("num_5").value, mute: sel("mute").value,
       go: box.querySelector("button.go").textContent, opts: [...sel("mute").options].map(o => o.textContent).join("|") }; })()`);
   check("it opens with the name matches preselected", r.open && r.rows === 40 && r.play === "event.p" && r.five === "event.f" && r.mute === "" && r.go === "Import 2 triggers", JSON.stringify(r));
   check("each row offers the HAIR remote's triggers", r.opts === "none|Play|Five|Bad", r.opts);
-  await q(`(() => { const s = ${root}.querySelector('.import select[data-button="mute"]'); s.value = "event.bad"; s.dispatchEvent(new Event("change")); })()`);
-  await q(`${root}.querySelector(".import button.go").click()`); await wait(150);
-  r = await q(`(() => { const box = ${root}.querySelector(".import");
-    return { open: !box.hidden, msg: box.querySelector(".error")?.textContent, bound: [...${root}.querySelectorAll(".item .chip.bound")].length,
-      errs: [...box.querySelectorAll(".irow .error")].map(e => e.textContent), go: box.querySelector("button.go").textContent }; })()`);
-  check("a partly refused import keeps the screen open and says which failed", r.open && r.msg.includes("Imported 2") && r.errs.join() === "not a valid trigger" && r.bound === 2 && r.go === "Import 1 trigger", JSON.stringify(r));
-  await q(`(() => { const s = ${root}.querySelector('.import select[data-button="mute"]'); s.value = ""; s.dispatchEvent(new Event("change")); })()`);
-  r = await q(`${root}.querySelector(".import button.go").disabled`);
-  check("with nothing picked, Import is disabled", r === true, String(r));
+  await choose('.import select[data-button="mute"]', "event.bad");
+  await click(".import button.go", 150);
+  r = await q(`(() => { const box = ${root}.querySelector(".import"); return { open: !box.hidden, msg: box.querySelector(".error")?.textContent,
+    bound: ${root}.querySelectorAll(".item .chip.bound").length, errs: [...box.querySelectorAll(".irow .error")].map(e => e.textContent).join(), go: box.querySelector("button.go").textContent }; })()`);
+  check("a partly refused import keeps the screen open and says which failed", r.open && r.msg.includes("Imported 2") && r.errs === "not a valid trigger" && r.bound === 2 && r.go === "Import 1 trigger", JSON.stringify(r));
+  await choose('.import select[data-button="mute"]', "");
+  check("with nothing picked, Import is disabled", await q(`${root}.querySelector(".import button.go").disabled`));
   await q(`[...${root}.querySelectorAll(".import button")].find(b => b.textContent === "Cancel").click()`);
-  r = await q(`${root}.querySelector(".import").hidden`);
-  check("Cancel closes it", r === true);
+  check("Cancel closes it", !(await visible(".import")));
+  await click(".bar button", 150); await tab("actions");
+  check("leaving the tab closes it too", !(await visible(".import")));
 
   r = await q(`(() => { try { return localStorage.getItem("qlick.lastRemote"); } catch (e) { return "unavailable"; } })()`);
   check("the chosen remote is remembered (or storage is unavailable without a crash)", r === "r2" || r === "unavailable", String(r));
-
-  // ---- activities (remote r2 is open; it has none) ----
-  const acts = `${root}.querySelector(".acts")`;
-  const act = (cls) => `${acts}.querySelector("button.${cls}")`;
-  const pickScope = async (id) => { await q(`(() => { const s = ${acts}.querySelector("select"); s.value = ${JSON.stringify(id)}; s.dispatchEvent(new Event("change")); })()`); await wait(50); };
-  const typeName = (text) => q(`(() => { const i = ${acts}.querySelector("input"); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event("input")); })()`);
-  r = await q(`({ ren: ${act("rename")}.disabled, del: ${act("delete")}.disabled, fresh: ${act("new")}.disabled, text: ${acts}.textContent })`);
-  check("without activities only New is available", r.ren && r.del && !r.fresh && r.text.includes("No activities yet"), JSON.stringify(r));
-  await q(`${act("new")}.click()`);
-  await typeName(" ");
-  await q(`${act("ok")}.click()`); await wait(50);
-  r = await q(`({ err: ${acts}.querySelector(".error")?.textContent, open: !!${acts}.querySelector("input") })`);
-  check("a refused name shows why and keeps the field open", r.open && r.err === "An activity needs a name.", JSON.stringify(r));
-  await typeName("Watch TV");
-  await q(`${acts}.querySelector("input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }))`); await wait(50);
-  await q(`${act("new")}.click()`); await typeName("Music"); await q(`${act("ok")}.click()`); await wait(50);
-  r = await q(`(() => { const s = ${acts}.querySelector("select"); return { opts: [...s.options].map(o => o.textContent).filter(t => ["Watch TV", "Music"].includes(t)).join("|"), sel: s.value }; })()`);
-  check("new activities are listed and the newest is chosen", r.opts === "Watch TV|Music" && r.sel === "music", JSON.stringify(r));
-  await q(`${act("rename")}.click()`);
-  r = await q(`${acts}.querySelector("input").value`);
-  await typeName("Radio"); await q(`${act("ok")}.click()`); await wait(50);
-  let sent = await q(`window.__calls.at(-1)`);
-  check("Rename starts from the current name and keeps the id", r === "Music" && sent.activity_id === "music" && sent.name === "Radio", JSON.stringify([r, sent]));
-  await q(`window.__answers.confirm = false; ${act("delete")}.click()`); await wait(50);
-  r = await q(`window.__cfgs.r2.activities.length`);
-  await q(`window.__answers.confirm = true; ${act("delete")}.click()`); await wait(50);
-  check("Delete asks first, then removes the chosen activity", r === 2 && (await q(`window.__cfgs.r2.activities.map(a => a.id).join()`)) === "watch_tv", String(r));
-
-  // ---- an action per activity (r2 has Watch TV) ----
-  const save = async () => { await q(`[...${root}.querySelectorAll("section .row button")].find(b => b.textContent === "Save").click()`); await wait(100); };
-  const chips = (b) => q(`[...${root}.querySelectorAll('.item[data-button="${b}"] .chip')].map(c => c.className + ":" + c.textContent).join("|")`);
-  await q(`window.__cfgs.r2.bindings = {}; window.__cfgs.r2.mappings.global = { mute: [{ action: "g.g" }] }; window.__cfgs.r2.problems = [];`);
-  await q(`${root}.querySelector("#remote").value = "r1"; ${root}.querySelector("#remote").dispatchEvent(new Event("change"))`); await wait(100);
-  await q(`${root}.querySelector("#remote").value = "r2"; ${root}.querySelector("#remote").dispatchEvent(new Event("change"))`); await wait(100);
-  await q(`${root}.querySelector('.item[data-button="mute"]').click()`); await wait(50);
-  r = await q(`({ scope: ${acts}.querySelector("select").value, act: JSON.stringify(${sels}[1].value), del: ${act("delete")}.disabled })`);
-  check("a remote opens on Global, which cannot be deleted", r.scope === "global" && r.act.includes("g.g") && r.del === true, JSON.stringify(r));
-  await pickScope("watch_tv");
-  r = await q(`({ act: JSON.stringify(${sels}[1].value), text: ${root}.querySelectorAll("section")[1].textContent })`);
-  check("in an activity the action starts empty and says the global one is used", r.act === "[]" && r.text.includes("in Watch TV") && r.text.includes("the global setting is used"), JSON.stringify(r));
-  check("the button list shows it runs the shared action", (await chips("mute")) === "chip shared:global", await chips("mute"));
-  await fire(1, [{ action: "w.w" }]);
-  await q(`window.__answers.confirm = false`); await pickScope("global");
-  r = await q(`${acts}.querySelector("select").value`);
-  await q(`window.__answers.confirm = true`);
-  check("declining the discard prompt keeps the activity", r === "watch_tv", r);
-  await save();
-  sent = await q(`window.__calls.at(-1)`);
-  check("Save sends the activity as the scope", sent.type === "qlick/mapping/set" && sent.scope === "watch_tv" && sent.button === "mute", JSON.stringify(sent));
-  r = await q(`JSON.stringify(window.__cfgs.r2.mappings)`);
-  check("and the shared action is untouched", r === JSON.stringify({ global: { mute: [{ action: "g.g" }] }, watch_tv: { mute: [{ action: "w.w" }] } }), r);
-  check("the button now has its own action", (await chips("mute")) === "chip :action" || (await chips("mute")) === "chip:action", await chips("mute"));
-  await pickScope("global");
-  await q(`window.__cfgs.r2.problems = [{ where: "mappings.watch_tv.mute", button: "mute", kind: "action", scope: "watch_tv", category: "bad", text: "bad action" }]`);
-  await q(`${root}.querySelector('.item[data-button="off"]').click()`); await wait(100);
-  r = await q(`${root}.querySelector(".banner[data-problem]").textContent`);
-  await q(`${root}.querySelector(".banner.link").click()`); await wait(100);
-  sent = await q(`({ scope: ${acts}.querySelector("select").value, sel: ${root}.querySelector(".item.sel").getAttribute("data-button") })`);
-  check("a problem names its activity, and clicking it goes there", r === "Mute in Watch TV: bad action" && sent.scope === "watch_tv" && sent.sel === "mute", JSON.stringify([r, sent]));
-  await q(`window.__cfgs.r2.problems = []`);
-  await q(`${act("delete")}.click()`); await wait(100);
-  r = await q(`({ scope: ${acts}.querySelector("select").value, act: JSON.stringify(${sels}[1].value) })`);
-  check("deleting the chosen activity goes back to Global", r.scope === "global" && r.act.includes("g.g"), JSON.stringify(r));
-
-  // ---- a button that switches activity (r2 has no activities left) ----
-  const choose = async (sel, value) => { await q(`(() => { const s = ${root}.querySelector("${sel}"); s.value = ${JSON.stringify(value)}; s.dispatchEvent(new Event("change")); })()`); await wait(20); };
-  await choose("#kind", "switch");
-  r = await q(`[...${root}.querySelector("#target").options].map(o => o.textContent).join("|")`);
-  check("without activities a button can only switch to Off", r === "Off", r);
-  await save();
-  sent = await q(`window.__calls.at(-1)`);
-  check("a switch to Off is saved as null and listed", sent.type === "qlick/mapping/switch" && sent.activity_id === null && (await chips("mute")).endsWith(":to Off"), JSON.stringify([sent, await chips("mute")]));
-  await q(`${root}.querySelector('.item[data-button="off"]').click()`); await wait(50);
-  await q(`${root}.querySelector('.item[data-button="mute"]').click()`); await wait(50);
-  r = await q(`({ kind: ${root}.querySelector("#kind").value, to: ${root}.querySelector("#target").selectedOptions[0].textContent, save: ${root}.querySelector("section .row button").disabled })`);
-  check("it loads back as a switch to Off", r.kind === "switch" && r.to === "Off" && r.save === true, JSON.stringify(r));
-  await choose("#kind", "actions"); await fire(1, [{ action: "g.g" }]); await save();
-  for (const name of ["Watch TV", "Music"]) { await q(`${act("new")}.click()`); await typeName(name); await q(`${act("ok")}.click()`); await wait(50); }
-  await pickScope("global");
-  await choose("#kind", "switch"); await choose("#target", "music");
-  await choose("#kind", "actions");
-  r = await q(`({ act: JSON.stringify(${sels}[1].value), status: ${root}.querySelector("section .row .note").textContent })`);
-  check("changing to a switch and back loses nothing", r.act.includes("g.g") && r.status === "", JSON.stringify(r));
-  await choose("#kind", "switch"); await choose("#target", "music");
-  r = await q(`${sels}[1].parentElement.hidden`);
-  await save();
-  sent = await q(`window.__calls.at(-1)`);
-  check("a switch hides the action editor and is saved as a switch", r === true && sent.type === "qlick/mapping/switch" && sent.activity_id === "music" && sent.scope === "global" && sent.button === "mute", JSON.stringify(sent));
-  check("the button list says where it goes", (await chips("mute")).endsWith(":to Music"), await chips("mute"));
-  await pickScope("music"); await q(`${act("delete")}.click()`); await wait(100);
-  r = await q(`({ target: ${root}.querySelector("#target").selectedOptions[0].textContent, opts: ${root}.querySelector("#target").options.length })`);
-  check("a switch to a deleted activity says so", r.target === "(deleted activity)" && r.opts === 3, JSON.stringify(r));
-  await choose("#kind", "actions"); await fire(1, [{ action: "n.n" }]); await save();
-  r = await q(`JSON.stringify(window.__cfgs.r2.mappings.global.mute)`);
-  check("a switch can be turned back into an action", r === JSON.stringify([{ action: "n.n" }]), r);
 
   // The sidebar icon script: loaded in a fresh page, as Home Assistant loads it on every page.
   const ICON = fs.readFileSync(path.join(ROOT, "www", "qlick-icon.js"), "utf8");

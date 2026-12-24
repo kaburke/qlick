@@ -15,7 +15,7 @@ from .configurator import Configurator
 from .executor import Executor, owner_for
 from .listener import Listener
 from .problems import make_problem
-from .qlick_remote import QlickRemote, is_switch
+from .qlick_remote import QlickRemote
 
 
 class ReferenceAdapter(Protocol):
@@ -56,15 +56,8 @@ class QlickRemoteHealthCheck:
             if validated:
                 for category in self._references.missing_in_triggers(validated):
                     found.append(make_problem(f"bindings.{button}", category))
-        for scope, buttons in remote.mappings().items():
-            for button, mapping in buttons.items():
-                if is_switch(mapping):
-                    target = mapping["switch"]
-                    if target is not None and remote.activity(target) is None:
-                        found.append(
-                            make_problem(f"mappings.{scope}.{button}", "missing_activity")
-                        )
-                    continue
+        for button, lists in remote.action_lists().items():
+            for scope in lists:
                 script = self._executor.script(owner_for(remote.id, scope, button))
                 if script is not None:
                     for category in self._references.missing_in_script(script):

@@ -1,102 +1,53 @@
 """QlickRemote: one remote's buttons, trigger bindings, activities and mappings.
 
-An object: it encapsulates a data structure (its configuration) together with the
-methods that change it, and it owns that data's invariants. It does no I/O. It
-does not register triggers, run actions or save anything; other objects do that.
+The domain model of one remote: its activities, mappings and bindings are changed only
+through it, and it enforces the rules between them. It does no I/O. It does not
+register triggers, run actions or save anything; other objects do that.
 
-It also owns the remote's state: the current activity, and the last one used. That is
-not part of the configuration. The `remote` entity shows it and restores it.
+It is also the only source of the current activity, and keeps the last one used. The
+`remote` entity subscribes to it and shows them.
 
-Stored configuration (one per remote):
+Saved form (one per remote):
 
     {
-      "version": 2,
+      "version": 3,
       "activities": [{"id": "watch_tv", "name": "Watch TV"}, ...],
       "bindings": {"vol_up": [<trigger in the editor's format>, ...]},
-      "mappings": {"global": {"vol_up": [<action>, ...],
-                              "tv": {"switch": "watch_tv"}}}
+      "mappings": {"vol_up": {"actions": {"global": [<action>, ...]}},
+                   "tv": {"switch": "watch_tv"}}
     }
 
-A mapping is either an action list or a switch, to an activity or, with
-{"switch": null}, to Off: the state in which no activity is running. Its scope is "global" or the id of one of the remote's activities.
+What a button does is a Mapping (see `mapping.py`), at most one per button.
 """
 
 from __future__ import annotations
 
 import copy
 from collections.abc import Callable
-from typing import Any, NamedTuple
+from typing import Any
 
 from .activity import Activity, clean_name, new_id, parse_activities
 from .const import GLOBAL, STORAGE_VERSION
 from .definition import RemoteDefinition
 from .errors import ConfigError
+from .mapping import (
+    ActionList,
+    ActionMapping,
+    Mapping,
+    Resolved,
+    SwitchMapping,
+    is_step_list,
+    parse_mapping,
+)
 
 # The panel lists these beside the activities, so no activity may be called the same.
 RESERVED_NAMES = ("off", "global")
 
-CONFIG_VERSION = STORAGE_VERSION
 
-
-class Resolved(NamedTuple):
-    """What a press resolves to: the scope it came from and its action list."""
-
-    scope: str
-    actions: list[dict[str, Any]]
-
-
-class ResolvedSwitch(NamedTuple):
-    """What a press resolves to: the scope it came from and what to switch to."""
-
-    scope: str
-    target: str | None  # an activity id, or None for Off
-
-
-# A mapping as it is stored: an action list, or {"switch": <activity id, or None for Off>}.
-Mapping = list[dict[str, Any]] | dict[str, str | None]
-
-
-def is_switch(mapping: Any) -> bool:
-    """Whether a mapping is a switch, and not an action list."""
-    if not isinstance(mapping, dict) or "switch" not in mapping:
-        return False
-    target = mapping["switch"]
-    return target is None or (isinstance(target, str) and target != "")
-
-
-def empty_config() -> dict[str, Any]:
-    return {"version": CONFIG_VERSION, "activities": [], "bindings": {}, "mappings": {}}
-
-
-def _is_step_list(value: Any) -> bool:
-    return isinstance(value, list) and all(isinstance(v, dict) for v in value)
-
-
-def normalise_config(data: Any) -> dict[str, Any]:
-    """Fill in anything missing from stored data, keeping everything usable in it."""
-    cfg = empty_config()
-    if not isinstance(data, dict):
-        return cfg
-    cfg["activities"] = [a.to_dict() for a in parse_activities(data.get("activities"))]
-    scopes = {GLOBAL, *(a["id"] for a in cfg["activities"])}
-    bindings = data.get("bindings")
-    if isinstance(bindings, dict):
-        cfg["bindings"] = {
-            str(k): copy.deepcopy(v) for k, v in bindings.items() if _is_step_list(v) and v
-        }
-    mappings = data.get("mappings")
-    if isinstance(mappings, dict):
-        for scope, buttons in mappings.items():
-            if scope not in scopes or not isinstance(buttons, dict):
-                continue
-            kept = {
-                str(b): copy.deepcopy(a)
-                for b, a in buttons.items()
-                if (_is_step_list(a) and a) or is_switch(a)
-            }
-            if kept:
-                cfg["mappings"][str(scope)] = kept
-    return cfg
+def _section(data: dict[str, Any], key: str) -> dict[str, Any]:
+    """One part of the saved data, or {} if it is missing or malformed."""
+    found = data.get(key)
+    return found if isinstance(found, dict) else {}
 
 
 class QlickRemote:
@@ -106,14 +57,24 @@ class QlickRemote:
         self,
         remote_id: str,
         definition: RemoteDefinition,
-        config: dict[str, Any] | None = None,
+        saved: dict[str, Any] | None = None,
     ) -> None:
-        cfg = normalise_config(config)
+        """Start from the saved form, leaving out whatever in it cannot be used."""
+        saved = saved if isinstance(saved, dict) else {}
         self._id = remote_id
         self._definition = definition
-        self._activities: list[Activity] = parse_activities(cfg["activities"])
-        self._bindings: dict[str, list[dict[str, Any]]] = cfg["bindings"]
-        self._mappings: dict[str, dict[str, Mapping]] = cfg["mappings"]
+        self._activities: list[Activity] = parse_activities(saved.get("activities"))
+        self._bindings: dict[str, list[dict[str, Any]]] = {
+            str(button): copy.deepcopy(triggers)
+            for button, triggers in _section(saved, "bindings").items()
+            if triggers and is_step_list(triggers)
+        }
+        ids = {a.id for a in self._activities}
+        self._mappings: dict[str, Mapping] = {
+            str(button): mapping
+            for button, data in _section(saved, "mappings").items()
+            if (mapping := parse_mapping(data, ids)) is not None
+        }
         self._current: str | None = None
         self._last: str | None = None
         self._observers: list[Callable[[], None]] = []
@@ -143,14 +104,19 @@ class QlickRemote:
         """A copy of the trigger bindings, keyed by button id."""
         return copy.deepcopy(self._bindings)
 
-    def mappings(self) -> dict[str, dict[str, Mapping]]:
-        """A copy of the mappings, keyed by scope and then button id."""
-        return copy.deepcopy(self._mappings)
+    def mappings(self) -> dict[str, dict[str, Any]]:
+        """The saved form of each mapping, keyed by button id."""
+        return {button: mapping.to_dict() for button, mapping in self._mappings.items()}
 
-    def to_config(self) -> dict[str, Any]:
-        """The configuration to save."""
+    def action_lists(self) -> dict[str, dict[str, ActionList]]:
+        """A copy of every action list, keyed by button id and then scope."""
+        found = {button: m.action_lists() for button, m in self._mappings.items()}
+        return {button: lists for button, lists in found.items() if lists}
+
+    def to_saved(self) -> dict[str, Any]:
+        """The form to save."""
         return {
-            "version": CONFIG_VERSION,
+            "version": STORAGE_VERSION,
             "activities": [a.to_dict() for a in self._activities],
             "bindings": self.bindings(),
             "mappings": self.mappings(),
@@ -217,22 +183,10 @@ class QlickRemote:
 
     # -- resolving a press -----------------------------------------------------
 
-    def resolve(self, button: str) -> Resolved | ResolvedSwitch | None:
-        """Return the action list or the switch a press of this button means, or None.
-
-        The current activity's mapping comes first, then the global one. A remote
-        in Off runs no action lists: only a global switch works.
-        """
-        for scope in (self._current, GLOBAL):
-            mapping = self._mappings.get(scope, {}).get(button) if scope else None
-            if not mapping:
-                continue
-            if is_switch(mapping):
-                return ResolvedSwitch(scope, mapping["switch"])
-            if self._current is None:
-                return None
-            return Resolved(scope, copy.deepcopy(mapping))
-        return None
+    def resolve(self, button: str) -> Resolved | None:
+        """What a press of this button does now: run actions, switch, or None."""
+        mapping = self._mappings.get(button)
+        return mapping.resolve(self._current) if mapping is not None else None
 
     # -- changing the configuration ---------------------------------------------
     #
@@ -290,13 +244,11 @@ class QlickRemote:
         return activity
 
     def delete_activity(self, activity_id: Any) -> None:
-        """Delete an activity and its own mappings.
-
-        A switch to it, from another scope, stays and is reported as a problem.
-        """
+        """Delete an activity, its action lists and the switches to it."""
         activity = self.check_delete_activity(activity_id)
         self._activities = [a for a in self._activities if a.id != activity.id]
-        self._mappings.pop(activity.id, None)
+        for button, mapping in list(self._mappings.items()):
+            self._replace(button, mapping.without_activity(activity.id))
         self._changed()
 
     def _check_button(self, button: Any) -> str:
@@ -307,7 +259,7 @@ class QlickRemote:
     def check_binding(self, button: Any, triggers: Any) -> list[dict[str, Any]]:
         button = self._check_button(button)
         path = f"bindings.{button}"
-        if not _is_step_list(triggers):
+        if not is_step_list(triggers):
             raise ConfigError("Triggers must be a list of triggers.", path)
         return copy.deepcopy(triggers)
 
@@ -323,36 +275,39 @@ class QlickRemote:
         if scope != GLOBAL:
             self._check_activity(scope)
 
-    def check_switch(self, button: Any, activity_id: Any, scope: str = GLOBAL) -> Mapping:
-        """The mapping that makes a button switch to an activity, or to Off (None)."""
-        self._check_button(button)
-        self._check_scope(scope)
-        if activity_id is not None:
-            self._check_activity(activity_id)
-        return {"switch": activity_id}
-
-    def set_switch(self, button: Any, activity_id: Any, scope: str = GLOBAL) -> None:
-        """Make a button switch to an activity, or to Off. Replaces any action list."""
-        mapping = self.check_switch(button, activity_id, scope)
-        self._mappings.setdefault(scope, {})[button] = mapping
-
-    def check_mapping(
-        self, button: Any, actions: Any, scope: str = GLOBAL
-    ) -> list[dict[str, Any]]:
-        button = self._check_button(button)
-        path = f"mappings.{scope}.{button}"
-        self._check_scope(scope)
-        if not _is_step_list(actions):
-            raise ConfigError("Actions must be a list of steps.", path)
-        return copy.deepcopy(actions)
-
-    def set_mapping(self, button: Any, actions: Any, scope: str = GLOBAL) -> None:
-        """Store the actions for a button. An empty list clears the mapping."""
-        actions = self.check_mapping(button, actions, scope)
-        scoped = self._mappings.setdefault(scope, {})
-        if actions:
-            scoped[button] = actions
+    def _replace(self, button: str, mapping: Mapping | None) -> None:
+        if mapping is None:
+            self._mappings.pop(button, None)
         else:
-            scoped.pop(button, None)
-            if not scoped:
-                self._mappings.pop(scope, None)
+            self._mappings[button] = mapping
+
+    def check_switch(self, button: Any, target: Any) -> None:
+        self._check_button(button)
+        if target is not None:
+            self._check_activity(target)
+
+    def set_switch(self, button: Any, target: Any) -> None:
+        """Make a button switch to an activity, or to Off (None). Its actions go."""
+        self.check_switch(button, target)
+        self._replace(button, SwitchMapping(target))
+
+    def clear_switch(self, button: Any) -> None:
+        """Stop a button from switching. Does nothing if it is not a switch button."""
+        mapping = self._mappings.get(self._check_button(button))
+        if mapping is not None:
+            self._replace(button, mapping.without_switch())
+
+    def _with_actions(self, button: Any, actions: Any, scope: str) -> Mapping | None:
+        button = self._check_button(button)
+        self._check_scope(scope)
+        if not is_step_list(actions):
+            raise ConfigError("Actions must be a list of steps.", f"mappings.{scope}.{button}")
+        return self._mappings.get(button, ActionMapping({})).with_actions(scope, actions)
+
+    def check_actions(self, button: Any, actions: Any, scope: str = GLOBAL) -> None:
+        """A switch button is refused too: it runs no actions."""
+        self._with_actions(button, actions, scope)
+
+    def set_actions(self, button: Any, actions: Any, scope: str = GLOBAL) -> None:
+        """Set what a button runs in one scope. An empty list clears it."""
+        self._replace(button, self._with_actions(button, actions, scope))

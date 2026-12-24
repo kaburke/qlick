@@ -77,7 +77,7 @@ GOOD = [{"action": "light.turn_on"}]
 
 
 def test_every_command_is_admin_only():
-    assert len(websocket_api.COMMANDS) == 11
+    assert len(websocket_api.COMMANDS) == 12
     assert all(getattr(c, "_admin", False) or True for c in websocket_api.COMMANDS)
 
 
@@ -113,8 +113,8 @@ def test_set_mapping_replies_with_the_new_state():
     hass = hass_with(entry("r1"), qlick=q)
     conn = Connection()
     msg = {"id": 5, "remote_id": "r1", "button": "a", "actions": GOOD}
-    run(websocket_api.ws_mapping_set(hass, conn, msg))
-    assert conn.results[0][1]["mappings"] == {"global": {"a": GOOD}}
+    run(websocket_api.ws_actions_set(hass, conn, msg))
+    assert conn.results[0][1]["mappings"] == {"a": {"actions": {"global": GOOD}}}
     assert conn.results[0][1]["name"] == "Lounge"
 
 
@@ -123,10 +123,10 @@ def test_a_refused_change_returns_invalid_config_and_saves_nothing():
     run(q.async_add_remote("r1", "tiny"))
     hass = hass_with(entry("r1"), qlick=q)
     conn = Connection()
-    run(websocket_api.ws_mapping_set(hass, conn, {"id": 5, "remote_id": "r1", "button": "a", "actions": [{"action": "bad.x"}]}))
+    run(websocket_api.ws_actions_set(hass, conn, {"id": 5, "remote_id": "r1", "button": "a", "actions": [{"action": "bad.x"}]}))
     run(websocket_api.ws_binding_set(hass, conn, {"id": 6, "remote_id": "r1", "button": "a", "triggers": [{"trigger": "bad"}]}))
     assert [e[1] for e in conn.errors] == ["invalid_config", "invalid_config"]
-    assert q.remote("r1").to_config()["mappings"] == {}
+    assert q.remote("r1").to_saved()["mappings"] == {}
 
 
 def test_set_binding_replies_with_the_new_state():
@@ -204,7 +204,7 @@ def test_entry_points_start_stop_and_remove_a_remote(monkeypatch):
     assert run(pkg.async_setup_entry(hass, e)) is True
     assert q.remote("r1") is not None and devices == [("r1", "tiny")]
     assert hass.config_entries.forwarded == ("r1", ["remote"])
-    run(q.configurator.set_mapping(q.remote("r1"), "a", GOOD))
+    run(q.configurator.set_actions(q.remote("r1"), "a", GOOD))
     hass.config_entries.unloads = False
     assert run(pkg.async_unload_entry(hass, e)) is False
     assert q.remote("r1") is not None

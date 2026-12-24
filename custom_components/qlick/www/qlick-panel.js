@@ -1,12 +1,16 @@
 /* Qlick setup panel.
  * Plain JavaScript, no build step. A page in Home Assistant's sidebar: choose a
- * remote, choose one of its buttons, bind the button to a trigger, and choose
- * what it does. The trigger and action editors are Home Assistant's own
- * (ha-selector). Nothing is saved until you press Save.
+ * remote, then one of three tabs. Activities: what the remote can switch to, and the
+ * buttons that do it. Actions: what each button does, in one activity or globally.
+ * Triggers: what counts as a press, which is the same in every activity. The trigger
+ * and action editors are Home Assistant's own (ha-selector). Triggers and actions are
+ * saved when you press Save; the Activities tab saves each change as you make it.
  */
 
 const TAG = "qlick-panel";
 const GLOBAL = "global"; // the scope used when the current activity has nothing for a button
+const GLOBAL_NAME = "Global (except Off)";
+const TABS = [["activities", "Activities"], ["actions", "Actions"], ["triggers", "Triggers"]];
 const LAST_REMOTE_KEY = "qlick.lastRemote";
 
 const STYLE = `
@@ -29,6 +33,18 @@ const STYLE = `
     border: 1px solid var(--divider-color); background: var(--card-background-color);
     color: var(--primary-text-color);
   }
+  .tabs { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid var(--divider-color); }
+  .tabs button { background: none; color: var(--secondary-text-color); border-radius: 0; padding: 8px 16px;
+    border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tabs button[aria-selected="true"] { color: var(--primary-color); border-bottom-color: var(--primary-color); font-weight: 500; }
+  .arow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid var(--divider-color); }
+  .arow .name { flex: 1; min-width: 140px; overflow-wrap: anywhere; font-weight: 500; }
+  .arow .sw { flex: 2; min-width: 260px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .arow select { min-width: 140px; }
+  .swbtn { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 8px;
+    background: color-mix(in srgb, var(--primary-color) 20%, transparent); }
+  .swbtn .remove { background: none; color: inherit; padding: 0 6px; font-size: 1.1em; line-height: 1.2; }
+  .arow .tools { display: flex; gap: 8px; min-width: 176px; }
   .card { background: var(--card-background-color); border-radius: 12px; padding: 16px;
           box-shadow: var(--ha-card-box-shadow, none); border: 1px solid var(--divider-color); }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
@@ -87,14 +103,6 @@ const h = (tag, props = {}, ...kids) => {
 };
 
 const same = (a, b) => JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
-// A mapping is an action list, or { switch: <activity id, or null for Off> }. In a
-// draft, switch is null when it is not a switch, and OFF when it switches to Off.
-const OFF = "";
-const isSwitch = (m) => !!m && !Array.isArray(m);
-const isSet = (m) => isSwitch(m) || !!m?.length;
-// What a draft would save. Its action list is kept while it is a switch, so changing
-// back and forth loses nothing.
-const mappingOf = (draft) => (draft.switch === null ? draft.actions : { switch: draft.switch || null });
 const copy = (v) => JSON.parse(JSON.stringify(v ?? []));
 
 const remember = (id) => {
@@ -120,8 +128,8 @@ class QlickPanel extends HTMLElement {
     this._remoteId = null;
     this._cfg = null;
     this._button = null;
-    this._draft = { triggers: [], actions: [], switch: null };
-    this._saved = { triggers: [], actions: [], switch: null };
+    this._draft = { triggers: [], actions: [] };
+    this._saved = { triggers: [], actions: [] };
     this._errors = { general: "", trigger: "", action: "" };
     this._status = "";
     this._busy = false;
@@ -129,6 +137,7 @@ class QlickPanel extends HTMLElement {
     this._narrow = false;
     this._hair = [];
     this._imp = null;
+    this._tab = "activities";
     this._scope = GLOBAL;
     this._naming = null;
   }
@@ -158,7 +167,7 @@ class QlickPanel extends HTMLElement {
   // -- state helpers ---------------------------------------------------------
 
   _dirty() {
-    return !same(this._draft.triggers, this._saved.triggers) || !same(mappingOf(this._draft), mappingOf(this._saved));
+    return !same(this._draft.triggers, this._saved.triggers) || !same(this._draft.actions, this._saved.actions);
   }
 
   _buttonDef() {
@@ -183,7 +192,10 @@ class QlickPanel extends HTMLElement {
       select: h("select", { onChange: () => this._onPickRemote() }),
       model: h("span", { class: "note" }),
       pick: h("div", { class: "pick", hidden: true }),
-      acts: h("div", { class: "pick acts", hidden: true }),
+      tabs: h("div", { class: "tabs", role: "tablist", hidden: true },
+        TABS.map(([id, name]) => h("button", { role: "tab", "data-tab": id, onClick: () => this._goTo({ tab: id }) }, name))),
+      acts: h("div", { class: "card acts", hidden: true }),
+      bar: h("div", { class: "pick bar", hidden: true }),
       empty: h("div", { class: "empty", hidden: true }),
       importBtn: h("button", { class: "secondary", hidden: true, onClick: () => this._toggleImport() }, "Import triggers from HAIR"),
       imp: h("div", { class: "card import", hidden: true }),
@@ -199,7 +211,10 @@ class QlickPanel extends HTMLElement {
       trigErr: h("div", { class: "error" }),
       actHead: h("h4"),
       actNote: h("div", { class: "note" }),
-      actKind: h("div", { class: "pick kind" }),
+      trigBox: h("div"),
+      actBox: h("div"),
+      switchNote: h("div", { class: "switches" }),
+      saveRow: h("div", { class: "row" }),
       actHold: h("div"),
       actErr: h("div", { class: "error" }),
       save: h("button", { onClick: () => this._save() }, "Save"),
@@ -217,19 +232,16 @@ class QlickPanel extends HTMLElement {
         ", then come back here."
       )
     );
-    e.pick.append(h("label", { for: "remote" }, "Remote"), e.select, e.model, e.importBtn);
+    e.pick.append(h("label", { for: "remote" }, "Remote"), e.select, e.model);
     e.select.id = "remote";
-    e.eform.append(
-      h("h4", {}, "Trigger: what counts as this button being pressed"),
+    e.trigBox.append(
+      h("h4", {}, "Trigger: what counts as this button being pressed, in any activity"),
       e.trigHold,
-      e.trigErr,
-      e.actHead,
-      e.actNote,
-      e.actKind,
-      e.actHold,
-      e.actErr,
-      h("div", { class: "row" }, e.save, e.revert, e.status)
+      e.trigErr
     );
+    e.actBox.append(e.actHead, e.actNote, e.actHold, e.actErr);
+    e.saveRow.append(e.save, e.revert, e.status);
+    e.eform.append(e.trigBox, e.actBox, e.switchNote, e.saveRow);
     e.content.append(
       h(
         "div",
@@ -240,7 +252,7 @@ class QlickPanel extends HTMLElement {
     );
     this._root.append(
       h("header", {}, e.menuHold, h("h1", {}, "Qlick")),
-      h("main", {}, e.banner, e.pick, e.acts, e.empty, e.imp, e.problems, e.content)
+      h("main", {}, e.banner, e.pick, e.tabs, e.empty, e.problems, e.acts, e.bar, e.imp, e.content)
     );
     this._addMenuButton();
     await this._ensureEditors();
@@ -342,8 +354,7 @@ class QlickPanel extends HTMLElement {
     const e = this._els;
     e.empty.hidden = this._remotes.length > 0;
     e.pick.hidden = this._remotes.length === 0;
-    e.acts.hidden = this._remotes.length === 0;
-    e.content.hidden = this._remotes.length === 0;
+    e.tabs.hidden = this._remotes.length === 0;
     if (!this._remotes.length) return;
     e.select.replaceChildren(...this._remotes.map((r) => h("option", { value: r.id }, r.name)));
     const wanted = recall();
@@ -545,13 +556,48 @@ class QlickPanel extends HTMLElement {
     return this._activities().find((a) => a.id === id)?.name || id;
   }
 
-  _onPickScope(select) {
-    if (!this._canLeave()) {
-      select.value = this._scope;
+  // What a button runs in one scope: an action list, or undefined.
+  _actionsOf(button, scope) {
+    return this._cfg?.mappings?.[button]?.actions?.[scope];
+  }
+
+  // What a button switches to: an activity id, or null for Off.
+  _targetOf(button) {
+    return this._cfg.mappings[button].switch;
+  }
+
+  // The name of what a button switches to: an activity, or Off (null).
+  _targetName(target) {
+    return target === null ? "Off" : this._activityName(target);
+  }
+
+  // Whether a button is a switch button, which runs no actions.
+  _isSwitch(button) {
+    const mapping = this._cfg?.mappings?.[button];
+    return !!mapping && Object.hasOwn(mapping, "switch");
+  }
+
+  _label(button) {
+    return this._cfg.remote.buttons.find((b) => b.id === button)?.label || button;
+  }
+
+  _addSwitch(target, button) {
+    const hasActions = !!this._cfg.mappings?.[button]?.actions;
+    const question = `"${this._label(button)}" has actions. Making it switch to ${this._targetName(target)} deletes them, in every activity. Continue?`;
+    if (hasActions && !window.confirm(question)) {
+      this._renderAll();
       return;
     }
-    this._scope = select.value;
-    this._loadDraft();
+    return this._changeSwitch({ type: "qlick/switch/set", button, target });
+  }
+
+  async _changeSwitch(msg) {
+    if (!this._busy) {
+      this._busy = true;
+      await this._call(msg);
+      this._busy = false;
+      this._loadDraft();
+    }
     this._renderAll();
   }
 
@@ -571,7 +617,6 @@ class QlickPanel extends HTMLElement {
     const naming = this._naming;
     if (!naming || this._busy) return;
     this._busy = true;
-    const before = new Set(this._activities().map((a) => a.id));
     const ok = await this._call(naming.id
       ? { type: "qlick/activity/rename", activity_id: naming.id, name: naming.value }
       : { type: "qlick/activity/add", name: naming.value });
@@ -583,22 +628,16 @@ class QlickPanel extends HTMLElement {
       return;
     }
     this._naming = null;
-    // Go to the new activity, unless that would drop an edit in progress.
-    if (!naming.id && !this._dirty()) {
-      this._scope = this._activities().find((a) => !before.has(a.id))?.id || this._scope;
-      this._loadDraft();
-    }
     this._renderAll();
   }
 
-  async _deleteActivity() {
-    const activity = this._activities().find((a) => a.id === this._scope);
-    if (!activity || this._busy) return;
-    if (!this._canLeave()) return;
-    if (!window.confirm(`Delete the activity "${activity.name}" and what its buttons do in it?`)) return;
+  async _deleteActivity(activity) {
+    if (this._busy) return;
+    if (!window.confirm(`Delete the activity "${activity.name}", its actions and the switches to it?`)) return;
     this._busy = true;
-    if (await this._call({ type: "qlick/activity/delete", activity_id: activity.id })) this._scope = GLOBAL;
+    const ok = await this._call({ type: "qlick/activity/delete", activity_id: activity.id });
     this._busy = false;
+    if (ok && this._scope === activity.id) this._scope = GLOBAL;
     this._loadDraft();
     this._renderAll();
   }
@@ -616,17 +655,29 @@ class QlickPanel extends HTMLElement {
     }
   }
 
-  async _pickButton(id, scope = this._scope) {
-    if (id === this._button && scope === this._scope) {
-      await this._refreshProblems();
-      this._renderAll();
+  _pickButton(id) {
+    return this._goTo({ button: id });
+  }
+
+  // Every change of tab, button or scope comes through here, so an unsaved edit is
+  // never dropped without asking.
+  async _goTo({ tab = this._tab, button = this._button, scope = this._scope }) {
+    const moves = tab !== this._tab || button !== this._button || scope !== this._scope;
+    if (moves && !this._canLeave()) {
+      this._renderBar();
       return;
     }
-    if (!this._canLeave()) return;
     await this._refreshProblems();
-    this._button = id;
-    this._scope = scope;
-    this._loadDraft();
+    if (moves) {
+      if (tab !== this._tab) {
+        this._closeImport();
+        this._naming = null;
+      }
+      this._tab = tab;
+      this._button = button;
+      this._scope = scope;
+      this._loadDraft();
+    }
     this._renderAll();
   }
 
@@ -635,16 +686,14 @@ class QlickPanel extends HTMLElement {
     this._errors.action = "";
     this._status = "";
     if (!this._button || !this._cfg) {
-      this._saved = { triggers: [], actions: [], switch: null };
+      this._saved = { triggers: [], actions: [] };
     } else {
-      const mapping = this._cfg.mappings?.[this._scope]?.[this._button];
       this._saved = {
         triggers: copy(this._cfg.bindings?.[this._button]),
-        actions: isSwitch(mapping) ? [] : copy(mapping),
-        switch: isSwitch(mapping) ? mapping.switch ?? OFF : null,
+        actions: copy(this._actionsOf(this._button, this._scope)),
       };
     }
-    this._draft = { triggers: copy(this._saved.triggers), actions: copy(this._saved.actions), switch: this._saved.switch };
+    this._draft = { triggers: copy(this._saved.triggers), actions: copy(this._saved.actions) };
     if (this._trigSel) this._trigSel.value = this._draft.triggers;
     if (this._actSel) this._actSel.value = this._draft.actions;
   }
@@ -673,16 +722,9 @@ class QlickPanel extends HTMLElement {
         failed = true;
       }
     }
-    if (!failed && !same(mappingOf(this._draft), mappingOf(this._saved))) {
-      const target = { button: this._button, scope: this._scope };
-      const ok = await this._call(this._draft.switch === null
-        ? { type: "qlick/mapping/set", ...target, actions: this._draft.actions }
-        : { type: "qlick/mapping/switch", ...target, activity_id: this._draft.switch || null });
-      if (ok) {
-        if (this._draft.switch !== null) this._draft.actions = [];
-        this._actSel.value = this._draft.actions;
+    if (!failed && !same(this._draft.actions, this._saved.actions)) {
+      if (await this._call({ type: "qlick/actions/set", button: this._button, scope: this._scope, actions: this._draft.actions })) {
         this._saved.actions = copy(this._draft.actions);
-        this._saved.switch = this._draft.switch;
       } else {
         this._errors.action = this._errors.general;
         this._setGeneral("");
@@ -698,42 +740,89 @@ class QlickPanel extends HTMLElement {
 
   _renderAll() {
     if (!this._cfg) return;
-    this._renderActivities();
+    const e = this._els;
+    for (const tab of e.tabs.children) tab.setAttribute("aria-selected", String(tab.dataset.tab === this._tab));
+    const onActivities = this._tab === "activities";
+    e.acts.hidden = !onActivities;
+    e.content.hidden = onActivities;
     this._renderProblems();
+    this._renderActivities();
+    this._renderBar();
     this._renderButtons();
     this._renderEditorState();
   }
 
+  // What the button list and the editor below it are about.
+  _renderBar() {
+    const bar = this._els.bar;
+    bar.hidden = this._tab === "activities";
+    if (this._tab !== "actions") {
+      bar.replaceChildren(this._els.importBtn);
+      return;
+    }
+    const select = h("select", { id: "scope", onChange: (ev) => this._goTo({ scope: ev.target.value }) },
+      h("option", { value: GLOBAL }, GLOBAL_NAME),
+      ...this._activities().map((a) => h("option", { value: a.id }, a.name)));
+    select.value = this._scope;
+    bar.replaceChildren(h("label", { for: "scope" }, "Actions for"), select);
+  }
+
   _renderActivities() {
-    const activities = this._activities();
     const box = this._els.acts;
-    if (this._naming) {
-      const { id, value, error } = this._naming;
-      const input = h("input", { id: "activity-name", value, placeholder: "Watch TV", maxlength: 60,
+    const naming = this._naming;
+    const rows = this._activities().map((a) => (naming?.id === a.id ? this._nameRow() : this._activityRow(a)));
+    if (naming && !naming.id) rows.push(this._nameRow());
+    box.replaceChildren(
+      h("h3", {}, `Activities on ${this._cfg.name}`),
+      h("div", { class: "note" }, "These buttons switch to the activity from any state, also from Off. They run no actions."),
+      ...rows,
+      this._activityRow(null),
+      h("div", { class: "row" }, h("button", { class: "new", disabled: !!naming, onClick: () => this._startNaming(null) }, "New activity")));
+    box.querySelector("input")?.focus();
+  }
+
+  // One activity, or Off (null), which cannot be renamed or deleted.
+  _activityRow(activity) {
+    const target = activity ? activity.id : null;
+    const name = this._targetName(target);
+    const { groups = [], buttons = [] } = this._cfg.remote || {};
+    const chosen = buttons.filter((b) => this._isSwitch(b.id) && this._targetOf(b.id) === target);
+    const free = buttons.filter((b) => !this._isSwitch(b.id));
+    const select = h("select", { "aria-label": `Add a button that switches to ${name}`, onChange: (ev) => this._addSwitch(target, ev.target.value) },
+      h("option", { value: "" }, "Add a button"),
+      ...groups.map((g) => h("optgroup", { label: g.label },
+        free.filter((b) => b.group === g.id).map((b) => h("option", { value: b.id }, b.label)))));
+    return h("div", { class: "arow", "data-target": target ?? "off" },
+      h("span", { class: "name" }, name),
+      h("span", { class: "sw" },
+        chosen.map((b) => h("span", { class: "swbtn", "data-switch": b.id },
+          b.label,
+          this._cfg.bindings?.[b.id]?.length ? null : this._noTrigger(),
+          h("button", { class: "remove", title: "Remove", "aria-label": `${b.label} no longer switches to ${name}`,
+            onClick: () => this._changeSwitch({ type: "qlick/switch/clear", button: b.id }) }, "\u00d7"))),
+        select),
+      h("span", { class: "tools" }, activity ? [
+        h("button", { class: "secondary rename", onClick: () => this._startNaming(activity.id) }, "Rename"),
+        h("button", { class: "secondary delete", onClick: () => this._deleteActivity(activity) }, "Delete"),
+      ] : []));
+  }
+
+  _nameRow() {
+    const { id, value, error } = this._naming;
+    return h("div", { class: "arow naming" },
+      h("input", { value, "aria-label": "Activity name", placeholder: "Watch TV", maxlength: 60,
         onInput: (ev) => { this._naming.value = ev.target.value; },
         onKeydown: (ev) => {
           if (ev.key === "Enter") this._saveName();
           else if (ev.key === "Escape") this._stopNaming();
-        } });
-      box.replaceChildren(
-        h("label", { for: "activity-name" }, id ? "Rename activity" : "New activity"), input,
-        h("button", { class: "ok", onClick: () => this._saveName() }, id ? "Rename" : "Add"),
-        h("button", { class: "secondary", onClick: () => this._stopNaming() }, "Cancel"),
-        ...(error ? [h("span", { class: "error" }, error)] : []));
-      input.focus();
-      return;
-    }
-    const select = h("select", { id: "activity", onChange: (ev) => this._onPickScope(ev.target) },
-      h("option", { value: GLOBAL }, "Global"),
-      ...activities.map((a) => h("option", { value: a.id }, a.name)));
-    select.value = this._scope;
-    const chosen = this._scope !== GLOBAL;
-    box.replaceChildren(
-      h("label", { for: "activity" }, "Actions for"), select,
-      h("button", { class: "secondary new", onClick: () => this._startNaming(null) }, "New"),
-      h("button", { class: "secondary rename", disabled: !chosen, onClick: () => this._startNaming(this._scope) }, "Rename"),
-      h("button", { class: "secondary delete", disabled: !chosen, onClick: () => this._deleteActivity() }, "Delete"),
-      ...(activities.length ? [] : [h("span", { class: "note" }, "No activities yet. The remote stays in Off until one is started, and no actions run in Off.")]));
+        } }),
+      h("button", { class: "ok", onClick: () => this._saveName() }, id ? "Rename" : "Add"),
+      h("button", { class: "secondary cancel", onClick: () => this._stopNaming() }, "Cancel"),
+      error ? h("span", { class: "error" }, error) : null);
+  }
+
+  _noTrigger() {
+    return h("span", { class: "chip shared", title: "Pressing it on the remote does nothing until it has a trigger" }, "no trigger");
   }
 
   _renderProblems() {
@@ -745,7 +834,9 @@ class QlickPanel extends HTMLElement {
         const where = p.scope && p.scope !== GLOBAL ? ` in ${this._activityName(p.scope)}` : "";
         const line = `${def ? def.label : p.button}${where}: ${p.text}`;
         if (!def) return h("div", { class: "banner", "data-problem": p.category }, line);
-        const open = () => this._pickButton(p.button, p.scope || this._scope);
+        const open = () => this._goTo(p.kind === "trigger"
+          ? { tab: "triggers", button: p.button }
+          : { tab: "actions", button: p.button, scope: p.scope || this._scope });
         return h("div", {
           class: "banner link", role: "button", tabindex: "0", "data-problem": p.category,
           onClick: open,
@@ -758,8 +849,6 @@ class QlickPanel extends HTMLElement {
   _renderButtons() {
     const remote = this._cfg.remote || { buttons: [], groups: [] };
     const bindings = this._cfg.bindings || {};
-    const own = this._cfg.mappings?.[this._scope] || {};
-    const shared = this._cfg.mappings?.[GLOBAL] || {};
     const problemFor = new Map();
     for (const p of this._cfg.problems || []) problemFor.set(p.where, [...(problemFor.get(p.where) || []), p]);
     this._els.bhead.textContent = `Buttons on ${this._cfg.name}`;
@@ -778,13 +867,17 @@ class QlickPanel extends HTMLElement {
           }
           return has ? h("span", { class: `chip ${cls}`.trim(), title }, text) : null;
         };
-        chips.push(pill("trigger", !!bindings[b.id]?.length, bad("bindings"), "bound", "A trigger is set"));
-        if (isSwitch(own[b.id])) {
-          chips.push(pill(`to ${own[b.id].switch === null ? "Off" : this._activityName(own[b.id].switch)}`, true, bad(`mappings.${this._scope}`), "", "Switches activity"));
-        } else if (isSet(own[b.id]) || this._scope === GLOBAL) {
-          chips.push(pill("action", isSet(own[b.id]), bad(`mappings.${this._scope}`), "", "An action is set"));
+        const bound = !!bindings[b.id]?.length;
+        const isSwitch = this._isSwitch(b.id);
+        const has = !!this._actionsOf(b.id, this._scope)?.length;
+        const falls = !has && !!this._actionsOf(b.id, GLOBAL)?.length;
+        if (this._tab === "triggers") {
+          chips.push(pill("set", bound, bad("bindings"), "bound", "A trigger is set"));
         } else {
-          chips.push(pill("global", isSet(shared[b.id]), bad(`mappings.${GLOBAL}`), "shared", "Uses its global setting"));
+          if (isSwitch) chips.push(h("span", { class: "chip" }, `switches to ${this._targetName(this._targetOf(b.id))}`));
+          else if (falls) chips.push(pill("global", true, bad(`mappings.${GLOBAL}`), "shared", "Runs its global action"));
+          else chips.push(pill("set", has, bad(`mappings.${this._scope}`), "bound", "An action is set"));
+          if ((isSwitch || has || falls) && !bound) chips.push(this._noTrigger());
         }
         out.push(
           h(
@@ -799,34 +892,6 @@ class QlickPanel extends HTMLElement {
     this._els.blist.replaceChildren(...out);
   }
 
-  // Whether the button runs an action list or switches to an activity.
-  _renderKind() {
-    const activities = this._activities();
-    const target = this._draft.switch;
-    const isSwitching = target !== null;
-    this._els.actHold.hidden = isSwitching;
-    const change = (value) => {
-      this._draft.switch = value;
-      this._status = "";
-      this._errors.action = "";
-      this._renderEditorState();
-    };
-    const kind = h("select", { id: "kind", onChange: (ev) => change(ev.target.value === "switch" ? this._saved.switch ?? activities[0]?.id ?? OFF : null) },
-      h("option", { value: "actions" }, "Runs an action"),
-      h("option", { value: "switch" }, "Switches to"));
-    kind.value = isSwitching ? "switch" : "actions";
-    const parts = [kind];
-    if (isSwitching) {
-      const to = h("select", { id: "target", onChange: (ev) => change(ev.target.value) },
-        ...(target === OFF || activities.some((a) => a.id === target) ? [] : [h("option", { value: target }, "(deleted activity)")]),
-        ...activities.map((a) => h("option", { value: a.id }, a.name)),
-        h("option", { value: OFF }, "Off"));
-      to.value = target;
-      parts.push(to);
-    }
-    this._els.actKind.replaceChildren(...parts);
-  }
-
   _renderEditorState() {
     const e = this._els;
     const def = this._buttonDef();
@@ -837,13 +902,22 @@ class QlickPanel extends HTMLElement {
       return;
     }
     e.ehead.textContent = `${def.label} on ${this._cfg.name}`;
+    const onTriggers = this._tab === "triggers";
+    const isSwitch = !onTriggers && this._isSwitch(this._button);
+    e.trigBox.hidden = !onTriggers;
+    e.actBox.hidden = onTriggers || isSwitch;
+    e.saveRow.hidden = isSwitch;
+    e.switchNote.hidden = !isSwitch;
+    e.switchNote.replaceChildren(...(isSwitch ? [
+      h("p", {}, `Switches to ${this._targetName(this._targetOf(this._button))}, from any state. It runs no actions.`),
+      h("button", { class: "secondary", onClick: () => this._goTo({ tab: "activities" }) }, "Change it in Activities"),
+    ] : []));
     const inActivity = this._scope !== GLOBAL;
-    e.actHead.textContent = `Action${inActivity ? ` in ${this._activityName(this._scope)}` : ", global"}: what it does when pressed`;
-    const shared = isSet(this._cfg.mappings?.[GLOBAL]?.[this._button]);
+    const hasGlobal = !!this._actionsOf(this._button, GLOBAL)?.length;
+    e.actHead.textContent = `Action in ${inActivity ? this._activityName(this._scope) : GLOBAL_NAME}`;
     e.actNote.textContent = !inActivity
-      ? "Used in any activity that has nothing of its own for this button."
-      : shared && !isSet(mappingOf(this._draft)) ? "Nothing is set here, so the global setting is used." : "";
-    this._renderKind();
+      ? "Runs in any activity that has no action of its own for this button."
+      : hasGlobal && !this._draft.actions.length ? "Nothing is set here, so the global action runs." : "";
     e.trigErr.textContent = this._errors.trigger;
     e.actErr.textContent = this._errors.action;
     const dirty = this._dirty();

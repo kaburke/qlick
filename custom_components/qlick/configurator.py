@@ -28,7 +28,7 @@ from .executor import Executor, owner_for
 from .listener import Listener
 from .persistence import Persistence
 from .problems import make_problem
-from .qlick_remote import QlickRemote, is_switch
+from .qlick_remote import QlickRemote
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -47,21 +47,20 @@ class Configurator:
     async def activate(self, remote: QlickRemote) -> None:
         """Make a remote's saved configuration live."""
         problems: dict[str, dict[str, str]] = {}
-        for scope, buttons in remote.mappings().items():
-            for button, mapping in buttons.items():
-                where = f"mappings.{scope}.{button}"
-                if not remote.has_button(button):
-                    message = "That button is not on this remote."
-                    _LOGGER.warning("Skipping %s: %s", where, message)
-                    problems[where] = {"category": "not_on_remote", "message": message}
-                    continue
-                if is_switch(mapping):
-                    continue  # nothing to build
+        for button in remote.mappings():
+            if not remote.has_button(button):
+                where = f"mappings.{GLOBAL}.{button}"
+                message = "That button is not on this remote."
+                _LOGGER.warning("Skipping %s: %s", where, message)
+                problems[where] = {"category": "not_on_remote", "message": message}
+        for button, lists in remote.action_lists().items():
+            if not remote.has_button(button):
+                continue
+            for scope, actions in lists.items():
                 try:
-                    await self._executor.validate(
-                        owner_for(remote.id, scope, button), mapping
-                    )
+                    await self._executor.validate(owner_for(remote.id, scope, button), actions)
                 except ConfigError as err:
+                    where = f"mappings.{scope}.{button}"
                     _LOGGER.warning("Skipping %s: %s", where, err.message)
                     problems[where] = {"category": "bad", "message": err.message}
         problems.update(await self._listener.register(remote))
@@ -88,51 +87,58 @@ class Configurator:
         triggers = remote.check_binding(button, triggers)
         await self._listener.bind(remote, button, triggers)
         remote.set_binding(button, triggers)
-        self._persistence.save(remote.id, remote.to_config())
+        self._persistence.save(remote.id, remote.to_saved())
         self._clear(remote.id, f"bindings.{button}")
 
-    async def set_mapping(
+    async def set_actions(
         self,
         remote: QlickRemote,
         button: str,
         actions: list[dict[str, Any]],
         scope: str = GLOBAL,
     ) -> None:
-        actions = remote.check_mapping(button, actions, scope)
+        """Set what a button runs in one scope. An empty list clears it."""
+        remote.check_actions(button, actions, scope)
         owner = owner_for(remote.id, scope, button)
         if actions:
             await self._executor.validate(owner, actions)
-        else:
+        remote.set_actions(button, actions, scope)
+        self._persistence.save(remote.id, remote.to_saved())
+        self._clear(remote.id, f"mappings.{scope}.{button}")
+        if not actions:
             await self._executor.discard(owner)
-        remote.set_mapping(button, actions, scope)
-        self._persistence.save(remote.id, remote.to_config())
-        self._clear(remote.id, f"mappings.{scope}.{button}")
 
-    async def set_switch(
-        self, remote: QlickRemote, button: str, activity_id: str | None, scope: str = GLOBAL
-    ) -> None:
-        """Make a button switch to an activity, or to Off (None), instead of running an action list."""
-        remote.set_switch(button, activity_id, scope)
-        self._persistence.save(remote.id, remote.to_config())
-        self._clear(remote.id, f"mappings.{scope}.{button}")
-        await self._executor.discard(owner_for(remote.id, scope, button))
+    async def set_switch(self, remote: QlickRemote, button: str, target: str | None) -> None:
+        """Make a button switch to an activity, or to Off (None). Its actions go."""
+        remote.check_switch(button, target)
+        replaced = remote.action_lists().get(button, {})
+        remote.set_switch(button, target)
+        self._persistence.save(remote.id, remote.to_saved())
+        for scope in replaced:
+            self._clear(remote.id, f"mappings.{scope}.{button}")
+            await self._executor.discard(owner_for(remote.id, scope, button))
+
+    async def clear_switch(self, remote: QlickRemote, button: str) -> None:
+        """Stop a button from switching."""
+        remote.clear_switch(button)
+        self._persistence.save(remote.id, remote.to_saved())
 
     async def add_activity(self, remote: QlickRemote, name: str) -> None:
         remote.add_activity(name)
-        self._persistence.save(remote.id, remote.to_config())
+        self._persistence.save(remote.id, remote.to_saved())
 
     async def rename_activity(self, remote: QlickRemote, activity_id: str, name: str) -> None:
         remote.rename_activity(activity_id, name)
-        self._persistence.save(remote.id, remote.to_config())
+        self._persistence.save(remote.id, remote.to_saved())
 
     async def delete_activity(self, remote: QlickRemote, activity_id: str) -> None:
-        """Delete an activity with its own mappings.
+        """Delete an activity, its action lists and the switches to it.
 
         Home Assistant has nothing to refuse here, so the commit comes first. The
-        scripts go last: once the mappings are gone, no press can build them again.
+        scripts go last: once the action lists are gone, no press can build them again.
         """
         remote.delete_activity(activity_id)
-        self._persistence.save(remote.id, remote.to_config())
+        self._persistence.save(remote.id, remote.to_saved())
         problems = self._problems.get(remote.id, {})
         for where in [w for w in problems if w.startswith(f"mappings.{activity_id}.")]:
             del problems[where]

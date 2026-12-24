@@ -55,7 +55,7 @@ def test_the_listener_drops_them_before_the_action():
     adapter = FakeAdapter()
     ex = Executor(adapter)
     listener = Listener(adapter, Coordinator(ex))
-    remote = on(QlickRemote("r1", DEFINITION, {"mappings": {"global": {"a": [{"action": "x.y"}]}}}))
+    remote = on(QlickRemote("r1", DEFINITION, {"mappings": {"a": {"actions": {"global": [{"action": "x.y"}]}}}}))
     run(listener.bind(remote, "a", [{"trigger": "state", "entity_id": "event.e"}]))
     reg = adapter.live()[0]
     run(reg.fire(change("unavailable", "2026-12-22T05:00:00")))
@@ -204,7 +204,7 @@ def test_missing_things_show_up_as_problems_in_the_payload():
     q, remote = qlick_with(adapter)
     run(q.configurator.set_binding(remote, "a", [{"trigger": "state", "entity_id": "event.gone"}]))
     run(q.configurator.set_binding(remote, "b", [{"trigger": "state", "entity_id": "event.fine"}]))
-    run(q.configurator.set_mapping(remote, "a", [{"action": "light.turn_on", "target": {"area_id": "attic"}}]))
+    run(q.configurator.set_actions(remote, "a", [{"action": "light.turn_on", "target": {"area_id": "attic"}}]))
     problems = payload(q, q.remote("r1"), "Lounge")["problems"]
     assert [(p["where"], p["button"], p["kind"], p["category"], p["text"]) for p in problems] == [
         ("bindings.a", "a", "trigger", "missing_entity", "missing entity in trigger"),
@@ -221,7 +221,7 @@ def test_refused_and_missing_problems_can_both_be_on_one_button():
     adapter.missing_in_triggers = lambda validated: ["missing_entity"]
     q = qlick_from(adapter, Persistence(FakeStore({"version": 1, "remotes": {"r1": {
         "bindings": {"a": [{"trigger": "state", "entity_id": "event.e"}], "ghost": [{"trigger": "state", "entity_id": "event.e"}]},
-        "mappings": {"global": {"a": [{"action": "bad.thing"}], "ghost": [{"action": "x.y"}]}}}}})), {"tiny": DEFINITION})
+        "mappings": {"a": {"actions": {"global": [{"action": "bad.thing"}]}}, "ghost": {"actions": {"global": [{"action": "x.y"}]}}}}}})), {"tiny": DEFINITION})
     run(q.async_load())
     run(q.async_add_remote("r1", "tiny"))
     got = {(p["where"], p["category"]) for p in payload(q, q.remote("r1"), "Lounge")["problems"]}

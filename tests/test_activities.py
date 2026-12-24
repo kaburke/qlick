@@ -70,29 +70,35 @@ def test_an_old_id_cannot_be_taken_as_another_activitys_name():
     assert remote.add_activity("Watch TV").id == "watch_tv_2"
 
 
-def test_deleting_removes_only_that_activity_and_its_mappings():
+def test_deleting_removes_the_activity_its_actions_and_the_switches_to_it():
     config = {
         "activities": [{"id": "tv", "name": "TV"}, {"id": "music", "name": "Music"}],
-        "mappings": {"global": {"a": GOOD}, "tv": {"a": GOOD}, "music": {"b": GOOD}},
+        "mappings": {
+            "a": {"actions": {"global": GOOD, "tv": GOOD}}, "b": {"actions": {"music": GOOD}},
+            "c": {"actions": {"tv": GOOD}}, "d": {"switch": "tv"}, "e": {"switch": "music"}, "f": {"switch": None},
+        },
     }
     remote = remote_with(config=config)
     remote.delete_activity("tv")
     assert names(remote) == ["Music"]
-    assert set(remote.mappings()) == {"global", "music"}
+    assert remote.mappings() == {
+        "a": {"actions": {"global": GOOD}}, "b": {"actions": {"music": GOOD}},
+        "e": {"switch": "music"}, "f": {"switch": None},
+    }
     with pytest.raises(ConfigError):
         remote.delete_activity("tv")
 
 
 def test_activities_round_trip_and_junk_is_left_out():
     remote = remote_with("Watch TV", "Music")
-    assert QlickRemote("r1", tiny(), remote.to_config()).activities() == remote.activities()
+    assert QlickRemote("r1", tiny(), remote.to_saved()).activities() == remote.activities()
     junk = [5, {}, {"id": "a.b", "name": "X"}, {"id": "global", "name": "X"}, {"id": "ok", "name": " "},
             {"id": "ok", "name": "Fine"}, {"id": "ok", "name": "Again"}]
     assert names(remote_with(config={"activities": junk})) == ["Fine"]
 
 
 def test_mappings_of_an_activity_that_is_not_there_are_left_out():
-    assert remote_with(config={"mappings": {"gone": {"a": GOOD}}}).mappings() == {}
+    assert remote_with(config={"mappings": {"a": {"actions": {"gone": GOOD}}}}).mappings() == {}
 
 
 # -- storage --------------------------------------------------------------------------------
@@ -102,22 +108,47 @@ def test_version_1_data_gains_activities_and_loses_nothing():
     section = {"version": 1, "bindings": {"a": [{"trigger": "t"}]}, "mappings": {"global": {"a": GOOD}}}
     data = migrate(1, {"version": 1, "remotes": {"r1": section}})
     assert data == {
-        "version": 2,
+        "version": 3,
         "remotes": {
             "r1": {
-                "version": 2,
+                "version": 3,
                 "activities": [],
                 "bindings": {"a": [{"trigger": "t"}]},
-                "mappings": {"global": {"a": GOOD}},
+                "mappings": {"a": {"actions": {"global": GOOD}}},
             }
         },
     }
-    assert QlickRemote("r1", tiny(), data["remotes"]["r1"]).to_config() == data["remotes"]["r1"]
+
+
+def test_version_2_data_keeps_what_has_an_equivalent_and_drops_the_rest(caplog):
+    section = {
+        "version": 2,
+        "activities": [{"id": "tv", "name": "TV"}],
+        "bindings": {},
+        "mappings": {
+            "global": {
+                "lists": GOOD, "switch": {"switch": "tv"}, "off": {"switch": None},
+                "mixed": GOOD, "dangling": {"switch": "gone"}, "half": {"switch": "gone"},
+            },
+            "tv": {"lists": GOOD, "mixed": {"switch": "tv"}, "scoped": {"switch": None}, "half": GOOD},
+        },
+    }
+    data = migrate(2, {"version": 2, "remotes": {"r1": section}})
+    assert data["remotes"]["r1"]["mappings"] == {
+        "lists": {"actions": {"global": GOOD, "tv": GOOD}},
+        "switch": {"switch": "tv"},
+        "off": {"switch": None},
+        "half": {"actions": {"tv": GOOD}},
+    }
+    for button in ("mixed", "dangling", "scoped"):
+        assert button in caplog.text
 
 
 def test_current_and_odd_data_pass_through_migration():
-    assert migrate(2, {"remotes": {"r1": {"x": 1}}}) == {"remotes": {"r1": {"x": 1}}}
+    assert migrate(3, {"remotes": {"r1": {"x": 1}}}) == {"version": 3, "remotes": {"r1": {"x": 1}}}
     assert migrate(1, {"remotes": "junk"})["remotes"] == "junk"
+    odd = {"r1": 5, "r2": {"activities": 5, "mappings": 5}, "r3": {"activities": [5], "mappings": {"global": 5, "x": {"a": {"switch": []}}}}}
+    assert migrate(2, {"remotes": odd})["remotes"]["r3"]["mappings"] == {}
 
 
 # -- the Configurator --------------------------------------------------------------------------
@@ -144,7 +175,7 @@ def test_deleting_drops_that_activitys_scripts_and_problems():
     adapter, _s, persistence, _e, _co, _l, configurator = build()
     config = {
         "activities": [{"id": "tv", "name": "TV"}],
-        "mappings": {"global": {"a": GOOD}, "tv": {"a": GOOD, "b": [{"action": "bad.x"}]}},
+        "mappings": {"a": {"actions": {"global": GOOD, "tv": GOOD}}, "b": {"actions": {"tv": [{"action": "bad.x"}]}}},
     }
     remote = remote_with(config=config)
     run(configurator.activate(remote))
@@ -152,7 +183,7 @@ def test_deleting_drops_that_activitys_scripts_and_problems():
     run(configurator.delete_activity(remote, "tv"))
     assert configurator.problems("r1") == []
     assert [s.name for s in adapter.scripts if s.unloaded] == ["Qlick r1/tv/a"]
-    assert persistence.get("r1")["mappings"] == {"global": {"a": GOOD}}
+    assert persistence.get("r1")["mappings"] == {"a": {"actions": {"global": GOOD}}}
 
 
 # -- the panel's commands -------------------------------------------------------------------------
