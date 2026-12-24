@@ -10,7 +10,7 @@ If something we want to build doesn’t fit this document, we stop and find out 
 - **Side effects are isolated.** Only the Executor runs actions.
 - **Single source of truth.** Each piece of state is encapsulated in one object, which is its only mutator.
 - **Home Assistant’s own formats and helpers.** Actions and triggers are stored in Home Assistant’s formats, and Home Assistant validates and runs them. Where Home Assistant has a standard way to do something, Qlick does it that way, so that it behaves as users expect.
-- **Ports and adapters.** The core is plain Python and has no dependency on Home Assistant. It declares the interfaces it needs (ports), and the adapters that implement them over Home Assistant’s internal helpers live in one package, `ha/`.
+- **Ports and adapters.** The core declares the interfaces it needs (ports), and the adapters in `ha/` implement them over Home Assistant’s internal helpers. The core works with Home Assistant’s data formats.
 - **No third-party add-ons.** HAIR may be a source of triggers, but Qlick never depends on it.
 
 ## Model
