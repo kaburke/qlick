@@ -12,13 +12,13 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 - **Remote:** a configured instance of a remote definition, such as “Living room”. Each remote has its own activities, mappings, trigger bindings and current activity, and appears in Home Assistant as a device.
 - **Button:** one button of a remote definition, shown as a clickable region on the remote image.
 - **Activity:** a named mode such as “Watch TV”, “Watch Movie” or “Play Xbox”. Each remote has its own activities, and at most one is current at a time. Each activity has a set of devices, plus optional startup and shutdown actions.
-- **Off:** the state of a remote in which no activity is running. It is not an activity: nothing can be mapped or assigned to it. Switching to Off ends the current activity.
+- **Off:** the state of a remote in which no activity is running. It is not an activity: no actions can be assigned to it, and none run in it. Switching to Off ends the current activity.
 - **Device:** a piece of equipment, such as a TV, receiver or console, that the plugin can turn on and off. Several remotes can use the same device.
-- **Trigger:** the incoming event that a button is bound to, for example an event from an IR remote integration.
+- **Trigger:** the incoming event that a button is bound to, for example an event from an IR remote integration. Triggers belong to the button and are the same in every activity.
 - **Action:** what happens when a button fires: a Home Assistant service call, script or scene, or a sequence of these.
 - **Switch:** a change of the current activity. A switch is not an action; it has its own rules (section 6).
-- **Mapping:** what a button does in one scope: either an action list or a switch, to an activity or to Off.
-- **Scope:** whether a mapping applies to one activity or to all activities (global).
+- **Mapping:** what a button does: either actions or a switch, never both. Each button has at most one mapping.
+- **Scope:** where an action list applies: in one activity, or in all of them (global, which doesn’t include Off). One button can have an action list in each scope. A switch has no scope.
 
 ## 3. Setup panel
 
@@ -31,17 +31,21 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 
 - Add a remote from Home Assistant’s device settings: choose a supported remote model, give the remote a name, and optionally an area. The remote then appears as a device.
 - Rename or delete a remote in the same place. Deleting a remote removes its configuration.
-- A Qlick entry in Home Assistant’s sidebar opens the setup panel. I choose a remote there, then configure its activities, devices and button mappings.
+- A Qlick entry in Home Assistant’s sidebar opens the setup panel. I choose a remote there, then configure it in three tabs:
+  - **Activities:** the activities and Off, with the buttons that switch to each.
+  - **Actions:** the action list of each button, for the activity chosen under “Actions for”, or for “Global (except Off)”.
+  - **Triggers:** the triggers of each button, and the import from HAIR.
 - Show an interactive image of the chosen remote.
 
 ### 3.3 Button mapping
 
 - Click a button on the image to open its mapping editor.
-- Choose the **trigger**: the event that maps to this button. Any Home Assistant event can be a trigger; IR receivers and ESPHome devices are the main sources.
+- Choose the **trigger**: the event that maps to this button. A button can have several, and they don’t depend on the activity. Any Home Assistant event can be a trigger; IR receivers and ESPHome devices are the main sources.
 - Choose the **action** the button performs. An action can be a sequence of several actions with delays, a macro (section 7).
-- Choose the **scope**: this activity only, or global.
+- Choose the action’s **scope**: one activity, or global.
 - The same button can have a different action in each activity, and a global fallback.
-- A button can switch to an activity, or to Off, instead of running an action list. A mapping is one or the other, never a mix.
+- Any button can be made a switch button, which switches to an activity or to Off instead of running actions. It does the same in every activity and in Off. Several buttons can switch to the same activity.
+- Making a button a switch button removes its actions in every activity, so the panel asks first.
 - Buttons that already have a mapping are visibly marked on the image.
 - A “listen” mode captures the next real event, so you don’t have to type event names.
 - A test button runs an action from the editor.
@@ -68,15 +72,15 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 
 ## 5. Mapping resolution
 
-When a button fires on a remote that is on, the plugin decides what to do, using that remote’s current activity:
+When a button fires, the plugin decides what to do from the button’s mapping and that remote’s current activity:
 
-1. If the current activity has a mapping for that button, carry it out.
-2. Otherwise, if there is a global mapping, carry that out.
-3. Otherwise, do nothing.
+1. If the button is a switch button, start its switch, whatever the current activity, and also in Off.
+2. Otherwise, in Off, do nothing.
+3. Otherwise, if the button has an action list for the current activity, run it.
+4. Otherwise, if it has a global action list, run that.
+5. Otherwise, do nothing.
 
-Carrying out a mapping means running its action list, or starting its switch.
-
-In Off, action lists don’t run, including global ones. Only a global mapping that switches to an activity works, so that a physical button can start one.
+So in Off only switch buttons work, which is how a physical button starts an activity.
 
 ## 6. Activity switching
 
@@ -112,7 +116,7 @@ If a startup or shutdown action fails, the switch continues with the remaining s
 - Run a script or activate a scene.
 - An action sequence (a macro): several actions run in order, with optional delays between them. Buttons, startup actions and shutdown actions can all use sequences. A sequence contains actions only; it cannot contain a switch.
 
-Switching the current activity is not an action. A mapping is either an action list or a switch (section 6).
+Switching the current activity is not an action. A button has either actions or a switch (section 6).
 
 ## 8. Remote definitions
 
@@ -124,7 +128,7 @@ Switching the current activity is not an action. A mapping is either an action l
 
 ## 9. State and platform
 
-- Each remote is a Home Assistant device. Its current activity is exposed as an entity, so automations and dashboards can read and change it.
+- Each remote is a Home Assistant device. Its current activity is exposed as an entity, so automations and dashboards can read and change it. It is kept through a restart, a crash or a power cut.
 - Configuration is done through the Home Assistant UI, with no YAML required.
 - **(proposed)** Automations and scripts can press a button on a remote, with the same result as the physical button.
 - Installable through the Home Assistant Marketplace (the former HACS).
