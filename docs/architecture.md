@@ -103,7 +103,7 @@ The files Home Assistant loads by name (`__init__.py`, `config_flow.py`, and `re
 4. The QlickRemoteEntity shows a “switching” status while the Executor runs the list.
 5. A failed step does not stop the list or roll anything back. The failure is reported.
 6. The Coordinator records the result in the DeviceTracker, then calls `QlickRemote.activate(target)`, which changes the current activity and notifies the QlickRemoteEntity.
-7. The Coordinator saves through Persistence, straight away.
+7. The Coordinator saves through Persistence.
 
 Off is the state in which no activity is running. A switch to Off, `coordinator.switch(remote, None)`, ends the current activity: the old activity’s shutdown actions run and its devices are turned off by the same rules, with nothing to start. Switches on one QlickRemote run one at a time. A switch is not an action: anything that should happen during one goes in the activity’s startup and shutdown lists, so the Executor never calls back into the Coordinator.
 
