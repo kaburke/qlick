@@ -82,6 +82,9 @@ class FakeAdapter:
         self.log.append(("build_script", name))
         return script
 
+    async def run_script(self, script, run_variables, context):
+        await script.async_run(run_variables, context)
+
     async def unload_script(self, script):
         script.unloaded = True
         self.log.append(("unload_script", script.name))

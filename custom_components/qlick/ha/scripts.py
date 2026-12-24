@@ -1,4 +1,4 @@
-"""Validating action lists and building the Script that runs one."""
+"""Validating action lists, and building and running the Script for one."""
 
 from __future__ import annotations
 
@@ -51,6 +51,12 @@ class HaScripts:
             )
         except Exception as err:  # noqa: BLE001
             raise ConfigError(message_of(err)) from err
+
+    async def run_script(
+        self, script: Any, run_variables: dict[str, Any], context: Any
+    ) -> None:
+        """Run a script and wait until it has finished."""
+        await script.async_run(run_variables, context)
 
     async def unload_script(self, script: Any) -> None:
         """Discard a runner. Works whether Home Assistant makes this sync or async."""

@@ -27,6 +27,9 @@ _LOGGER = logging.getLogger(__name__)
 class ActionAdapter(Protocol):
     async def validate_actions(self, actions: list[dict[str, Any]]) -> list[Any]: ...
     def build_script(self, validated: list[Any], name: str) -> Any: ...
+    async def run_script(
+        self, script: Any, run_variables: dict[str, Any], context: Any
+    ) -> None: ...
     async def unload_script(self, script: Any) -> None: ...
 
 
@@ -61,7 +64,7 @@ class Executor:
     ) -> None:
         """Run an action list and wait until it has finished."""
         script = await self._ensure(owner, actions)
-        await script.async_run(run_variables, context)
+        await self._adapter.run_script(script, run_variables, context)
 
     def script(self, owner: str) -> Any:
         """The script kept for an owner, or None."""

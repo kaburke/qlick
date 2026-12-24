@@ -37,3 +37,14 @@ def test_the_schema_runs_first_and_its_result_is_what_gets_built(validators):
 def test_a_step_the_schema_refuses_is_a_config_error(validators):
     with pytest.raises(ConfigError, match="bad step"):
         run(HaScripts(None).validate_actions([{"action": "bad"}]))
+
+
+def test_running_hands_the_variables_and_context_to_the_script():
+    runs = []
+
+    class Script:
+        async def async_run(self, variables, context):
+            runs.append((variables, context))
+
+    run(HaScripts(None).run_script(Script(), {"v": 1}, "ctx"))
+    assert runs == [({"v": 1}, "ctx")]
