@@ -11,9 +11,10 @@ registry reading is in `ha/hair.py`, and `hair_importer.py` applies the matches.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from typing import Any
 
-from .definition import RemoteDefinition
+from .definition import Button
 
 SUFFIX = " - Signal"
 
@@ -52,7 +53,7 @@ def _keys(button: Any) -> set[str]:
 
 
 def propose(
-    definition: RemoteDefinition, triggers: list[dict[str, str]]
+    buttons: Iterable[Button], triggers: list[dict[str, str]]
 ) -> dict[str, str]:
     """Match buttons to HAIR triggers by name. {button id: entity id}.
 
@@ -60,23 +61,24 @@ def propose(
     normalised name equals the button's label or id. Each trigger is used once,
     and a name that fits two buttons is left unmatched rather than guessed.
     """
+    buttons = tuple(buttons)
     by_name: dict[str, list[dict[str, str]]] = {}
     for trigger in triggers:
         by_name.setdefault(normalise(trigger["name"]), []).append(trigger)
     claimed: dict[str, list[str]] = {}
-    for button in definition.buttons:
+    for button in buttons:
         for key in _keys(button):
             for trigger in by_name.get(key, []):
                 claimed.setdefault(trigger["entity_id"], [])
                 if button.id not in claimed[trigger["entity_id"]]:
                     claimed[trigger["entity_id"]].append(button.id)
     matches: dict[str, str] = {}
-    for entity_id, buttons in claimed.items():
-        if len(buttons) == 1:
-            matches[buttons[0]] = entity_id
+    for entity_id, fits in claimed.items():
+        if len(fits) == 1:
+            matches[fits[0]] = entity_id
     # a button that fits two triggers is not guessed either
     per_button: dict[str, set[str]] = {}
-    for button in definition.buttons:
+    for button in buttons:
         for key in _keys(button):
             for trigger in by_name.get(key, []):
                 per_button.setdefault(button.id, set()).add(trigger["entity_id"])

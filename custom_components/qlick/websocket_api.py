@@ -35,7 +35,13 @@ def payload(qlick: Any, remote: Any, name: str) -> dict[str, Any]:
     return {
         "id": remote.id,
         "name": name,
-        "remote": remote.definition.to_payload(),
+        "remote": {
+            "id": remote.definition.id,
+            "name": remote.definition.name,
+            "groups": [g.to_payload() for g in remote.groups()],
+            "buttons": [b.to_payload() for b in remote.buttons()],
+        },
+        "own_buttons": [b.id for b in remote.own_buttons()],
         "activities": [a.to_dict() for a in remote.activities()],
         "bindings": remote.bindings(),
         "mappings": remote.mappings(),
@@ -175,6 +181,60 @@ async def ws_switch_clear(hass: HomeAssistant, connection: Any, msg: dict) -> No
 
 
 @websocket_api.websocket_command(
+    {"type": f"{DOMAIN}/button/add", "remote_id": str, "name": str}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_button_add(hass: HomeAssistant, connection: Any, msg: dict) -> None:
+    if (found := _find(hass, connection, msg)) is not None:
+        qlick, remote, name = found
+        await _change(
+            qlick,
+            remote,
+            name,
+            connection,
+            msg,
+            lambda: qlick.configurator.add_button(remote, msg["name"]),
+        )
+
+
+@websocket_api.websocket_command(
+    {"type": f"{DOMAIN}/button/rename", "remote_id": str, "button": str, "name": str}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_button_rename(hass: HomeAssistant, connection: Any, msg: dict) -> None:
+    if (found := _find(hass, connection, msg)) is not None:
+        qlick, remote, name = found
+        await _change(
+            qlick,
+            remote,
+            name,
+            connection,
+            msg,
+            lambda: qlick.configurator.rename_button(remote, msg["button"], msg["name"]),
+        )
+
+
+@websocket_api.websocket_command(
+    {"type": f"{DOMAIN}/button/delete", "remote_id": str, "button": str}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_button_delete(hass: HomeAssistant, connection: Any, msg: dict) -> None:
+    if (found := _find(hass, connection, msg)) is not None:
+        qlick, remote, name = found
+        await _change(
+            qlick,
+            remote,
+            name,
+            connection,
+            msg,
+            lambda: qlick.configurator.delete_button(remote, msg["button"]),
+        )
+
+
+@websocket_api.websocket_command(
     {"type": f"{DOMAIN}/activity/add", "remote_id": str, "name": str}
 )
 @websocket_api.require_admin
@@ -295,6 +355,9 @@ COMMANDS = (
     ws_actions_set,
     ws_switch_set,
     ws_switch_clear,
+    ws_button_add,
+    ws_button_rename,
+    ws_button_delete,
     ws_activity_add,
     ws_activity_rename,
     ws_activity_delete,

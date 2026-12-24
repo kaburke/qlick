@@ -36,7 +36,7 @@ class HairImporter:
 
     def propose(self, remote: QlickRemote, hair_id: str) -> dict[str, str]:
         """Which HAIR trigger (entity id) goes with which button, by name."""
-        return hair_import.propose(remote.definition, self._triggers(hair_id))
+        return hair_import.propose(remote.buttons(), self._triggers(hair_id))
 
     async def apply(
         self, remote: QlickRemote, hair_id: str, picks: dict[str, str]

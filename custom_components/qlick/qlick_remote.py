@@ -1,6 +1,9 @@
 """QlickRemote: one remote's buttons, trigger bindings, activities and mappings.
 
-The domain model of one remote: its activities, mappings and bindings are changed only
+Its buttons are those of its RemoteDefinition and its own, which the user adds, such as
+the soft buttons on a touchscreen. Bindings, mappings and presses treat both alike.
+
+The domain model of one remote: its own buttons, activities, mappings and bindings are changed only
 through it, and it enforces the rules between them. It does no I/O. It does not
 register triggers, run actions or save anything; other objects do that.
 
@@ -11,6 +14,7 @@ Saved form (one per remote):
 
     {
       "version": 3,
+      "buttons": [{"id": "netflix", "label": "Netflix"}, ...],
       "activities": [{"id": "watch_tv", "name": "Watch TV"}, ...],
       "bindings": {"vol_up": [<trigger in the editor's format>, ...]},
       "mappings": {"vol_up": {"actions": {"global": [<action>, ...]}},
@@ -31,9 +35,9 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
-from .activity import Activity, clean_name, new_id, parse_activities
+from .activity import Activity, parse_activities
 from .const import GLOBAL, STORAGE_VERSION
-from .definition import RemoteDefinition
+from .definition import Button, Group, RemoteDefinition
 from .errors import ConfigError
 from .mapping import (
     ActionList,
@@ -44,9 +48,13 @@ from .mapping import (
     is_step_list,
     parse_mapping,
 )
+from .names import clean_name, is_id, new_id
 
 # The panel lists these beside the activities, so no activity may be called the same.
 RESERVED_NAMES = ("off", "global")
+
+# The heading for the remote's own buttons.
+OWN_GROUP = Group("added", "Added buttons")
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -70,6 +78,7 @@ class QlickRemote:
         saved = saved if isinstance(saved, dict) else {}
         self._id = remote_id
         self._definition = definition
+        self._own_buttons: list[Button] = self._parse_buttons(saved.get("buttons"))
         self._activities: list[Activity] = parse_activities(saved.get("activities"))
         self._bindings: dict[str, list[dict[str, Any]]] = {
             str(button): copy.deepcopy(triggers)
@@ -89,6 +98,17 @@ class QlickRemote:
         self._last: str | None = last.id if last is not None else self._current
         self._observers: list[Callable[[], None]] = []
 
+    def _parse_buttons(self, data: Any) -> list[Button]:
+        """Read the saved own buttons, leaving out any that cannot be used."""
+        found: dict[str, Button] = {}
+        for item in data if isinstance(data, list) else []:
+            if not isinstance(item, dict):
+                continue
+            button, label = item.get("id"), clean_name(item.get("label"))
+            if is_id(button) and button not in self._definition.button_ids and label:
+                found.setdefault(button, Button(button, label, OWN_GROUP.id))
+        return list(found.values())
+
     # -- what it is ---------------------------------------------------------------
 
     @property
@@ -100,7 +120,19 @@ class QlickRemote:
         return self._definition
 
     def has_button(self, button: str) -> bool:
-        return button in self._definition.button_ids
+        return any(b.id == button for b in self.buttons())
+
+    def buttons(self) -> tuple[Button, ...]:
+        """All its buttons: the definition's, then its own."""
+        return (*self._definition.buttons, *self._own_buttons)
+
+    def own_buttons(self) -> tuple[Button, ...]:
+        """The buttons the user added."""
+        return tuple(self._own_buttons)
+
+    def groups(self) -> tuple[Group, ...]:
+        """The headings its buttons are listed under."""
+        return (*self._definition.groups, OWN_GROUP)
 
     def activities(self) -> tuple[Activity, ...]:
         """The remote's activities, in order."""
@@ -128,6 +160,7 @@ class QlickRemote:
         current, last = self.current_activity, self.last_activity
         return {
             "version": STORAGE_VERSION,
+            "buttons": [{"id": b.id, "label": b.label} for b in self._own_buttons],
             "activities": [a.to_dict() for a in self._activities],
             "bindings": self.bindings(),
             "mappings": self.mappings(),
@@ -224,7 +257,7 @@ class QlickRemote:
         """The activity that adding this name would create."""
         cleaned = self._check_activity_name(name)
         taken = [t for a in self._activities for t in (a.id, a.name)]
-        return Activity(new_id(cleaned, taken), cleaned)
+        return Activity(new_id(cleaned, taken, "activity"), cleaned)
 
     def add_activity(self, name: Any) -> Activity:
         activity = self.check_add_activity(name)
@@ -256,6 +289,43 @@ class QlickRemote:
         for button, mapping in list(self._mappings.items()):
             self._replace(button, mapping.without_activity(activity.id))
         self._publish()
+
+    def _check_label(self, label: Any, renaming: str | None = None) -> str:
+        """A usable label: no two buttons of a remote have the same one."""
+        cleaned = clean_name(label)
+        if not cleaned:
+            raise ConfigError("A button needs a name.")
+        for other in self.buttons():
+            if other.id != renaming and other.label.casefold() == cleaned.casefold():
+                raise ConfigError(f"This remote already has a button called {other.label}.")
+        return cleaned
+
+    def _check_own_button(self, button: Any) -> Button:
+        for own in self._own_buttons:
+            if own.id == button:
+                return own
+        self._check_button(button)
+        raise ConfigError("That button is part of the remote model, so it cannot be changed.")
+
+    def add_button(self, label: Any) -> Button:
+        """Add a button of the remote's own. Its id is made from the label and is fixed."""
+        cleaned = self._check_label(label)
+        taken = [b.id for b in self.buttons()]
+        button = Button(new_id(cleaned, taken, "button"), cleaned, OWN_GROUP.id)
+        self._own_buttons.append(button)
+        return button
+
+    def rename_button(self, button: Any, label: Any) -> None:
+        own = self._check_own_button(button)
+        renamed = Button(own.id, self._check_label(label, renaming=own.id), own.group)
+        self._own_buttons = [renamed if b.id == own.id else b for b in self._own_buttons]
+
+    def delete_button(self, button: Any) -> None:
+        """Delete one of the remote's own buttons, its triggers and its mapping."""
+        own = self._check_own_button(button)
+        self._own_buttons = [b for b in self._own_buttons if b.id != own.id]
+        self._bindings.pop(own.id, None)
+        self._mappings.pop(own.id, None)
 
     def _check_button(self, button: Any) -> str:
         if not isinstance(button, str) or not self.has_button(button):

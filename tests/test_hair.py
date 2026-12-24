@@ -41,7 +41,7 @@ def test_names_are_compared_loosely():
 
 def test_buttons_match_by_label_or_id_and_digit_words():
     triggers = [trig("Play"), trig("Five"), trig("vol_up"), trig("Mute"), trig("OK"), trig("Banana")]
-    got = hair_import.propose(HARMONY, triggers)
+    got = hair_import.propose(HARMONY.buttons, triggers)
     assert got["play"] == triggers[0]["entity_id"]
     assert got["num_5"] == triggers[1]["entity_id"]
     assert got["vol_up"] == triggers[2]["entity_id"]
@@ -51,7 +51,7 @@ def test_buttons_match_by_label_or_id_and_digit_words():
 
 
 def test_a_name_that_fits_two_triggers_is_not_guessed():
-    got = hair_import.propose(HARMONY, [trig("Play", "event.a"), trig("play", "event.b")])
+    got = hair_import.propose(HARMONY.buttons, [trig("Play", "event.a"), trig("play", "event.b")])
     assert "play" not in got
 
 

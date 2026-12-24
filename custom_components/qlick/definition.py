@@ -18,12 +18,20 @@ class Group:
     id: str
     label: str
 
+    def to_payload(self) -> dict[str, str]:
+        return {"id": self.id, "label": self.label}
+
 
 @dataclass(frozen=True)
 class Button:
+    """The id is fixed. A button can also belong to a QlickRemote, which can rename it."""
+
     id: str
     label: str
     group: str
+
+    def to_payload(self) -> dict[str, str]:
+        return {"id": self.id, "label": self.label, "group": self.group}
 
 
 @dataclass(frozen=True)
@@ -36,17 +44,6 @@ class RemoteDefinition:
     @property
     def button_ids(self) -> frozenset[str]:
         return frozenset(b.id for b in self.buttons)
-
-    def to_payload(self) -> dict[str, Any]:
-        """The shape the setup panel receives."""
-        return {
-            "id": self.id,
-            "name": self.name,
-            "groups": [{"id": g.id, "label": g.label} for g in self.groups],
-            "buttons": [
-                {"id": b.id, "label": b.label, "group": b.group} for b in self.buttons
-            ],
-        }
 
 
 def parse_definition(data: dict[str, Any], source: str = "definition") -> RemoteDefinition:

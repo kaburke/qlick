@@ -86,7 +86,11 @@ class Configurator:
     ) -> None:
         triggers = remote.check_binding(button, triggers)
         await self._listener.bind(remote, button, triggers)
-        remote.set_binding(button, triggers)
+        try:
+            remote.set_binding(button, triggers)
+        except ConfigError:  # the button was deleted while Home Assistant was checking
+            await self._listener.bind(remote, button, [])
+            raise
         self._persistence.save(remote.id, remote.to_saved())
         self._clear(remote.id, f"bindings.{button}")
 
@@ -102,7 +106,11 @@ class Configurator:
         owner = owner_for(remote.id, scope, button)
         if actions:
             await self._executor.validate(owner, actions)
-        remote.set_actions(button, actions, scope)
+        try:
+            remote.set_actions(button, actions, scope)
+        except ConfigError:  # the button or activity changed in the meantime
+            await self._executor.discard(owner)
+            raise
         self._persistence.save(remote.id, remote.to_saved())
         self._clear(remote.id, f"mappings.{scope}.{button}")
         if not actions:
@@ -122,6 +130,25 @@ class Configurator:
         """Stop a button from switching."""
         remote.clear_switch(button)
         self._persistence.save(remote.id, remote.to_saved())
+
+    async def add_button(self, remote: QlickRemote, label: str) -> None:
+        remote.add_button(label)
+        self._persistence.save(remote.id, remote.to_saved())
+
+    async def rename_button(self, remote: QlickRemote, button: str, label: str) -> None:
+        remote.rename_button(button, label)
+        self._persistence.save(remote.id, remote.to_saved())
+
+    async def delete_button(self, remote: QlickRemote, button: str) -> None:
+        """Delete one of the remote's own buttons, its triggers and its mapping."""
+        scopes = remote.action_lists().get(button, {})
+        remote.delete_button(button)
+        self._persistence.save(remote.id, remote.to_saved())
+        self._clear(remote.id, f"bindings.{button}")
+        await self._listener.bind(remote, button, [])
+        for scope in scopes:
+            self._clear(remote.id, f"mappings.{scope}.{button}")
+            await self._executor.discard(owner_for(remote.id, scope, button))
 
     async def add_activity(self, remote: QlickRemote, name: str) -> None:
         remote.add_activity(name)

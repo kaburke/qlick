@@ -7,8 +7,8 @@ from test_runtime import GOOD, build, make_qlick
 from test_wiring import Connection, entry, hass_with
 
 from qlick import websocket_api
-from qlick.activity import new_id
 from qlick.errors import ConfigError
+from qlick.names import new_id
 from qlick.persistence import migrate
 from qlick.qlick_remote import QlickRemote
 
@@ -36,10 +36,10 @@ def test_adding_keeps_the_order_and_makes_readable_ids():
 
 
 def test_an_id_never_repeats_and_is_never_the_global_scope():
-    assert new_id("Global", []) == "global_2"
-    assert new_id("Watch TV!", ["watch_tv"]) == "watch_tv_2"
-    assert new_id("Télé", []) == "tele"
-    assert new_id("映画", []) == "activity"
+    assert new_id("Global", [], "activity") == "global_2"
+    assert new_id("Watch TV!", ["watch_tv"], "activity") == "watch_tv_2"
+    assert new_id("Télé", [], "activity") == "tele"
+    assert new_id("映画", [], "activity") == "activity"
 
 
 def test_a_name_must_be_there_and_be_unique():

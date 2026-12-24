@@ -1,7 +1,6 @@
 """RemoteDefinition, QlickRemote and Persistence: plain data and rules, no I/O."""
 
 import copy
-import json
 from pathlib import Path
 
 import pytest
@@ -77,13 +76,6 @@ def test_a_definition_missing_a_field_is_refused():
     del data["buttons"]
     with pytest.raises(ValueError):
         parse_definition(data)
-
-
-def test_the_payload_has_the_shape_the_panel_reads():
-    payload = tiny().to_payload()
-    assert payload["buttons"][0] == {"id": "a", "label": "A", "group": "g"}
-    assert payload["groups"] == [{"id": "g", "label": "Group"}]
-    json.dumps(payload)
 
 
 # -- QlickRemote ----------------------------------------------------------------------------
