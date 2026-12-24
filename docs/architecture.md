@@ -37,7 +37,7 @@ flowchart TD
     class HA1,HA2,U ha
 ```
 
-*Grey: Home Assistant. Dotted: publish/subscribe (Observer). The QlickRemoteEntity subscribes to its QlickRemote. Not drawn: the integration instance, which is the composition root, and the adapters in `ha/`.*
+*Grey: Home Assistant. Dotted: publish/subscribe (Observer). The QlickRemoteEntity subscribes to its QlickRemote. Not drawn: the integration instance, which is the composition root; the HairImporter and the QlickRemoteHealthCheck, which the setup panel backend uses; and the adapters in `ha/`.*
 
 ## Objects and data structures
 
@@ -53,11 +53,13 @@ A data structure holds values and has no behavior of its own. An object encapsul
 | Coordinator | object, stateless | Nothing | An application service, and the single entry point for run-time requests: `press(remote, button, …)` and `switch(remote, target)`, where `remote` is a QlickRemote. Orchestrates the other objects and holds no domain rules. The last step of a switch saves the current activity through Persistence. |
 | Executor | object | One built Home Assistant `Script` per owner, `"{remote}/{scope}/{button}"` | Validates an action list, builds its script, caches it until the list changes, and runs it. Runs a switch’s steps in order. The only source of side effects on the equipment. Has no dependency on the Coordinator. |
 | Configurator | object | The problems found when saved settings were made live | An application service, and the single entry point for configuration changes. Applies each change atomically in memory: check, make live, commit, then save. A refused change has no effect. Also makes a QlickRemote’s saved triggers and actions live at startup. |
+| HairImporter | object, stateless | Nothing | An application service. Proposes which HAIR trigger belongs to each button, and applies the chosen ones through the Configurator. |
+| QlickRemoteHealthCheck | object, stateless | Nothing | A query service. Reports what in a QlickRemote’s saved configuration isn’t working, as Problems. Read-only: it changes nothing and never refuses a change. |
 | DeviceTracker | object | Believed power state per device, shared across remotes | `changes_for(desired)` returns the device changes needed. Fed by observation where a device entity exists, by dead reckoning otherwise. Observes only; never corrects drift. |
 | Persistence | object | What is saved for every QlickRemote, in memory | The data store. Saves and loads one Store file, `.storage/qlick`, with a section per QlickRemote keyed by config entry id. The current and last used activity are kept separate from the configuration. The unit of persistence is the aggregate: a save always replaces the whole section. |
 | QlickRemoteEntity | object, a Home Assistant entity | A reference to its QlickRemote | The adapter between Home Assistant’s `RemoteEntity` interface and one QlickRemote. Outbound, it subscribes to the QlickRemote and projects its current activity as entity state. Inbound, it delegates `turn_on`, `turn_off` and `send_command` to the Coordinator. Stateless: it neither caches nor restores the current activity. Does no I/O. |
-| Setup panel backend | module, `websocket_api.py` | Nothing | The setup panel’s API. Admin only. Reads through the integration instance, and changes through the Configurator. Before it deletes the current activity, it switches to Off through the Coordinator. |
-| Integration instance (`Qlick`) | object | The other objects, and the running QlickRemotes | The composition root. Builds the objects, injects their dependencies and owns their lifecycle. Also builds the read model the setup panel shows, including problems. |
+| Setup panel backend | module, `websocket_api.py` | Nothing | The setup panel’s API. Admin only. Queries the QlickRemote and the QlickRemoteHealthCheck, and sends changes through the Configurator and imports through the HairImporter. Before it deletes the current activity, it switches to Off through the Coordinator. |
+| Integration instance (`Qlick`) | object | The other objects, and the running QlickRemotes | The composition root. Builds the objects, injects their dependencies and owns their lifecycle. |
 | Problem | data structure | The button, whether it is the trigger or the action, a category and a message | Describes something that isn’t working as set up, for the setup panel. |
 | Remote view | frontend object | The image | Lives in the JavaScript frontend, in the runtime card and the setup panel. Maps image regions to button ids, so it depends on the RemoteDefinition’s button list. |
 
@@ -73,8 +75,8 @@ Home Assistant’s helpers for scripts, triggers, registries, storage and panels
 | --- | --- | --- |
 | `scripts.py` | Validates action lists and builds scripts | Executor |
 | `triggers.py` | Validates and attaches triggers | Listener |
-| `references.py` | Finds what triggers and scripts refer to that is missing | Integration instance |
-| `hair.py` | Reads HAIR’s remotes from the registries | Integration instance |
+| `references.py` | Finds what triggers and scripts refer to that is missing | QlickRemoteHealthCheck |
+| `hair.py` | Reads HAIR’s remotes from the registries | HairImporter |
 | `storage.py` | Makes the Store | Persistence |
 | `devices.py` | Shows a remote as a device | Integration setup |
 | `frontend.py` | Registers the panel, its files and the sidebar icon | Integration setup |
@@ -126,7 +128,7 @@ Deleting an activity also removes the action lists that belong to it and every m
 3. The Configurator makes the saved triggers and actions live.
 4. The QlickRemoteEntity is created with a reference to the QlickRemote and added to Home Assistant, which shows the right activity from the start.
 
-**Finding problems.** Problems come from two places, and the integration instance merges them each time the panel asks for a QlickRemote’s configuration.
+**Finding problems.** Problems come from two places, and the QlickRemoteHealthCheck merges them each time the panel asks for a QlickRemote’s configuration.
 
 - *At startup*, the Configurator tries to make every saved trigger and action live. Each one that fails is skipped, so it doesn’t stop the others, and is recorded as `bad` (Home Assistant refuses it) or `not_on_remote` (the button isn’t in the definition file).
 - *Each time the panel asks*, every live trigger and script is asked what it refers to, and each of those is looked up. This finds things deleted after saving, reported as `missing_entity`, `missing_device`, `missing_area`, `missing_floor` or `missing_label`.
