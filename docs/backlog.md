@@ -50,10 +50,13 @@ Each remote has activities, and a button can do something different in each one.
 | --- | --- | --- | --- |
 | S3 | In the setup panel, I can create, rename and delete activities for a remote. | 3.1 | Needs testing |
 | S4 | Each remote’s current activity is an entity I can change from automations and dashboards, and it is restored after a restart. | 9, 6 | Needs testing |
+| S39 | Automations and scripts can press a button on a remote. Came with the `remote` entity (S4), as `remote.send_command`. | 9 | Needs testing |
 | S8 | I can give the same button a different action in each activity, and a press runs the current activity’s action list, else the global one. In Off (no activity running), no actions run. | 3.3, 5 | Needs testing |
 | S9 | I can make any button a switch button, to an activity or to Off, instead of giving it actions. It does the same in every activity and in Off, and several buttons can switch to the same activity. Until iteration 3, a switch only sets the current activity. | 3.3, 5 | Needs testing |
+| S26 | Re-selecting the current activity does nothing. | 6 | Needs testing |
 | S44 | The setup panel has three tabs: Activities (with the buttons that switch to each), Actions and Triggers. | 3.2 | Needs testing |
 | S45 | After a crash or power cut, each remote comes back in the activity it was last switched to. | 9 | Needs testing |
+| S46 | I can add, rename and delete a remote’s own buttons, such as the soft buttons on a touchscreen, and use them like any other button. | 3.2 | Not started |
 
 ## Iteration 3: Devices power on and off with the activity
 
@@ -62,13 +65,13 @@ Choosing an activity gets your equipment into the right state, without you touch
 | # | Story | Feature List | Status |
 | --- | --- | --- | --- |
 | S20 | I can pick devices from Home Assistant and assign them to activities. | 3.4, 3.5 | Not started |
+| S41 | Switches on one remote run one at a time, and the remote shows that it is switching until the sequence ends. | 6 | Not started |
 | S21 | Starting an activity turns on its devices that aren’t already on. | 6 | Not started |
 | S22 | Switching turns off devices the previous activity turned on and the new one doesn’t need. Shared devices stay on. | 6 | Not started |
 | S38 | A device used by several remotes is turned off only when no remote’s current activity needs it. | 6 | Not started |
 | S23 | Devices with no state feedback are tracked by dead reckoning, and devices with an entity use its state. Open: where dead-reckoning updates are written to the DeviceTracker. Lean: the Coordinator, from the Executor’s report. | 6 | Not started |
 | S24 | After a Home Assistant restart, the restored activity’s devices are assumed to be on, so the next switch turns off the right ones. | 6 | Not started |
 | S25 | I can override a device’s power on or off action when the standard one isn’t enough. | 3.4 | Not started |
-| S26 | Re-selecting the current activity does nothing. | 6 | Not started |
 
 ## Iteration 4: Startup, shutdown and ordering
 
@@ -78,7 +81,6 @@ Switching activities can run your own actions before and after the device change
 | --- | --- | --- | --- |
 | S27 | Each activity can have startup and shutdown action lists, with several steps and delays. | 3.5 | Not started |
 | S28 | Switching runs shutdown actions, then power off, then power on, then startup actions, and continues if one fails. Nothing is rolled back, and the failure is reported. | 6.1 | Not started |
-| S41 | Switches on one remote run one at a time, and the remote shows that it is switching until the sequence ends. | 6 | Not started |
 | S29 | I can set a per-device order and delay for power changes. | 6 | Not started |
 
 ## Iteration 5: The Harmony One on screen
@@ -104,6 +106,5 @@ You see your remote as an image, set it up by clicking buttons, and tap the imag
 | S33 | A “help” action troubleshoots devices that aren’t in the right state. | 11 | Not started |
 | S34 | I can define remotes other than the Harmony One, with a simple way to author them. | 8 | Not started |
 | S35 | I can create a remote from an existing Home Assistant device, such as a remote defined in HAIR, so its buttons and triggers are filled in and I don’t define it twice. | 11 | Not started |
-| S39 | Automations and scripts can press a button on a remote. Came with the `remote` entity (S4), as `remote.send_command`. | 9 | Needs testing |
 | S40 | (proposed) I can copy a remote’s setup to another remote of the same model. | 11 | Not started |
 | S12 | The plugin fires events for button presses and activity changes, each naming its remote, which I can use in my own automations and see in Developer Tools. Open: one `event` entity with all button types, or one per button. | 9 | Not started |

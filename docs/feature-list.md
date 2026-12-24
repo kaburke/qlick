@@ -10,7 +10,7 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 
 - **Remote definition:** the description of one remote model: its buttons (id, name and group), its image and the position of each button on it. One definition can serve any number of remotes.
 - **Remote:** a configured instance of a remote definition, such as “Living room”. Each remote has its own activities, mappings, trigger bindings and current activity, and appears in Home Assistant as a device.
-- **Button:** one button of a remote definition, shown as a clickable region on the remote image.
+- **Button:** one button of a remote. Most come from the remote definition and are shown as a clickable region on the remote image. I can add others, such as the soft buttons on a touchscreen.
 - **Activity:** a named mode such as “Watch TV”, “Watch Movie” or “Play Xbox”. Each remote has its own activities, and at most one is current at a time. Each activity has a set of devices, plus optional startup and shutdown actions.
 - **Off:** the state of a remote in which no activity is running. It is not an activity: no actions can be assigned to it, and none run in it. Switching to Off ends the current activity.
 - **Device:** a piece of equipment, such as a TV, receiver or console, that the plugin can turn on and off. Several remotes can use the same device.
@@ -35,6 +35,7 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
   - **Activities:** the activities and Off, with the buttons that switch to each.
   - **Actions:** the action list of each button, for the activity chosen under “Actions for”, or for “Global (except Off)”.
   - **Triggers:** the triggers of each button, and the import from HAIR.
+- Add, rename and delete a remote’s own buttons, for buttons that aren’t in its definition.
 - Show an interactive image of the chosen remote.
 
 ### 3.3 Button mapping
