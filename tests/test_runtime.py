@@ -31,7 +31,7 @@ def build():
     persistence = Persistence(store)
     run(persistence.async_load())
     executor = Executor(adapter)
-    coordinator = Coordinator(executor)
+    coordinator = Coordinator(executor, persistence)
     listener = Listener(adapter, coordinator)
     configurator = Configurator(listener, executor, persistence)
     return adapter, store, persistence, executor, coordinator, listener, configurator

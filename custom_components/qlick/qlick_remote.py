@@ -14,8 +14,12 @@ Saved form (one per remote):
       "activities": [{"id": "watch_tv", "name": "Watch TV"}, ...],
       "bindings": {"vol_up": [<trigger in the editor's format>, ...]},
       "mappings": {"vol_up": {"actions": {"global": [<action>, ...]}},
-                   "tv": {"switch": "watch_tv"}}
+                   "tv": {"switch": "watch_tv"}},
+      "state": {"current_activity": "watch_tv", "last_activity": "watch_tv"}
     }
+
+"state" is not configuration: it changes when the remote is used. A current_activity
+of null is Off.
 
 What a button does is a Mapping (see `mapping.py`), at most one per button.
 """
@@ -23,6 +27,7 @@ What a button does is a Mapping (see `mapping.py`), at most one per button.
 from __future__ import annotations
 
 import copy
+import logging
 from collections.abc import Callable
 from typing import Any
 
@@ -42,6 +47,8 @@ from .mapping import (
 
 # The panel lists these beside the activities, so no activity may be called the same.
 RESERVED_NAMES = ("off", "global")
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def _section(data: dict[str, Any], key: str) -> dict[str, Any]:
@@ -75,8 +82,11 @@ class QlickRemote:
             for button, data in _section(saved, "mappings").items()
             if (mapping := parse_mapping(data, ids)) is not None
         }
-        self._current: str | None = None
-        self._last: str | None = None
+        state = _section(saved, "state")
+        current = self.activity(state.get("current_activity"))
+        last = self.activity(state.get("last_activity"))
+        self._current: str | None = current.id if current is not None else None
+        self._last: str | None = last.id if last is not None else self._current
         self._observers: list[Callable[[], None]] = []
 
     # -- what it is ---------------------------------------------------------------
@@ -115,11 +125,16 @@ class QlickRemote:
 
     def to_saved(self) -> dict[str, Any]:
         """The form to save."""
+        current, last = self.current_activity, self.last_activity
         return {
             "version": STORAGE_VERSION,
             "activities": [a.to_dict() for a in self._activities],
             "bindings": self.bindings(),
             "mappings": self.mappings(),
+            "state": {
+                "current_activity": current.id if current is not None else None,
+                "last_activity": last.id if last is not None else None,
+            },
         }
 
     # -- the current activity --------------------------------------------------------
@@ -154,20 +169,7 @@ class QlickRemote:
         if activity_id is not None:
             self._last = self._check_activity(activity_id).id
         self._current = activity_id
-        self._changed()
-
-    def restore(self, current: str | None, last: str | None) -> None:
-        """Bring back the state from before a restart.
-
-        An activity that is gone is ignored, and so is everything if the remote has
-        already been switched on.
-        """
-        if self._current is not None:
-            return
-        if self.activity(last) is not None:
-            self._last = last
-        if self.activity(current) is not None:
-            self.activate(current)
+        self._publish()
 
     def subscribe(self, observer: Callable[[], None]) -> Callable[[], None]:
         """Call `observer` when the current activity or the list of activities changes.
@@ -177,9 +179,13 @@ class QlickRemote:
         self._observers.append(observer)
         return lambda: self._observers.remove(observer)
 
-    def _changed(self) -> None:
+    def _publish(self) -> None:
+        """Tell every subscriber. One that fails must not undo or stop the change."""
         for observer in list(self._observers):
-            observer()
+            try:
+                observer()
+            except Exception:  # noqa: BLE001
+                _LOGGER.exception("A subscriber of remote %s failed", self._id)
 
     # -- resolving a press -----------------------------------------------------
 
@@ -223,7 +229,7 @@ class QlickRemote:
     def add_activity(self, name: Any) -> Activity:
         activity = self.check_add_activity(name)
         self._activities.append(activity)
-        self._changed()
+        self._publish()
         return activity
 
     def check_rename_activity(self, activity_id: Any, name: Any) -> Activity:
@@ -234,7 +240,7 @@ class QlickRemote:
     def rename_activity(self, activity_id: Any, name: Any) -> None:
         renamed = self.check_rename_activity(activity_id, name)
         self._activities = [renamed if a.id == renamed.id else a for a in self._activities]
-        self._changed()
+        self._publish()
 
     def check_delete_activity(self, activity_id: Any) -> Activity:
         """The current activity is refused: the remote has to switch to Off first."""
@@ -249,7 +255,7 @@ class QlickRemote:
         self._activities = [a for a in self._activities if a.id != activity.id]
         for button, mapping in list(self._mappings.items()):
             self._replace(button, mapping.without_activity(activity.id))
-        self._changed()
+        self._publish()
 
     def _check_button(self, button: Any) -> str:
         if not isinstance(button, str) or not self.has_button(button):

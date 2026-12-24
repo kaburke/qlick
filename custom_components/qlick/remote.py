@@ -1,8 +1,9 @@
 """QlickRemoteEntity: Home Assistant's view of one remote.
 
 Home Assistant loads an integration's `remote` entities from this file name. The
-entity is thin: it shows what its QlickRemote holds and turns Home Assistant's
-`remote` actions into Coordinator calls. It owns no Qlick state.
+entity is an adapter: it subscribes to its QlickRemote and shows its current activity,
+and turns Home Assistant's `remote` actions into Coordinator calls. It holds no state
+of its own, and restores none: Qlick saves the current activity itself.
 """
 
 from __future__ import annotations
@@ -25,7 +26,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
-from homeassistant.helpers.restore_state import RestoredExtraData, RestoreEntity
 
 from .const import DOMAIN
 from .coordinator import Coordinator
@@ -48,7 +48,7 @@ async def async_setup_entry(
         async_add_entities([QlickRemoteEntity(remote, qlick.coordinator)])
 
 
-class QlickRemoteEntity(RemoteEntity, RestoreEntity):
+class QlickRemoteEntity(RemoteEntity):
     """On while the remote has a current activity."""
 
     _attr_has_entity_name = True
@@ -82,24 +82,8 @@ class QlickRemoteEntity(RemoteEntity, RestoreEntity):
         last = self._remote.last_activity
         return {"last_activity": last.name if last is not None else None}
 
-    # -- keeping the current activity across a restart ----------------------------------
-
-    @property
-    def extra_restore_state_data(self) -> RestoredExtraData:
-        """Saved by Home Assistant with the state. Ids, so a rename cannot break it."""
-        current, last = self._remote.current_activity, self._remote.last_activity
-        return RestoredExtraData(
-            {
-                "current_activity": current.id if current is not None else None,
-                "last_activity": last.id if last is not None else None,
-            }
-        )
-
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
-        if (saved := await self.async_get_last_extra_data()) is not None:
-            data = saved.as_dict()
-            self._remote.restore(data.get("current_activity"), data.get("last_activity"))
         self.async_on_remove(self._remote.subscribe(self.async_write_ha_state))
 
     # -- what it does ----------------------------------------------------------------

@@ -54,7 +54,7 @@ def test_dict_states_work_too():
 def test_the_listener_drops_them_before_the_action():
     adapter = FakeAdapter()
     ex = Executor(adapter)
-    listener = Listener(adapter, Coordinator(ex))
+    listener = Listener(adapter, Coordinator(ex, Persistence(FakeStore())))
     remote = on(QlickRemote("r1", DEFINITION, {"mappings": {"a": {"actions": {"global": [{"action": "x.y"}]}}}}))
     run(listener.bind(remote, "a", [{"trigger": "state", "entity_id": "event.e"}]))
     reg = adapter.live()[0]

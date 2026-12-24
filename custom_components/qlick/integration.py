@@ -37,7 +37,7 @@ class Qlick:
         self.definitions = definitions
         self.persistence = persistence
         self.executor = Executor(actions)
-        self.coordinator = Coordinator(self.executor)
+        self.coordinator = Coordinator(self.executor, persistence)
         self.listener = Listener(triggers, self.coordinator)
         self.configurator = Configurator(self.listener, self.executor, persistence)
         self.hair_importer = HairImporter(hair, self.configurator)
@@ -47,7 +47,7 @@ class Qlick:
         self._remotes: dict[str, QlickRemote] = {}
 
     async def async_load(self) -> None:
-        """Read the saved configuration."""
+        """Read what was saved."""
         await self.persistence.async_load()
 
     # -- remotes come and go with their config entries ------------------------------

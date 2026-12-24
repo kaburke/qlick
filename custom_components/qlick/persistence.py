@@ -1,4 +1,4 @@
-"""Persistence: saves and loads the remotes' configuration.
+"""Persistence: saves and loads what is kept for each remote.
 
 One file (Home Assistant's `Store`, kept in `.storage/`) holds a section per
 remote, keyed by the remote's id (its config entry id). Home Assistant never

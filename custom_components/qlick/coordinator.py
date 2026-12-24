@@ -14,25 +14,29 @@ from typing import Any
 from .errors import ConfigError
 from .executor import Executor, owner_for
 from .mapping import ResolvedSwitch
+from .persistence import Persistence
 from .qlick_remote import QlickRemote
 
 _LOGGER = logging.getLogger(__name__)
 
 
 class Coordinator:
-    def __init__(self, executor: Executor) -> None:
+    def __init__(self, executor: Executor, persistence: Persistence) -> None:
         self._executor = executor
+        self._persistence = persistence
 
     async def switch(self, remote: QlickRemote, target: str | None) -> None:
         """Switch a remote to an activity, or to None, which is Off.
 
-        Switching to what is already current does nothing. Raises ConfigError if the
+        The last step saves the current activity. Switching to what is already current
+        does nothing. Raises ConfigError if the
         activity does not exist.
         """
         current = remote.current_activity
         if target == (current.id if current is not None else None):
             return
         remote.activate(target)
+        self._persistence.save(remote.id, remote.to_saved())
 
     async def press(
         self,

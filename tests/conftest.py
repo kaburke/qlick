@@ -176,19 +176,6 @@ def _install_stubs():
         def async_write_ha_state(self):
             self.__dict__.setdefault("written", []).append(self.current_activity)
 
-    class RestoreEntity:
-        saved = None
-
-        async def async_get_last_extra_data(self):
-            return self.saved
-
-    class RestoredExtraData:
-        def __init__(self, data):
-            self.data = data
-
-        def as_dict(self):
-            return self.data
-
     _mod(
         "homeassistant.components.remote",
         ATTR_ACTIVITY="activity",
@@ -198,11 +185,6 @@ def _install_stubs():
         DEFAULT_NUM_REPEATS=1,
         RemoteEntity=RemoteEntity,
         RemoteEntityFeature=SimpleNamespace(ACTIVITY=4),
-    )
-    _mod(
-        "homeassistant.helpers.restore_state",
-        RestoreEntity=RestoreEntity,
-        RestoredExtraData=RestoredExtraData,
     )
 
 

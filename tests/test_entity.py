@@ -5,7 +5,6 @@ from types import SimpleNamespace
 import pytest
 from fakes import run
 from homeassistant.exceptions import ServiceValidationError
-from homeassistant.helpers.restore_state import RestoredExtraData
 from test_activities import remote_with
 from test_runtime import GOOD, build, make_qlick
 from test_wiring import Connection, entry, hass_with
@@ -13,6 +12,7 @@ from test_wiring import Connection, entry, hass_with
 from qlick import remote as platform
 from qlick import websocket_api
 from qlick.errors import ConfigError
+from qlick.qlick_remote import QlickRemote
 
 
 def make_entity(*activities):
@@ -63,22 +63,45 @@ def test_the_current_activity_cannot_be_deleted_under_the_remote():
     assert remote.current_activity.id == "tv"
 
 
-def test_restore_ignores_what_is_gone_and_does_not_override_a_switch():
+def rebuilt(remote, **state):
+    """A QlickRemote built from what this one saves, as after a restart."""
+    saved = remote.to_saved()
+    saved["state"].update(state)
+    return QlickRemote(remote.id, remote.definition, saved)
+
+
+def test_the_current_and_last_activity_survive_a_restart():
     remote = remote_with("TV", "Music")
-    remote.restore("gone", "gone")
-    assert remote.current_activity is None and remote.last_activity is None
-    remote.restore(None, "music")
-    assert remote.current_activity is None and remote.last_activity.id == "music"
-    remote.activate("tv")
-    remote.restore("music", "music")
-    assert remote.current_activity.id == remote.last_activity.id == "tv"
+    remote.activate("music")
+    remote.rename_activity("music", "Radio")
+    assert rebuilt(remote).current_activity.name == "Radio"
+    remote.activate(None)
+    assert rebuilt(remote).current_activity is None
+    assert rebuilt(remote).last_activity.id == "music"
 
 
-def test_the_current_activity_is_not_in_the_saved_configuration():
-    remote = remote_with("TV")
-    before = remote.to_saved()
+def test_a_saved_activity_that_is_gone_means_off():
+    remote = remote_with("TV", "Music")
+    for junk in ("gone", 5, ["x"], None):
+        found = rebuilt(remote, current_activity=junk, last_activity=junk)
+        assert found.current_activity is None and found.last_activity is None
+    remote.activate("music")
     remote.activate("tv")
-    assert remote.to_saved() == before
+    remote.delete_activity("music")
+    assert rebuilt(remote, last_activity="music").last_activity.id == "tv"
+
+
+def test_a_failing_subscriber_does_not_stop_the_others_or_the_change(caplog):
+    remote, seen = remote_with("TV"), []
+
+    def fails():
+        raise RuntimeError("broken subscriber")
+
+    remote.subscribe(fails)
+    remote.subscribe(lambda: seen.append(1))
+    remote.activate("tv")
+    assert remote.current_activity.id == "tv" and seen == [1]
+    assert "broken subscriber" in caplog.text
 
 
 # -- switching -----------------------------------------------------------------------------
@@ -94,6 +117,25 @@ def test_switching_to_what_is_current_does_nothing():
     assert [a and a.id for a in seen] == ["tv", None]
     with pytest.raises(ConfigError):
         run(coordinator.switch(remote, "nope"))
+
+
+def test_a_switch_saves_the_current_activity_beside_the_configuration():
+    _a, store, persistence, _e, coordinator, *_ = build()
+    remote = remote_with("TV")
+    run(coordinator.switch(remote, "tv"))
+    assert persistence.get("r1") == remote.to_saved()
+    assert persistence.get("r1")["state"] == {"current_activity": "tv", "last_activity": "tv"}
+    saved = len(store.delayed)
+    run(coordinator.switch(remote, "tv"))
+    assert len(store.delayed) == saved
+
+
+def test_reloading_a_remote_keeps_its_current_activity():
+    q, *_ = make_qlick()
+    remote = run(q.async_add_remote("r1", "tiny"))
+    run(q.configurator.add_activity(remote, "TV"))
+    run(q.coordinator.switch(remote, "tv"))
+    assert run(q.async_add_remote("r1", "tiny")).current_activity.id == "tv"
 
 
 def test_deleting_the_current_activity_turns_the_remote_off_first():
@@ -159,17 +201,6 @@ def test_any_change_writes_the_state_until_the_entity_is_removed():
         fn()
     remote.activate(None)
     assert len(ent.written) == 2
-
-
-def test_the_state_survives_a_restart_by_id():
-    ent, remote, _ = make_entity("TV", "Music")
-    remote.activate("music")
-    saved = ent.extra_restore_state_data.as_dict()
-    again, fresh, _ = make_entity("TV", "Music")
-    fresh.rename_activity("music", "Radio")
-    again.saved = RestoredExtraData(saved)
-    run(again.async_added_to_hass())
-    assert again.current_activity == "Radio"
 
 
 def test_send_command_presses_buttons_in_order():
