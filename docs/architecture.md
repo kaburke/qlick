@@ -73,7 +73,7 @@ Home Assistant’s helpers for scripts, triggers, registries, storage and panels
 
 | Module | Job | Used by |
 | --- | --- | --- |
-| `scripts.py` | Validates action lists and builds scripts | Executor |
+| `scripts.py` | Validates action lists, and builds and runs scripts | Executor |
 | `triggers.py` | Validates and attaches triggers | Listener |
 | `references.py` | Finds what triggers and scripts refer to that is missing | QlickRemoteHealthCheck |
 | `hair.py` | Reads HAIR’s remotes from the registries | HairImporter |
