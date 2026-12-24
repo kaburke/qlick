@@ -48,15 +48,15 @@ Each remote has activities, and a button can do something different in each one.
 
 | # | Story | Feature List | Status |
 | --- | --- | --- | --- |
-| S3 | In the setup panel, I can create, rename and delete activities for a remote. | 3.1 | Needs testing |
+| S3 | In the setup panel, I can create, rename and delete activities for a remote. | 3.1 | Done |
 | S4 | Each remote’s current activity is an entity I can change from automations and dashboards, and it is restored after a restart. | 9, 6 | Needs testing |
 | S39 | Automations and scripts can press a button on a remote. Came with the `remote` entity (S4), as `remote.send_command`. | 9 | Needs testing |
-| S8 | I can give the same button a different action in each activity, and a press runs the current activity’s action list, else the global one. In Off (no activity running), no actions run. | 3.3, 5 | Needs testing |
-| S9 | I can make any button a switch button, to an activity or to Off, instead of giving it actions. It does the same in every activity and in Off, and several buttons can switch to the same activity. Until iteration 3, a switch only sets the current activity. | 3.3, 5 | Needs testing |
-| S26 | Re-selecting the current activity does nothing. | 6 | Needs testing |
-| S44 | The setup panel has three tabs: Activities (with the buttons that switch to each), Actions and Triggers. | 3.2 | Needs testing |
-| S45 | After a crash or power cut, each remote comes back in the activity it was last switched to. | 9 | Needs testing |
-| S46 | I can add, rename and delete a remote’s own buttons, such as the soft buttons on a touchscreen, and use them like any other button. | 3.2 | Needs testing |
+| S8 | I can give the same button a different action in each activity, and a press runs the current activity’s action list, else the global one. In Off (no activity running), no actions run. | 3.3, 5 | Done |
+| S9 | I can make any button a switch button, to an activity or to Off, instead of giving it actions. It does the same in every activity and in Off, and several buttons can switch to the same activity. Until iteration 3, a switch only sets the current activity. | 3.3, 5 | Done |
+| S26 | Re-selecting the current activity does nothing. | 6 | Done |
+| S44 | The setup panel has three tabs: Activities (with the buttons that switch to each), Actions and Triggers. | 3.2 | Done |
+| S45 | After a crash or power cut, each remote comes back in the activity it was last switched to. | 9 | Done |
+| S46 | I can add, rename and delete a remote’s own buttons, such as the soft buttons on a touchscreen, and use them like any other button. | 3.2 | Done |
 
 ## Iteration 3: Devices power on and off with the activity
 

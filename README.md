@@ -88,4 +88,4 @@ Add a JSON file to `custom_components/qlick/remotes/` with `id`, `name`, `groups
 
 ## Status
 
-Version 0.2.8 installs from the Marketplace and runs on Home Assistant 2026.12.3. Activities are newer than that release: they have been run in Home Assistant's core, but not yet on a full installation with its frontend. Not yet verified on a real Home Assistant: updating through the Marketplace, two remotes at once, and that a user who is not an administrator does not see the panel.
+Version 0.4.1 runs on Home Assistant 2026.12.3 with a Harmony One: installing and updating through the Marketplace, activities, switch buttons, actions for each activity, buttons of your own, and keeping the current activity through a restart. Not yet verified on a real Home Assistant: using the `remote` entity from dashboards and automations, two remotes at once, and that a user who is not an administrator does not see the panel.
