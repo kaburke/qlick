@@ -50,8 +50,8 @@ Each remote has activities, and a button can do something different in each one.
 | --- | --- | --- | --- |
 | S3 | In the setup panel, I can create, rename and delete activities for a remote. | 3.1 | Needs testing |
 | S4 | Each remote’s current activity is an entity I can change from automations and dashboards, and it is restored after a restart. | 9, 6 | Needs testing |
-| S8 | I can give the same button a different action in each activity, and a press runs the current activity’s mapping, else the global one. With no current activity the remote is off, and only a global switch to an activity works. | 3.3, 5 | Needs testing |
-| S9 | A mapping can be a switch to an activity instead of an action list. Until iteration 3, a switch only sets the current activity. | 3.3 | Needs testing |
+| S8 | I can give the same button a different action in each activity, and a press runs the current activity’s mapping, else the global one. In Off (no activity running), only a global switch to an activity works. | 3.3, 5 | Needs testing |
+| S9 | A mapping can be a switch, to an activity or to Off, instead of an action list. Until iteration 3, a switch only sets the current activity. | 3.3 | Needs testing |
 
 ## Iteration 3: Devices power on and off with the activity
 
@@ -98,7 +98,6 @@ You see your remote as an image, set it up by clicking buttons, and tap the imag
 | # | Story | Feature List | Status |
 | --- | --- | --- | --- |
 | S30 | A test button runs an action from the mapping editor. | 3.3 | Not started |
-| S31 | An “All off” action turns off everything the plugin turned on. | 6 | Not started |
 | S32 | I can reorder activities and give them icons. | 3.1 | Not started |
 | S33 | A “help” action troubleshoots devices that aren’t in the right state. | 11 | Not started |
 | S34 | I can define remotes other than the Harmony One, with a simple way to author them. | 8 | Not started |
