@@ -32,12 +32,12 @@ flowchart TD
     G -->|build script| E
     G -->|save| P["Persistence<br/>saves and loads configuration<br/>and current activity"]
     C -->|save| P
-    R -.->|notifies| N
+    R -.->|publishes changes| N
     classDef ha fill:#eee,stroke:#999
     class HA1,HA2,U ha
 ```
 
-*Grey: Home Assistant. Dotted: a notification, through a function the QlickRemoteEntity gave the QlickRemote. Not drawn: the integration instance, which builds and wires all of these, and the `ha/` package, through which they reach Home Assistant’s internal helpers.*
+*Grey: Home Assistant. Dotted: publish/subscribe. The QlickRemoteEntity subscribes to its QlickRemote. Not drawn: the integration instance, which builds and wires all of these, and the `ha/` package, through which they reach Home Assistant’s internal helpers.*
 
 ## Objects and data structures
 
@@ -46,7 +46,7 @@ A data structure holds values and has no behavior of its own. An object encapsul
 | Name | Kind | Holds | Responsible for, and not responsible for |
 | --- | --- | --- | --- |
 | RemoteDefinition | data structure | Buttons (id, label, group), groups, the image and the hotspot positions | Static, read from a definition file in `remotes/`. One definition serves any number of remotes. |
-| QlickRemote | object | Its trigger bindings (by button), activities, mappings (one per button), current activity and last used activity | Qlick’s model of one remote, and the only source of its current activity. Owns the invariants. `resolve(button)` returns an action list, a switch or nothing. `activate(activity)` is the only way the current activity changes. After the current activity or the list of activities changes, it calls the functions that were given to it for that purpose, without knowing whose they are. Each configuration change has a `check_` method that changes nothing and a `set_` method that commits. Does no I/O. |
+| QlickRemote | object | Its trigger bindings (by button), activities, mappings (one per button), current activity and last used activity | Qlick’s model of one remote, and the only source of its current activity. Owns the invariants. `resolve(button)` returns an action list, a switch or nothing. `activate(activity)` is the only way the current activity changes. Publishes a change of the current activity or of the list of activities to its subscribers, without knowing who they are. Each configuration change has a `check_` method that changes nothing and a `set_` method that commits. Does no I/O. |
 | Activity | data structure, held by a QlickRemote | A fixed id, a name, devices (optional power override, order, delay), startup actions, shutdown actions | Describes what the activity needs. Knows nothing about buttons. |
 | Mapping | object, held by a QlickRemote | What one button does. There are two kinds. A **SwitchMapping** holds its target: an activity, or Off. An **ActionMapping** holds action lists by scope: one per activity, and a global one | Both kinds have the same methods: resolve a press, given the current activity; drop an activity that is being deleted; list its action lists; convert to JSON. Callers don’t ask which kind it is. It doesn’t know which buttons and activities exist, so the QlickRemote checks those first. Only its QlickRemote changes it, and nothing else is given the live object. Does no I/O. |
 | Listener | object | One detach handle and the validated triggers per (remote, button) | Registers each binding with Home Assistant’s trigger helper. Each callback closes over (remote, button) and calls `coordinator.press`. Ignores state changes that are not presses. Home Assistant does the matching. |
@@ -55,7 +55,7 @@ A data structure holds values and has no behavior of its own. An object encapsul
 | Configurator | object | The problems found when saved settings were made live | Applies one configuration change in order: check, make live, commit, save. A refused change leaves everything untouched. Also makes a QlickRemote’s saved triggers and actions live when it starts. |
 | DeviceTracker | object | Believed power state per device, shared across remotes | `changes_for(desired)` returns the device changes needed. Fed by observation where a device entity exists, by dead reckoning otherwise. Observes only; never corrects drift. |
 | Persistence | object | What is saved for every QlickRemote, in memory | Saves and loads one Store file, `.storage/qlick`, with a section per QlickRemote keyed by config entry id. The current and last used activity are kept separate from the configuration. A save always writes the whole section, taken from the QlickRemote. |
-| QlickRemoteEntity | object, a Home Assistant entity | A reference to its QlickRemote | Home Assistant’s view of one QlickRemote. Inherits from `RemoteEntity`. A thin client: it publishes the QlickRemote’s current activity, and turns `turn_on`, `turn_off` and `send_command` into Coordinator calls. It gives the QlickRemote a function to call after a change, so that it knows when to publish. Holds no copy of the current activity, restores nothing and does no I/O. |
+| QlickRemoteEntity | object, a Home Assistant entity | A reference to its QlickRemote | Home Assistant’s view of one QlickRemote. Inherits from `RemoteEntity`. A thin client: it shows the QlickRemote’s current activity in Home Assistant, and turns `turn_on`, `turn_off` and `send_command` into Coordinator calls. It subscribes to the QlickRemote, so that it knows when to update. Holds no copy of the current activity, restores nothing and does no I/O. |
 | Setup panel backend | module, `websocket_api.py` | Nothing | The setup panel’s commands. Admin only. Reads through the integration instance, and changes through the Configurator. Before it deletes the current activity, it switches to Off through the Coordinator. |
 | Integration instance (`Qlick`) | object | The other objects, and the running QlickRemotes | The composition root. Builds and wires the objects and owns their lifecycle. Also builds the state the setup panel shows, including problems. |
 | Problem | data structure | The button, whether it is the trigger or the action, a category and a message | Describes something that isn’t working as set up, for the setup panel. |
@@ -102,7 +102,7 @@ The files Home Assistant loads by name (`__init__.py`, `config_flow.py`, and `re
 3. It builds one ordered list: the old activity’s shutdown actions, the power steps, then the new activity’s startup actions (order as in Feature List 6.1).
 4. The QlickRemoteEntity shows a “switching” status while the Executor runs the list.
 5. A failed step does not stop the list or roll anything back. The failure is reported.
-6. The Coordinator records the result in the DeviceTracker, then calls `QlickRemote.activate(target)`, which changes the current activity and notifies the QlickRemoteEntity.
+6. The Coordinator records the result in the DeviceTracker, then calls `QlickRemote.activate(target)`, which changes the current activity and publishes the change to its subscribers.
 7. The Coordinator saves through Persistence.
 
 Off is the state in which no activity is running. A switch to Off, `coordinator.switch(remote, None)`, ends the current activity: the old activity’s shutdown actions run and its devices are turned off by the same rules, with nothing to start. Switches on one QlickRemote run one at a time. A switch is not an action: anything that should happen during one goes in the activity’s startup and shutdown lists, so the Executor never calls back into the Coordinator.
@@ -138,7 +138,7 @@ What a trigger or script refers to comes from Home Assistant’s own extraction.
 | Decision | Reason |
 | --- | --- |
 | The QlickRemote owns the current activity and is its only source. `activate` is the only mutator. | One owner, one copy. The Coordinator owns the switching process, not the state, and the QlickRemoteEntity only shows it. |
-| The QlickRemoteEntity depends on the QlickRemote, never the reverse. The QlickRemote reports a change by calling a function it was given. | The QlickRemote works without Home Assistant, and also when the user has disabled the entity. |
+| The QlickRemoteEntity depends on the QlickRemote, never the reverse. The QlickRemote publishes its changes, and the QlickRemoteEntity subscribes to them. | The QlickRemote works without Home Assistant, and also when the user has disabled the entity. |
 | Off is the state in which no activity is running. In Off, action lists don’t run, including global ones. Buttons that switch still work. | Off means it does nothing, but a physical button must still be able to start an activity. |
 | Off is not an activity. | It has no action lists or devices, can’t be renamed or deleted, and is never what `turn_on` starts. It would need an exception almost everywhere. |
 | Ending an activity is a switch to Off, not just clearing the current activity. A button can switch to Off as it can to an activity. | Shutdown actions run and devices power off as in any other switch, and the current activity has only one way to change. |
