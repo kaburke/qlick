@@ -232,7 +232,7 @@ const check = (name, cond, extra = "") => {
   const devSel = (id) => `${root}.querySelector('${row(id)} ha-selector')`;
   const setDevices = async (id, v) => { await q(`${devSel(id)}.dispatchEvent(new CustomEvent("value-changed", { detail: { value: ${JSON.stringify(v)} }, bubbles: true }))`); await wait(60); };
   r = await q(`({ off: ${devSel("off")} === null, domains: ${devSel("music")}.selector.entity.filter.domain.join(), many: ${devSel("music")}.selector.entity.multiple, hass: !!${devSel("music")}.hass })`);
-  check("each activity has a device editor, and Off has none", r.off && r.many && r.hass && r.domains.startsWith("media_player,switch"), JSON.stringify(r));
+  check("each activity has a device editor, and Off has none", r.off && r.many && r.hass && r.domains.startsWith("media_player,remote,switch"), JSON.stringify(r));
   await q(`window.__sel = ${devSel("music")}`);
   await setDevices("music", ["media_player.amp", "switch.tv"]);
   sent = await last();

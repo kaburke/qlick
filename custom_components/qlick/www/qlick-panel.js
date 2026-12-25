@@ -13,7 +13,7 @@ const GLOBAL = "global"; // the scope used when the current activity has nothing
 const GLOBAL_NAME = "Global (except Off)";
 const TABS = [["activities", "Activities"], ["actions", "Actions"], ["triggers", "Triggers"]];
 // The kinds of entity an activity can turn on and off.
-const DEVICE_DOMAINS = ["media_player", "switch", "input_boolean", "light", "fan", "climate", "humidifier"];
+const DEVICE_DOMAINS = ["media_player", "remote", "switch", "input_boolean", "light", "fan", "climate", "humidifier"];
 const LAST_REMOTE_KEY = "qlick.lastRemote";
 
 const STYLE = `

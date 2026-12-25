@@ -45,7 +45,7 @@ Switches on one remote run one at a time, in the order you press them. Until a s
 
 ## Devices
 
-Give each activity the devices it needs, in the **Activities** tab. A device is a Home Assistant entity that can be turned on and off, such as a media player or a switch.
+Give each activity the devices it needs, in the **Activities** tab. A device is a Home Assistant entity that can be turned on and off, such as a media player, a remote or a switch.
 
 - **Starting an activity** turns on its devices that aren't already on.
 - **Leaving an activity** turns off the devices the next one doesn't need, but only those Qlick turned on. A device that was already on is left alone.
