@@ -13,9 +13,10 @@ It is also the only source of the current activity, and keeps the last one used.
 Saved form (one per remote):
 
     {
-      "version": 3,
+      "version": 4,
       "buttons": [{"id": "netflix", "label": "Netflix"}, ...],
-      "activities": [{"id": "watch_tv", "name": "Watch TV"}, ...],
+      "activities": [{"id": "watch_tv", "name": "Watch TV",
+                      "devices": [{"entity_id": "media_player.tv"}, ...]}, ...],
       "bindings": {"vol_up": [<trigger in the editor's format>, ...]},
       "mappings": {"vol_up": {"actions": {"global": [<action>, ...]}},
                    "tv": {"switch": "watch_tv"}},
@@ -33,9 +34,10 @@ from __future__ import annotations
 import copy
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
-from .activity import Activity, parse_activities
+from .activity import Activity, is_device, parse_activities
 from .const import GLOBAL, STORAGE_VERSION
 from .definition import Button, Group, RemoteDefinition
 from .errors import ConfigError
@@ -268,12 +270,25 @@ class QlickRemote:
     def check_rename_activity(self, activity_id: Any, name: Any) -> Activity:
         """The activity as it would be after the rename. Its id stays the same."""
         activity = self._check_activity(activity_id)
-        return Activity(activity.id, self._check_activity_name(name, renaming=activity.id))
+        return replace(activity, name=self._check_activity_name(name, renaming=activity.id))
 
     def rename_activity(self, activity_id: Any, name: Any) -> None:
-        renamed = self.check_rename_activity(activity_id, name)
-        self._activities = [renamed if a.id == renamed.id else a for a in self._activities]
+        self._replace_activity(self.check_rename_activity(activity_id, name))
         self._publish()
+
+    def _replace_activity(self, changed: Activity) -> None:
+        self._activities = [changed if a.id == changed.id else a for a in self._activities]
+
+    def check_activity_devices(self, activity_id: Any, devices: Any) -> Activity:
+        """The activity as it would be with these devices, each one once."""
+        activity = self._check_activity(activity_id)
+        if not isinstance(devices, list) or not all(is_device(d) for d in devices):
+            raise ConfigError("Devices must be a list of entity ids.")
+        return replace(activity, devices=tuple(dict.fromkeys(devices)))
+
+    def set_activity_devices(self, activity_id: Any, devices: Any) -> None:
+        """Set the devices an activity needs. It counts from the next switch."""
+        self._replace_activity(self.check_activity_devices(activity_id, devices))
 
     def check_delete_activity(self, activity_id: Any) -> Activity:
         """The current activity is refused: the remote has to switch to Off first."""

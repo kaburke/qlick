@@ -7,7 +7,7 @@ touches this file, so removing a remote must delete its section here.
 The store is passed in, so this class needs no Home Assistant code to be tested.
 Anything with `async_load`, `async_delay_save` and `async_save` works.
 
-    {"version": 3, "remotes": {"<remote id>": <that QlickRemote's saved form>}}
+    {"version": 4, "remotes": {"<remote id>": <that QlickRemote's saved form>}}
 """
 
 from __future__ import annotations
@@ -37,6 +37,7 @@ def migrate(old_version: int, data: dict[str, Any]) -> dict[str, Any]:
     Version 1: bindings, and mappings with only the global scope.
     Version 2: each remote also has a list of activities.
     Version 3: mappings are kept by button, and a switch has no scope.
+    Version 4: each activity also has a list of devices.
     """
     if old_version > STORAGE_VERSION:
         raise ConfigError(
@@ -51,7 +52,12 @@ def migrate(old_version: int, data: dict[str, Any]) -> dict[str, Any]:
             remote.setdefault("activities", [])
         if old_version < 3:
             remote["mappings"] = _mappings_by_button(remote)
-            remote["version"] = 3
+        if old_version < 4:
+            activities = remote.get("activities")
+            for activity in activities if isinstance(activities, list) else ():
+                if isinstance(activity, dict):
+                    activity.setdefault("devices", [])
+            remote["version"] = STORAGE_VERSION
     data["version"] = STORAGE_VERSION
     return data
 

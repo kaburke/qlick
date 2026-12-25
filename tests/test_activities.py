@@ -108,10 +108,10 @@ def test_version_1_data_gains_activities_and_loses_nothing():
     section = {"version": 1, "bindings": {"a": [{"trigger": "t"}]}, "mappings": {"global": {"a": GOOD}}}
     data = migrate(1, {"version": 1, "remotes": {"r1": section}})
     assert data == {
-        "version": 3,
+        "version": 4,
         "remotes": {
             "r1": {
-                "version": 3,
+                "version": 4,
                 "activities": [],
                 "bindings": {"a": [{"trigger": "t"}]},
                 "mappings": {"a": {"actions": {"global": GOOD}}},
@@ -145,7 +145,7 @@ def test_version_2_data_keeps_what_has_an_equivalent_and_drops_the_rest(caplog):
 
 
 def test_current_and_odd_data_pass_through_migration():
-    assert migrate(3, {"remotes": {"r1": {"x": 1}}}) == {"version": 3, "remotes": {"r1": {"x": 1}}}
+    assert migrate(4, {"remotes": {"r1": {"x": 1}}}) == {"version": 4, "remotes": {"r1": {"x": 1}}}
     assert migrate(1, {"remotes": "junk"})["remotes"] == "junk"
     odd = {"r1": 5, "r2": {"activities": 5, "mappings": 5}, "r3": {"activities": [5], "mappings": {"global": 5, "x": {"a": {"switch": []}}}}}
     assert migrate(2, {"remotes": odd})["remotes"]["r3"]["mappings"] == {}
@@ -159,7 +159,7 @@ def test_each_change_is_saved_and_a_refused_one_is_not():
     remote = remote_with()
     run(configurator.add_activity(remote, "TV"))
     run(configurator.rename_activity(remote, "tv", "Telly"))
-    assert persistence.get("r1")["activities"] == [{"id": "tv", "name": "Telly"}]
+    assert persistence.get("r1")["activities"] == [{"id": "tv", "name": "Telly", "devices": []}]
     saved = len(store.delayed)
     for change in (
         configurator.add_activity(remote, "telly"),
@@ -199,7 +199,7 @@ def test_the_commands_add_rename_and_delete():
 
     send(websocket_api.ws_activity_add, name="TV")
     send(websocket_api.ws_activity_rename, activity_id="tv", name="Telly")
-    assert conn.results[-1][1]["activities"] == [{"id": "tv", "name": "Telly"}]
+    assert conn.results[-1][1]["activities"] == [{"id": "tv", "name": "Telly", "devices": []}]
     send(websocket_api.ws_activity_add, name="Telly")
     assert conn.errors[-1][1] == "invalid_config"
     send(websocket_api.ws_activity_delete, activity_id="tv")

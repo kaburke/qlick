@@ -158,6 +158,13 @@ class Configurator:
         remote.rename_activity(activity_id, name)
         self._persistence.save(remote.id, remote.to_saved())
 
+    async def set_activity_devices(
+        self, remote: QlickRemote, activity_id: str, devices: list[str]
+    ) -> None:
+        """Set the devices an activity needs. Turns nothing on or off by itself."""
+        remote.set_activity_devices(activity_id, devices)
+        self._persistence.save(remote.id, remote.to_saved())
+
     async def delete_activity(self, remote: QlickRemote, activity_id: str) -> None:
         """Delete an activity, its action lists and the switches to it.
 

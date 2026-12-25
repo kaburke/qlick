@@ -220,7 +220,7 @@ def test_save_schedules_one_write_with_every_remote():
     p.save("r1", {"bindings": {"a": [1]}})
     p.save("r2", {"bindings": {}})
     data, delay = store.delayed[-1]
-    assert data["version"] == 3
+    assert data["version"] == 4
     assert set(data["remotes"]) == {"r1", "r2"}
     assert delay > 0
 
