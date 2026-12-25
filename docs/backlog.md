@@ -64,14 +64,13 @@ Choosing an activity gets your equipment into the right state, without you touch
 
 | # | Story | Feature List | Status |
 | --- | --- | --- | --- |
-| S20 | I can pick devices from Home Assistant and assign them to activities. | 3.4, 3.5 | Not started |
+| S20 | I can pick devices from Home Assistant, as entities that can be turned on and off, and assign them to activities. | 3.4, 3.5 | Not started |
 | S41 | Switching is atomic: switches on one remote run one at a time, in the order they were pressed, and the activity changes only when the switch ends. Until then, the remote’s action buttons do nothing. | 5, 6 | Not started |
 | S21 | Starting an activity turns on its devices that aren’t already on. | 6 | Not started |
 | S22 | Switching turns off devices the previous activity turned on and the new one doesn’t need. Shared devices stay on. | 6 | Not started |
 | S38 | A device used by several remotes is turned off only when no remote’s current activity needs it. | 6 | Not started |
-| S23 | Devices with no state feedback are tracked by dead reckoning, and devices with an entity use its state. Open: where dead-reckoning updates are written to the DeviceTracker. Lean: the Coordinator, from the Executor’s report. | 6 | Not started |
+| S23 | Devices with no state feedback are tracked by dead reckoning, and the others use their entity’s state. | 6 | Not started |
 | S24 | After a Home Assistant restart, the restored activity’s devices are assumed to be on, so the next switch turns off the right ones. | 6 | Not started |
-| S25 | I can override a device’s power on or off action when the standard one isn’t enough. | 3.4 | Not started |
 
 ## Iteration 4: Startup, shutdown and ordering
 

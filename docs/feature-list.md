@@ -13,7 +13,7 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 - **Button:** one button of a remote. Most come from the remote definition and are shown as a clickable region on the remote image. I can add others, such as the soft buttons on a touchscreen.
 - **Activity:** a named mode such as “Watch TV”, “Watch Movie” or “Play Xbox”. Each remote has its own activities, and at most one is current at a time. Each activity has a set of devices, plus optional startup and shutdown actions.
 - **Off:** the state of a remote in which no activity is running. It is not an activity: no actions can be assigned to it, and none run in it. Switching to Off ends the current activity.
-- **Device:** a piece of equipment, such as a TV, receiver or console, that the plugin can turn on and off. Several remotes can use the same device.
+- **Device:** a piece of equipment, such as a TV, receiver or console, that the plugin can turn on and off. In Home Assistant it is an entity that can be turned on and off, such as a media player or a switch. Several remotes can use the same device.
 - **Trigger:** the incoming event that a button is bound to, for example an event from an IR remote integration. Triggers belong to the button and are the same in every activity.
 - **Action:** what happens when a button fires: a Home Assistant service call, script or scene, or a sequence of these.
 - **Switch:** a change of the current activity. A switch is not an action; it has its own rules (section 6).
@@ -54,13 +54,13 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 ### 3.4 Devices
 
 - Pick devices from those already in Home Assistant, rather than defining them again.
-- **(proposed)** By default, use each device’s standard power on and off service for its type.
-- **(proposed)** Allow an optional override of the power on or power off action, for devices where the standard one isn’t enough.
+- Use each device’s standard power on and off service for its type.
+- Equipment that has no such entity, or needs its own power commands, gets one from Home Assistant’s Template switch helper. The plugin has no power override of its own.
 
 ### 3.5 Activity devices and actions
 
 - Assign devices to an activity, from those already in Home Assistant.
-- For each assigned device, optionally override its power on or power off action, and set an order and delay.
+- For each assigned device, optionally set an order and delay.
 - Edit the activity’s startup and shutdown actions, each a sequence of actions with optional delays.
 
 ## 4. Remote cards
@@ -90,9 +90,9 @@ Switching activity turns devices on and off and runs the activities’ exit and 
 - Activities define the desired state. When an activity starts, every device assigned to it that is not already on is turned on; a device already on is left alone.
 - When switching activities, a device that the previous activity turned on and the new activity doesn’t need is turned off.
 - A device that both activities use stays on, with no off and on cycle.
-- The plugin records which devices it turned on, and only turns those off. A device that was already on before the activity started is never turned off by the plugin. The record is kept in memory and is cleared when Home Assistant restarts.
+- The plugin records which devices it turned on, and only turns those off. A device that was already on before the activity started is never turned off by the plugin. The record is kept in memory. After a restart of Home Assistant, the current activity’s devices are assumed to be on and turned on by the plugin.
 - Re-selecting the current activity does nothing.
-- A device’s state is read from its entity where one exists. For devices with no state feedback, such as IR-controlled equipment, the plugin uses dead reckoning: if the plugin turned it on, it is assumed to be on.
+- A device’s state is read from its entity where the entity knows it. For devices with no state feedback, such as IR-controlled equipment, the plugin uses dead reckoning: if the plugin turned it on, it is assumed to be on.
 - Per-device order and delay, for example TV first, then receiver after a short wait.
 - Switching to Off ends the current activity: its shutdown actions run, and the devices the plugin turned on are turned off. It affects only its own remote, and there is no switch that ends the activities of several remotes.
 - Several remotes can use the same device. A device is turned off only when no remote’s current activity needs it, and the record of what the plugin turned on is shared by all remotes.
@@ -109,7 +109,7 @@ Shutdown actions run when an activity is exited, and startup actions when one is
 3. Devices that B needs are turned on.
 4. B’s startup actions, so they can set inputs or volume on devices that are already on.
 
-If a startup or shutdown action fails, the switch continues with the remaining steps. Nothing is rolled back, and the failure is reported.
+If a startup or shutdown action or a power command fails, the switch continues with the remaining steps. A power command that takes longer than 10 seconds counts as failed. Nothing is rolled back, and the failure is reported.
 
 ## 7. Actions
 
@@ -137,7 +137,7 @@ Switching the current activity is not an action. A button has either actions or 
 ## 10. Explicitly not planned
 
 - Dependence on other activity or remote integrations.
-- Built-in knowledge of specific device brands: power actions are Home Assistant service calls or scripts that you choose.
+- Built-in knowledge of specific device brands: devices are turned on and off through their Home Assistant entities.
 - Separate triggers for hold and double-press. For now, a button press is a button press.
 - Remembering per-activity state, such as the last volume, for now.
 - Identifying raw IR signals. IR remotes use a separate integration such as HAIR to turn signals into triggers. Any source that produces a Home Assistant trigger works.
