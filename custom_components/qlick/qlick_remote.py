@@ -7,8 +7,9 @@ The domain model of one remote: its own buttons, activities, mappings and bindin
 through it, and it enforces the rules between them. It does no I/O. It does not
 register triggers, run actions or save anything; other objects do that.
 
-It is also the only source of the current activity, and keeps the last one used. The
-`remote` entity subscribes to it and shows them.
+It is also the only source of the current activity and of whether a switch is in
+progress, and keeps the last activity used. The `remote` entity subscribes to it and
+shows them.
 
 Saved form (one per remote):
 
@@ -98,6 +99,8 @@ class QlickRemote:
         last = self.activity(state.get("last_activity"))
         self._current: str | None = current.id if current is not None else None
         self._last: str | None = last.id if last is not None else self._current
+        self._switching = False
+        self._switch_target: str | None = None
         self._observers: list[Callable[[], None]] = []
 
     def _parse_buttons(self, data: Any) -> list[Button]:
@@ -199,15 +202,35 @@ class QlickRemote:
         """Make an activity current, or none, which is Off.
 
         The only way the current activity changes. The Coordinator calls it at the
-        end of a switch.
+        end of a switch, which it completes.
         """
         if activity_id is not None:
             self._last = self._check_activity(activity_id).id
         self._current = activity_id
+        self._switching = False
         self._publish()
 
+    @property
+    def switching(self) -> bool:
+        """Whether a switch is in progress. Until it ends, action buttons do nothing."""
+        return self._switching
+
+    def begin_switch(self, target: str | None) -> Activity | None:
+        """Note that a switch has started. Returns the activity to switch to (None is Off)."""
+        activity = self._check_activity(target) if target is not None else None
+        self._switching, self._switch_target = True, target
+        self._publish()
+        return activity
+
+    def abandon_switch(self) -> None:
+        """End a switch that did not complete. The current activity stays."""
+        if self._switching:
+            self._switching = False
+            self._publish()
+
     def subscribe(self, observer: Callable[[], None]) -> Callable[[], None]:
-        """Call `observer` when the current activity or the list of activities changes.
+        """Call `observer` when the current activity, the list of activities or
+        `switching` changes.
 
         Returns a function that ends the subscription.
         """
@@ -227,7 +250,9 @@ class QlickRemote:
     def resolve(self, button: str) -> Resolved | None:
         """What a press of this button does now: run actions, switch, or None."""
         mapping = self._mappings.get(button)
-        return mapping.resolve(self._current) if mapping is not None else None
+        # During a switch, only switch buttons work, just as in Off.
+        current = None if self._switching else self._current
+        return mapping.resolve(current) if mapping is not None else None
 
     # -- changing the configuration ---------------------------------------------
     #
@@ -291,8 +316,13 @@ class QlickRemote:
         self._replace_activity(self.check_activity_devices(activity_id, devices))
 
     def check_delete_activity(self, activity_id: Any) -> Activity:
-        """The current activity is refused: the remote has to switch to Off first."""
+        """The current activity is refused: the remote has to switch to Off first.
+
+        So is one that a switch in progress leaves or goes to.
+        """
         activity = self._check_activity(activity_id)
+        if self._switching and activity.id in (self._current, self._switch_target):
+            raise ConfigError("The remote is switching. Try again when it has finished.")
         if activity.id == self._current:
             raise ConfigError("That activity is running. Switch to Off first.")
         return activity

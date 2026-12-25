@@ -311,9 +311,12 @@ async def ws_activity_delete(hass: HomeAssistant, connection: Any, msg: dict) ->
 
 
 async def _delete_activity(qlick: Any, remote: Any, activity_id: str) -> None:
-    """Delete an activity. If it is current, switch to Off first."""
+    """Delete an activity. If it is current, switch to Off first.
+
+    Not during a switch, which the QlickRemote refuses.
+    """
     current = remote.current_activity
-    if current is not None and current.id == activity_id:
+    if current is not None and current.id == activity_id and not remote.switching:
         await qlick.coordinator.switch(remote, None)
     await qlick.configurator.delete_activity(remote, activity_id)
 

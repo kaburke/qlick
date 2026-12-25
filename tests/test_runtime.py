@@ -12,6 +12,7 @@ from qlick.executor import Executor, owner_for
 from qlick.listener import Listener
 from qlick.persistence import Persistence
 from qlick.qlick_remote import QlickRemote
+from qlick.tracker import DeviceTracker
 
 DEFINITION = parse_definition(
     {
@@ -31,7 +32,7 @@ def build():
     persistence = Persistence(store)
     run(persistence.async_load())
     executor = Executor(adapter)
-    coordinator = Coordinator(executor, persistence)
+    coordinator = Coordinator(executor, DeviceTracker(adapter), persistence)
     listener = Listener(adapter, coordinator)
     configurator = Configurator(listener, executor, persistence)
     return adapter, store, persistence, executor, coordinator, listener, configurator

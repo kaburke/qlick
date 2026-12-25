@@ -80,7 +80,10 @@ class QlickRemoteEntity(RemoteEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         last = self._remote.last_activity
-        return {"last_activity": last.name if last is not None else None}
+        return {
+            "last_activity": last.name if last is not None else None,
+            "switching": self._remote.switching,
+        }
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -97,10 +100,10 @@ class QlickRemoteEntity(RemoteEntity):
         else:
             activity = self._remote.default_activity
         if activity is not None:
-            await self._coordinator.switch(self._remote, activity.id)
+            await self._coordinator.switch(self._remote, activity.id, self._context)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self._coordinator.switch(self._remote, None)
+        await self._coordinator.switch(self._remote, None, self._context)
 
     async def async_send_command(self, command: Iterable[str], **kwargs: Any) -> None:
         """Press buttons, given by id, in order. The same as pressing them by hand."""

@@ -10,6 +10,9 @@ Executor keeps the built script for each "owner" (the remote, scope and button
 that the list belongs to) and rebuilds it only when the list changes. Scripts
 run queued, so presses of one button run in the order tapped.
 
+A switch is run as a list of steps instead. One that fails, or takes longer than its
+time limit, does not stop the ones after it.
+
 The adapter does the Home Assistant calls. It is passed in, so this class needs no
 Home Assistant code to be tested.
 """
@@ -19,6 +22,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 _LOGGER = logging.getLogger(__name__)
@@ -31,6 +36,15 @@ class ActionAdapter(Protocol):
         self, script: Any, run_variables: dict[str, Any], context: Any
     ) -> None: ...
     async def unload_script(self, script: Any) -> None: ...
+
+
+@dataclass(frozen=True)
+class Step:
+    """One step of a switch: an action list, and how many seconds it may take."""
+
+    name: str
+    actions: list[dict[str, Any]]
+    time_limit: float | None = None
 
 
 def owner_for(remote_id: str, scope: str, button: str) -> str:
@@ -65,6 +79,29 @@ class Executor:
         """Run an action list and wait until it has finished."""
         script = await self._ensure(owner, actions)
         await self._adapter.run_script(script, run_variables, context)
+
+    async def run_steps(self, steps: Iterable[Step], context: Any = None) -> list[Step]:
+        """Run every step in order, whatever happens to the others. Returns the failed ones."""
+        failed = []
+        for step in steps:
+            try:
+                async with asyncio.timeout(step.time_limit):
+                    await self._run_once(step, context)
+            except TimeoutError:
+                _LOGGER.warning("%s did not finish in time", step.name)
+                failed.append(step)
+            except Exception as err:  # noqa: BLE001 - the next steps still have to run
+                _LOGGER.warning("%s failed: %s", step.name, err)
+                failed.append(step)
+        return failed
+
+    async def _run_once(self, step: Step, context: Any) -> None:
+        validated = await self._adapter.validate_actions(step.actions)
+        script = self._adapter.build_script(validated, f"Qlick {step.name}")
+        try:
+            await self._adapter.run_script(script, {}, context)
+        finally:
+            await self._adapter.unload_script(script)
 
     def script(self, owner: str) -> Any:
         """The script kept for an owner, or None."""

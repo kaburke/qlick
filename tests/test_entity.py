@@ -111,7 +111,7 @@ def test_switching_to_what_is_current_does_nothing():
     *_, coordinator, _l, _c = build()
     remote = remote_with("TV")
     seen = []
-    remote.subscribe(lambda: seen.append(remote.current_activity))
+    remote.subscribe(lambda: remote.switching or seen.append(remote.current_activity))
     for target in (None, "tv", "tv", None, None):
         run(coordinator.switch(remote, target))
     assert [a and a.id for a in seen] == ["tv", None]
@@ -144,7 +144,9 @@ def test_deleting_the_current_activity_turns_the_remote_off_first():
     run(q.configurator.add_activity(remote, "TV"))
     run(q.coordinator.switch(remote, "tv"))
     seen = []
-    remote.subscribe(lambda: seen.append((remote.current_activity, len(remote.activities()))))
+    remote.subscribe(
+        lambda: remote.switching or seen.append((remote.current_activity, len(remote.activities())))
+    )
     conn = Connection()
     msg = {"id": 1, "remote_id": "r1", "activity_id": "tv"}
     run(websocket_api.ws_activity_delete(hass_with(entry("r1"), qlick=q), conn, msg))
@@ -169,7 +171,7 @@ def test_it_shows_names_and_is_on_while_an_activity_is_current():
     assert (ent.is_on, ent.current_activity, ent.activity_list) == (False, None, ["TV", "Music"])
     remote.activate("music")
     assert (ent.is_on, ent.current_activity) == (True, "Music")
-    assert ent.extra_state_attributes == {"last_activity": "Music"}
+    assert ent.extra_state_attributes == {"last_activity": "Music", "switching": False}
 
 
 def test_turn_on_takes_a_name_an_id_or_nothing():

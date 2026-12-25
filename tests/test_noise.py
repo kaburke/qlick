@@ -12,6 +12,7 @@ from qlick.ha.references import HaReferences
 from qlick.listener import Listener, not_a_press
 from qlick.persistence import Persistence
 from qlick.qlick_remote import QlickRemote
+from qlick.tracker import DeviceTracker
 from qlick.coordinator import Coordinator
 from qlick.executor import Executor
 
@@ -54,7 +55,7 @@ def test_dict_states_work_too():
 def test_the_listener_drops_them_before_the_action():
     adapter = FakeAdapter()
     ex = Executor(adapter)
-    listener = Listener(adapter, Coordinator(ex, Persistence(FakeStore())))
+    listener = Listener(adapter, Coordinator(ex, DeviceTracker(adapter), Persistence(FakeStore())))
     remote = on(QlickRemote("r1", DEFINITION, {"mappings": {"a": {"actions": {"global": [{"action": "x.y"}]}}}}))
     run(listener.bind(remote, "a", [{"trigger": "state", "entity_id": "event.e"}]))
     reg = adapter.live()[0]

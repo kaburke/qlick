@@ -53,13 +53,21 @@ class Registration:
 
 
 class FakeAdapter:
-    """Plays all four adapters Qlick is given. Anything containing "bad" is refused."""
+    """Plays every adapter Qlick is given. Anything containing "bad" is refused."""
 
     def __init__(self):
         self.log = []
         self.scripts = []
         self.registrations = []
         self.hair = []
+        self.power = {}  # what the entities say; one that is not here cannot tell
+        self.follow = True  # whether the entities in `power` change when turned on or off
+        self.ran = []  # ("on" or "off", device), in order
+        self.hang = set()  # devices whose commands never finish
+        self.fail = set()  # devices whose commands fail
+
+    def is_on(self, device):
+        return self.power.get(device)
 
     def hair_remotes(self):
         return self.hair
@@ -83,7 +91,23 @@ class FakeAdapter:
         return script
 
     async def run_script(self, script, run_variables, context):
+        for action in script.actions:
+            await self._power(action)
         await script.async_run(run_variables, context)
+
+    async def _power(self, action):
+        verb = action.get("action", "").partition(".turn_")[2]
+        device = action.get("target", {}).get("entity_id")
+        if device is None:
+            return
+        self.ran.append((verb, device))
+        await asyncio.sleep(0)
+        if device in self.hang:
+            await asyncio.Event().wait()
+        if device in self.fail:
+            raise RuntimeError("the command failed")
+        if self.follow and device in self.power:
+            self.power[device] = verb == "on"
 
     async def unload_script(self, script):
         script.unloaded = True
@@ -105,12 +129,13 @@ class FakeAdapter:
 
 
 def qlick_from(adapter, persistence, definitions):
-    """A Qlick whose four adapters are all the same fake."""
+    """A Qlick whose adapters are all the same fake."""
     return Qlick(
         actions=adapter,
         triggers=adapter,
         references=adapter,
         hair=adapter,
+        power=adapter,
         persistence=persistence,
         definitions=definitions,
     )

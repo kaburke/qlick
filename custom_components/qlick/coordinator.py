@@ -1,42 +1,101 @@
 """Coordinator: the single entry point for button presses and activity switches.
 
-It holds no state. It asks the QlickRemote what a press means and hands the result to
-the Executor. Every way of pressing a button (a bound trigger, the `remote` entity)
+It holds no domain state. It asks the QlickRemote what a press means and hands the result
+to the Executor. Every way of pressing a button (a bound trigger, the `remote` entity)
 ends up in `press`, and every way of changing the activity in `switch`, so they
 cannot behave differently.
+
+A switch turns devices on and off, which takes time. Switches of one remote run one at a
+time, in the order they were asked for. Different remotes do not wait for each other.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
+from weakref import WeakKeyDictionary
 
+from .const import POWER_TIME_LIMIT
 from .errors import ConfigError
-from .executor import Executor, owner_for
+from .executor import Executor, Step, owner_for
 from .mapping import ResolvedSwitch
 from .persistence import Persistence
 from .qlick_remote import QlickRemote
+from .tracker import DeviceTracker
 
 _LOGGER = logging.getLogger(__name__)
 
 
+def _power_step(device: str, on: bool) -> Step:
+    """The step that turns one device on or off, with the standard action of its domain."""
+    domain = device.partition(".")[0]
+    action = {
+        "action": f"{domain}.turn_{'on' if on else 'off'}",
+        "target": {"entity_id": device},
+    }
+    return Step(f"Turning {'on' if on else 'off'} {device}", [action], POWER_TIME_LIMIT)
+
+
 class Coordinator:
-    def __init__(self, executor: Executor, persistence: Persistence) -> None:
+    def __init__(
+        self, executor: Executor, devices: DeviceTracker, persistence: Persistence
+    ) -> None:
         self._executor = executor
+        self._devices = devices
         self._persistence = persistence
+        self._locks: WeakKeyDictionary[QlickRemote, asyncio.Lock] = WeakKeyDictionary()
+        self._switches: set[asyncio.Task[None]] = set()
 
-    async def switch(self, remote: QlickRemote, target: str | None) -> None:
-        """Switch a remote to an activity, or to None, which is Off.
+    async def switch(self, remote: QlickRemote, target: str | None, context: Any = None) -> None:
+        """Switch a remote to an activity, or to None, which is Off, and wait until it has.
 
-        The last step saves the current activity. Switching to what is already current
-        does nothing. Raises ConfigError if the
+        Switching to what is already current does nothing. Raises ConfigError if the
         activity does not exist.
         """
-        current = remote.current_activity
-        if target == (current.id if current is not None else None):
-            return
-        remote.activate(target)
-        self._persistence.save(remote.id, remote.to_saved())
+        # A task of its own, so the switch completes even if the caller is cancelled,
+        # such as an automation that restarts.
+        task = asyncio.create_task(self._switch_in_turn(remote, target, context))
+        self._switches.add(task)
+        task.add_done_callback(self._switches.discard)
+        await asyncio.shield(task)
+
+    async def finish(self, remote: QlickRemote) -> None:
+        """Wait until every switch asked for so far has ended."""
+        async with self._lock(remote):
+            pass
+
+    def _lock(self, remote: QlickRemote) -> asyncio.Lock:
+        return self._locks.setdefault(remote, asyncio.Lock())
+
+    async def _switch_in_turn(
+        self, remote: QlickRemote, target: str | None, context: Any
+    ) -> None:
+        async with self._lock(remote):
+            current = remote.current_activity
+            if target == (current.id if current is not None else None):
+                return
+            activity = remote.begin_switch(target)
+            try:
+                await self._change_devices(
+                    remote, activity.devices if activity is not None else (), context
+                )
+                remote.activate(target)
+            finally:
+                remote.abandon_switch()  # does nothing once the activity has changed
+            self._persistence.save(remote.id, remote.to_saved())
+
+    async def _change_devices(
+        self, remote: QlickRemote, devices: tuple[str, ...], context: Any
+    ) -> None:
+        """Turn on what is needed now and off what no remote needs any more."""
+        turn_off, turn_on = self._devices.claim(remote.id, devices)
+        changes = [(device, False) for device in turn_off] + [(device, True) for device in turn_on]
+        steps = [_power_step(device, on) for device, on in changes]
+        failed = await self._executor.run_steps(steps, context)
+        for step, (device, on) in zip(steps, changes, strict=True):
+            if step not in failed:
+                self._devices.record(device, on)
 
     async def press(
         self,
@@ -54,7 +113,7 @@ class Coordinator:
         if found is None:
             return {"mapped": False}
         if isinstance(found, ResolvedSwitch):
-            return await self._press_switch(remote, button, found.target)
+            return await self._press_switch(remote, button, found.target, context)
         variables = dict(run_variables or {})
         variables.update(
             qlick_remote=remote.id, qlick_button=button, qlick_source=source
@@ -78,10 +137,10 @@ class Coordinator:
         return {"mapped": True, "scope": found.scope}
 
     async def _press_switch(
-        self, remote: QlickRemote, button: str, target: str | None
+        self, remote: QlickRemote, button: str, target: str | None, context: Any
     ) -> dict[str, Any]:
         try:
-            await self.switch(remote, target)
+            await self.switch(remote, target, context)
         except ConfigError as err:
             _LOGGER.warning("The switch for %s did nothing: %s", button, err)
             return {"mapped": True, "error": True}

@@ -21,6 +21,7 @@ from .health_check import QlickRemoteHealthCheck, ReferenceAdapter
 from .listener import Listener, TriggerAdapter
 from .persistence import Persistence
 from .qlick_remote import QlickRemote
+from .tracker import DeviceTracker, PowerAdapter
 
 
 class Qlick:
@@ -31,13 +32,15 @@ class Qlick:
         triggers: TriggerAdapter,
         references: ReferenceAdapter,
         hair: HairAdapter,
+        power: PowerAdapter,
         persistence: Persistence,
         definitions: dict[str, RemoteDefinition],
     ) -> None:
         self.definitions = definitions
         self.persistence = persistence
         self.executor = Executor(actions)
-        self.coordinator = Coordinator(self.executor, persistence)
+        self.devices = DeviceTracker(power)
+        self.coordinator = Coordinator(self.executor, self.devices, persistence)
         self.listener = Listener(triggers, self.coordinator)
         self.configurator = Configurator(self.listener, self.executor, persistence)
         self.hair_importer = HairImporter(hair, self.configurator)
@@ -61,13 +64,18 @@ class Qlick:
             await self.async_remove_remote(remote_id)
         remote = QlickRemote(remote_id, definition, self.persistence.get(remote_id))
         self._remotes[remote_id] = remote
+        if (current := remote.current_activity) is not None:
+            self.devices.restore(remote_id, current.devices)
         await self.configurator.activate(remote)
         return remote
 
     async def async_remove_remote(self, remote_id: str) -> None:
-        """Stop a remote. Its saved configuration stays."""
-        self._remotes.pop(remote_id, None)
+        """Stop a remote, once any switch has finished. Its saved configuration stays."""
+        remote = self._remotes.pop(remote_id, None)
         await self.configurator.deactivate(remote_id)
+        if remote is not None:
+            await self.coordinator.finish(remote)
+        self.devices.release(remote_id)
 
     async def async_delete_remote_data(self, remote_id: str) -> None:
         """Delete a remote's saved configuration, once its entry is gone."""
