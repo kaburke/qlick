@@ -315,13 +315,8 @@ class QlickRemote:
         self._replace_activity(self.check_activity_devices(activity_id, devices))
 
     def check_delete_activity(self, activity_id: Any) -> Activity:
-        """The current activity is refused: the remote has to switch to Off first.
-
-        During a switch, every activity is.
-        """
+        """The current activity is refused: the remote has to switch to Off first."""
         activity = self._check_activity(activity_id)
-        if self._switching:
-            raise ConfigError("The remote is switching. Try again when it has finished.")
         if activity.id == self._current:
             raise ConfigError("That activity is running. Switch to Off first.")
         return activity

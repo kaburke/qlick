@@ -124,7 +124,7 @@ One change covers one button’s trigger, one button’s switch, one button’s 
 
 Changing the devices of the current activity turns nothing on or off. It takes effect at the next switch.
 
-Deleting an activity also removes the action lists that belong to it and every mapping that switches to it. Deleting the current activity takes one step more. The backend first calls `coordinator.switch(remote, None)` and waits for it to finish, so the shutdown actions run while the activity still exists. Then it calls the Configurator to delete it. The backend orchestrates the two. The Configurator and the Coordinator have no dependency on each other.
+Deleting an activity also removes the action lists that belong to it and every mapping that switches to it. If a switch is in progress on that QlickRemote, the backend waits for it to finish first. Deleting the current activity takes one step more. The backend first calls `coordinator.switch(remote, None)` and waits for it to finish, so the shutdown actions run while the activity still exists. Then it calls the Configurator to delete it. The backend orchestrates the two. The Configurator and the Coordinator have no dependency on each other.
 
 Deleting one of a QlickRemote’s own buttons also deletes its bindings and its mapping.
 

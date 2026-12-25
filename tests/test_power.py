@@ -302,21 +302,25 @@ def test_removing_a_remote_waits_for_its_switch():
     run(go())
 
 
-def test_no_activity_can_be_deleted_during_a_switch():
+@pytest.mark.parametrize(
+    ("deleted", "current", "left"),
+    [("idle", "watch", ["watch", "play"]), ("watch", None, ["play", "idle"])],
+)
+def test_deleting_an_activity_waits_for_the_switch(deleted, current, left):
     async def go():
         adapter = off()
         q, remote = await home(adapter, "r1")
         await q.coordinator.switch(remote, "idle")
         task = await started(adapter, q, remote, "watch")
         conn, hass = Connection(), hass_with(entry("r1"), qlick=q)
-        for activity in ("idle", "play", "watch"):
-            msg = {"id": 1, "remote_id": "r1", "activity_id": activity}
-            await websocket_api.ws_activity_delete(hass, conn, msg)
-            assert "switching" in conn.errors[-1][2]
-        await task
-        assert remote.current_activity.id == "watch"
+        msg = {"id": 1, "remote_id": "r1", "activity_id": deleted}
         await websocket_api.ws_activity_delete(hass, conn, msg)
-        assert remote.current_activity is None and ("off", TV) in adapter.ran
+        assert not remote.switching and conn.errors == []
+        await task
+        assert [a.id for a in remote.activities()] == left
+        assert (remote.current_activity and remote.current_activity.id) == current
+        turned_off = [("off", TV), ("off", AMP)] if current is None else []
+        assert ran(adapter) == [("on", TV), ("on", AMP), *turned_off]
 
     run(go())
 
