@@ -65,7 +65,7 @@ Choosing an activity gets your equipment into the right state, without you touch
 | # | Story | Feature List | Status |
 | --- | --- | --- | --- |
 | S20 | I can pick devices from Home Assistant and assign them to activities. | 3.4, 3.5 | Not started |
-| S41 | Switches on one remote run one at a time, and the remote shows that it is switching until the sequence ends. | 6 | Not started |
+| S41 | Switching is atomic: switches on one remote run one at a time, in the order they were pressed, and the activity changes only when the switch ends. Until then, the remote’s action buttons do nothing. | 5, 6 | Not started |
 | S21 | Starting an activity turns on its devices that aren’t already on. | 6 | Not started |
 | S22 | Switching turns off devices the previous activity turned on and the new one doesn’t need. Shared devices stay on. | 6 | Not started |
 | S38 | A device used by several remotes is turned off only when no remote’s current activity needs it. | 6 | Not started |
@@ -90,7 +90,7 @@ You see your remote as an image, set it up by clicking buttons, and tap the imag
 | # | Story | Feature List | Status |
 | --- | --- | --- | --- |
 | S13 | The Harmony One has an image and a list of button positions, built by hand. | 8 | Not started |
-| S14 | A remote card shows the image and the current activity, and tapping a button runs its mapped action. | 4 | Not started |
+| S14 | A remote card shows the image and the current activity, or “Switching...” during a switch, and tapping a button runs its mapped action. | 4 | Not started |
 | S15 | The setup panel lets me click a button on the image and edit its trigger, action and scope. | 3.2, 3.3 | Not started |
 | S16 | A “listen” mode captures the next real event or state change and fills in the trigger when I map a button. | 3.3 | Not started |
 | S17 | Buttons that have a mapping are marked on the image. | 3.3 | Not started |

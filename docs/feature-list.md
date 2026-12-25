@@ -76,7 +76,7 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 When a button fires, the plugin decides what to do from the button’s mapping and that remote’s current activity:
 
 1. If the button is a switch button, start its switch, whatever the current activity, and also in Off.
-2. Otherwise, in Off, do nothing.
+2. Otherwise, in Off or during a switch, do nothing.
 3. Otherwise, if the button has an action list for the current activity, run it.
 4. Otherwise, if it has a global action list, run that.
 5. Otherwise, do nothing.

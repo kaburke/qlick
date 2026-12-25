@@ -95,7 +95,7 @@ The files Home Assistant loads by name (`__init__.py`, `config_flow.py`, and `re
 3. The callback calls `coordinator.press`. The QlickRemoteEntity and the runtime card call it too, so every press behaves the same.
 4. The Coordinator calls `QlickRemote.resolve(button)`, which delegates to the button’s mapping. A SwitchMapping always returns its switch, whatever the current activity. An ActionMapping returns the current activity’s action list, else the global one, and nothing in Off.
 5. Nothing resolves, or the button has no mapping: it stops.
-6. An action list resolves: it goes to `executor.run`, with `qlick_remote`, `qlick_button` and `qlick_source` added to the variables. Scripts run queued, so repeated presses of one button run in the order tapped. If the script can’t be built or fails, the failure is logged and no other action list is tried.
+6. An action list resolves: during a switch on that QlickRemote, the press is discarded. Otherwise the list goes to `executor.run`, with `qlick_remote`, `qlick_button` and `qlick_source` added to the variables. Scripts run queued, so repeated presses of one button run in the order tapped. If the script can’t be built or fails, the failure is logged and no other action list is tried.
 7. A switch resolves: it becomes `coordinator.switch(remote, target)`.
 
 **Activity switch.**
@@ -161,7 +161,7 @@ What a trigger or script refers to comes from Home Assistant’s own extraction.
 | The Listener is separate from the QlickRemote. | Separation of concerns. The QlickRemote does no I/O. |
 | The Coordinator is stateless and is the single entry point for presses and switches. | The Listener, the runtime card and the QlickRemoteEntity all reach the same two operations. |
 | The DeviceTracker is shared across QlickRemotes and only observes. | Devices can be shared. A device turns off only when no QlickRemote’s current activity needs it. Drift is not corrected. |
-| A switch commits the current activity last, shows “switching”, has no rollback or compensation, and is serialized per QlickRemote. Re-selecting the current activity is a no-op. | A failure is reported and the sequence continues. Presses during a switch are not specially handled. |
+| A switch commits the current activity last, shows “switching”, has no rollback or compensation, and is serialized per QlickRemote. During a switch, a press that resolves to an action list is discarded. Re-selecting the current activity is a no-op. | A switch is atomic in the sense of isolation: switches on one QlickRemote never interleave, no press starts an action list during one, and no intermediate state is visible as the current activity. It is not all-or-nothing: a failure is reported and the sequence continues. |
 | Each QlickRemote has a QlickRemoteEntity, a thin adapter over the Coordinator. | Activities go through `turn_on` and button presses through `send_command`, so scripts, automations and the runtime card all use the same calls. The setup panel keeps its own backend. |
 | The QlickRemoteEntity shows activity names, and `turn_on` accepts a name or an id. | It matches Home Assistant’s Harmony integration. An automation that uses the id survives a rename. |
 | `turn_on` with no activity starts the last one used, which the QlickRemote keeps, or the first in the list if there is none. With no activities at all, it does nothing. | A dashboard toggle sends no activity. Home Assistant’s Harmony integration does the same, apart from its configurable default. |
