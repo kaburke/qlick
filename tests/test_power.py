@@ -302,14 +302,14 @@ def test_removing_a_remote_waits_for_its_switch():
     run(go())
 
 
-def test_an_activity_a_switch_leaves_or_goes_to_cannot_be_deleted():
+def test_no_activity_can_be_deleted_during_a_switch():
     async def go():
         adapter = off()
         q, remote = await home(adapter, "r1")
         await q.coordinator.switch(remote, "idle")
         task = await started(adapter, q, remote, "watch")
         conn, hass = Connection(), hass_with(entry("r1"), qlick=q)
-        for activity in ("idle", "watch"):
+        for activity in ("idle", "play", "watch"):
             msg = {"id": 1, "remote_id": "r1", "activity_id": activity}
             await websocket_api.ws_activity_delete(hass, conn, msg)
             assert "switching" in conn.errors[-1][2]

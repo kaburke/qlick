@@ -100,7 +100,6 @@ class QlickRemote:
         self._current: str | None = current.id if current is not None else None
         self._last: str | None = last.id if last is not None else self._current
         self._switching = False
-        self._switch_target: str | None = None
         self._observers: list[Callable[[], None]] = []
 
     def _parse_buttons(self, data: Any) -> list[Button]:
@@ -218,7 +217,7 @@ class QlickRemote:
     def begin_switch(self, target: str | None) -> Activity | None:
         """Note that a switch has started. Returns the activity to switch to (None is Off)."""
         activity = self._check_activity(target) if target is not None else None
-        self._switching, self._switch_target = True, target
+        self._switching = True
         self._publish()
         return activity
 
@@ -318,10 +317,10 @@ class QlickRemote:
     def check_delete_activity(self, activity_id: Any) -> Activity:
         """The current activity is refused: the remote has to switch to Off first.
 
-        So is one that a switch in progress leaves or goes to.
+        During a switch, every activity is.
         """
         activity = self._check_activity(activity_id)
-        if self._switching and activity.id in (self._current, self._switch_target):
+        if self._switching:
             raise ConfigError("The remote is switching. Try again when it has finished.")
         if activity.id == self._current:
             raise ConfigError("That activity is running. Switch to Off first.")
