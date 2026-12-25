@@ -55,11 +55,15 @@ const check = (name, cond, extra = "") => {
           case "qlick/remote/get": return out();
           case "qlick/activity/add": {
             if (!msg.name.trim()) fail("An activity needs a name.");
-            cfgs[msg.remote_id].activities.push({ id: msg.name.toLowerCase().replace(/ /g, "_"), name: msg.name });
+            cfgs[msg.remote_id].activities.push({ id: msg.name.toLowerCase().replace(/ /g, "_"), name: msg.name, devices: [] });
             return out();
           }
           case "qlick/activity/rename":
             cfgs[msg.remote_id].activities.find((a) => a.id === msg.activity_id).name = msg.name;
+            return out();
+          case "qlick/devices/set":
+            if (window.__refuse) fail("Devices must be a list of entity ids.");
+            cfgs[msg.remote_id].activities.find((a) => a.id === msg.activity_id).devices = msg.devices.map((d) => ({ entity_id: d }));
             return out();
           case "qlick/activity/delete": {
             const c = cfgs[msg.remote_id];
@@ -136,8 +140,8 @@ const check = (name, cond, extra = "") => {
   const click = async (sel, ms = 60) => { await q(`${root}.querySelector(${JSON.stringify(sel)}).click()`); await wait(ms); };
   const choose = async (sel, value) => { await q(`(() => { const s = ${root}.querySelector(${JSON.stringify(sel)}); s.value = ${JSON.stringify(value)}; s.dispatchEvent(new Event("change")); })()`); await wait(80); };
   const editor = { triggers: 0, actions: 1 };
-  const fire = (which, value) => q(`${root}.querySelectorAll("ha-selector")[${editor[which]}].dispatchEvent(new CustomEvent("value-changed", { detail: { value: ${JSON.stringify(value)} }, bubbles: true }))`);
-  const value = (which) => q(`JSON.stringify(${root}.querySelectorAll("ha-selector")[${editor[which]}].value)`);
+  const fire = (which, value) => q(`${root}.querySelectorAll("section ha-selector")[${editor[which]}].dispatchEvent(new CustomEvent("value-changed", { detail: { value: ${JSON.stringify(value)} }, bubbles: true }))`);
+  const value = (which) => q(`JSON.stringify(${root}.querySelectorAll("section ha-selector")[${editor[which]}].value)`);
   const editorButton = (text) => `[...${root}.querySelectorAll("section .row button")].find(b => b.textContent === "${text}")`;
   const save = async () => { await q(`${editorButton("Save")}.click()`); await wait(80); };
   const revert = () => q(`${editorButton("Revert")}.click()`);
@@ -163,9 +167,9 @@ const check = (name, cond, extra = "") => {
   check("the empty message is hidden", !(await visible(".empty")));
   check("the Activities tab shows only the activities", (await visible(".acts")) && !(await visible(".item")) && !(await visible("#scope")));
   await tab("actions"); await pick("vol_up");
-  check("the Actions tab has the scope choice and only the action editor", (await visible("#scope")) && !(await visible(".acts")) && (await q(`[...${root}.querySelectorAll("ha-selector")].map(s => !s.closest("[hidden]")).join()`)) === "false,true");
+  check("the Actions tab has the scope choice and only the action editor", (await visible("#scope")) && !(await visible(".acts")) && (await q(`[...${root}.querySelectorAll("section ha-selector")].map(s => !s.closest("[hidden]")).join()`)) === "false,true");
   await tab("triggers");
-  check("the Triggers tab has no scope choice and only the trigger editor", !(await visible("#scope")) && (await q(`[...${root}.querySelectorAll("ha-selector")].map(s => !s.closest("[hidden]")).join()`)) === "true,false");
+  check("the Triggers tab has no scope choice and only the trigger editor", !(await visible("#scope")) && (await q(`[...${root}.querySelectorAll("section ha-selector")].map(s => !s.closest("[hidden]")).join()`)) === "true,false");
   check("the button stays selected across tabs, with its trigger loaded", (await text("section:nth-of-type(2) h3")) === "Volume up on Lounge" && (await value("triggers")).includes("button.pressed"));
   check("the panel asks Home Assistant to load the editors' text", await q(`window.__loaded.join()`).then((t) => t.includes("fragment:config") && t.includes("backend:triggers")));
 
@@ -224,6 +228,21 @@ const check = (name, cond, extra = "") => {
   let sent = await last();
   check("Rename starts from the current name and keeps the id", r === "Music" && sent.activity_id === "music" && sent.name === "Radio" && (await rows()) === "Watch TV|Radio|Off", JSON.stringify([r, sent]));
 
+  // ---- the devices of an activity ----
+  const devSel = (id) => `${root}.querySelector('${row(id)} ha-selector')`;
+  const setDevices = async (id, v) => { await q(`${devSel(id)}.dispatchEvent(new CustomEvent("value-changed", { detail: { value: ${JSON.stringify(v)} }, bubbles: true }))`); await wait(60); };
+  r = await q(`({ off: ${devSel("off")} === null, domains: ${devSel("music")}.selector.entity.filter.domain.join(), many: ${devSel("music")}.selector.entity.multiple, hass: !!${devSel("music")}.hass })`);
+  check("each activity has a device editor, and Off has none", r.off && r.many && r.hass && r.domains.startsWith("media_player,switch"), JSON.stringify(r));
+  await q(`window.__sel = ${devSel("music")}`);
+  await setDevices("music", ["media_player.amp", "switch.tv"]);
+  sent = await last();
+  check("choosing devices saves them straight away", sent.type === "qlick/devices/set" && sent.activity_id === "music" && sent.devices.join() === "media_player.amp,switch.tv", JSON.stringify(sent));
+  check("the editor is kept when the tab is drawn again", await q(`window.__sel === ${devSel("music")} && window.__sel.isConnected`));
+  await q(`window.__refuse = true`); await setDevices("music", ["x"]); await q(`window.__refuse = false`);
+  check("refused devices show why and go back to the saved ones", (await text(".banner")).includes("entity ids") && (await q(`${devSel("music")}.value.join()`)) === "media_player.amp,switch.tv");
+  await remote("r1"); await remote("r2");
+  check("the devices are shown again when the remote is opened", (await q(`${devSel("music")}.value.join()`)) === "media_player.amp,switch.tv" && (await q(`${devSel("watch_tv")}.value.length`)) === 0);
+
   // ---- switch buttons ----
   const offered = (id) => q(`[...${root}.querySelector('${row(id)} select').options].map(o => o.value)`);
   const shown = (id) => q(`[...${root}.querySelectorAll('${row(id)} .swbtn')].map(b => b.dataset.switch).join("|")`);
@@ -253,7 +272,7 @@ const check = (name, cond, extra = "") => {
   await click(`${row("music")} .remove`);
   await tab("actions"); await pick("num_1");
   check("the button list says what a switch button does, in any scope", (await chips("num_1")) === ":switches to Watch TV|shared:no trigger", await chips("num_1"));
-  check("its editor explains it and offers no action editor", (await text(".switches")).includes("Switches to Watch TV, from any state") && !(await visible("section .row")) && (await q(`[...${root}.querySelectorAll("ha-selector")].every(s => s.closest("[hidden]"))`)));
+  check("its editor explains it and offers no action editor", (await text(".switches")).includes("Switches to Watch TV, from any state") && !(await visible("section .row")) && (await q(`[...${root}.querySelectorAll("section ha-selector")].every(s => s.closest("[hidden]"))`)));
   await tab("triggers");
   check("its trigger can still be edited", await visible("section .row"));
   await tab("actions"); await click(".switches button");

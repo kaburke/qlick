@@ -1,7 +1,7 @@
 /* Qlick setup panel.
  * Plain JavaScript, no build step. A page in Home Assistant's sidebar: choose a
- * remote, then one of three tabs. Activities: what the remote can switch to, and the
- * buttons that do it. Actions: what each button does, in one activity or globally.
+ * remote, then one of three tabs. Activities: what the remote can switch to, the
+ * buttons that do it, and the devices each activity needs. Actions: what each button does, in one activity or globally.
  * Triggers: what counts as a press, which is the same in every activity, and the
  * buttons you add to the remote yourself. The trigger
  * and action editors are Home Assistant's own (ha-selector). Triggers and actions are
@@ -12,6 +12,8 @@ const TAG = "qlick-panel";
 const GLOBAL = "global"; // the scope used when the current activity has nothing for a button
 const GLOBAL_NAME = "Global (except Off)";
 const TABS = [["activities", "Activities"], ["actions", "Actions"], ["triggers", "Triggers"]];
+// The kinds of entity an activity can turn on and off.
+const DEVICE_DOMAINS = ["media_player", "switch", "input_boolean", "light", "fan", "climate", "humidifier"];
 const LAST_REMOTE_KEY = "qlick.lastRemote";
 
 const STYLE = `
@@ -47,6 +49,7 @@ const STYLE = `
   .swbtn { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 8px;
     background: color-mix(in srgb, var(--primary-color) 20%, transparent); }
   .swbtn .remove { background: none; color: inherit; padding: 0 6px; font-size: 1.1em; line-height: 1.2; }
+  .arow .devices { flex: 1 1 100%; max-width: 560px; }
   .arow .tools { display: flex; gap: 8px; min-width: 176px; }
   .card { background: var(--card-background-color); border-radius: 12px; padding: 16px;
           box-shadow: var(--ha-card-box-shadow, none); border: 1px solid var(--divider-color); }
@@ -143,6 +146,7 @@ class QlickPanel extends HTMLElement {
     this._tab = "activities";
     this._scope = GLOBAL;
     this._naming = null;
+    this._deviceSels = new Map(); // the device editor of each activity, by its id
   }
 
   set hass(hass) {
@@ -151,7 +155,7 @@ class QlickPanel extends HTMLElement {
       this._built = true;
       this._build();
     }
-    for (const el of [this._trigSel, this._actSel, this._menu]) if (el) el.hass = hass;
+    for (const el of [this._trigSel, this._actSel, this._menu, ...this._deviceSels.values()]) if (el) el.hass = hass;
   }
 
   set narrow(value) {
@@ -260,8 +264,8 @@ class QlickPanel extends HTMLElement {
     );
     this._addMenuButton();
     await this._ensureEditors();
-    this._trigSel = this._makeSelector("Trigger", { trigger: {} }, "triggers");
-    this._actSel = this._makeSelector("Action", { action: {} }, "actions");
+    this._trigSel = this._makeDraftSelector("Trigger", { trigger: {} }, "triggers");
+    this._actSel = this._makeDraftSelector("Action", { action: {} }, "actions");
     e.trigHold.append(this._trigSel);
     e.actHold.append(this._actSel);
     await this._loadRemotes();
@@ -325,7 +329,7 @@ class QlickPanel extends HTMLElement {
     }
   }
 
-  _makeSelector(label, selector, key) {
+  _makeSelector(label, selector, onValue) {
     const el = document.createElement("ha-selector");
     el.hass = this._hass;
     el.selector = selector;
@@ -335,13 +339,20 @@ class QlickPanel extends HTMLElement {
     el.addEventListener("value-changed", (ev) => {
       ev.stopPropagation();
       const value = ev.detail?.value ?? [];
-      this._draft[key] = value;
       // The editors are controlled: they only redraw when we hand the value back.
       el.value = value;
+      onValue(value);
+    });
+    return el;
+  }
+
+  // An editor of the button that is open. Its value is a draft until Save.
+  _makeDraftSelector(label, selector, key) {
+    return this._makeSelector(label, selector, (value) => {
+      this._draft[key] = value;
       this._status = "";
       this._renderEditorState();
     });
-    return el;
   }
 
   // -- talking to Qlick --------------------------------------------------------
@@ -377,6 +388,7 @@ class QlickPanel extends HTMLElement {
       return false;
     }
     this._remoteId = id;
+    this._deviceSels.clear();
     this._closeImport();
     remember(id);
     this._button = null;
@@ -581,6 +593,20 @@ class QlickPanel extends HTMLElement {
     return !!mapping && Object.hasOwn(mapping, "switch");
   }
 
+  // The editor of an activity's devices. It is kept, so that it does not lose its place
+  // when the tab is drawn again.
+  _devicesOf(activity) {
+    let el = this._deviceSels.get(activity.id);
+    if (!el) {
+      el = this._makeSelector("Devices to turn on", { entity: { multiple: true, filter: { domain: DEVICE_DOMAINS } } },
+        (value) => this._change({ type: "qlick/devices/set", activity_id: activity.id, devices: value }));
+      this._deviceSels.set(activity.id, el);
+    }
+    const saved = (activity.devices || []).map((d) => d.entity_id);
+    if (!same(el.value, saved)) el.value = saved;
+    return h("span", { class: "devices" }, el);
+  }
+
   _label(button) {
     return this._cfg.remote.buttons.find((b) => b.id === button)?.label || button;
   }
@@ -592,10 +618,11 @@ class QlickPanel extends HTMLElement {
       this._renderAll();
       return;
     }
-    return this._changeSwitch({ type: "qlick/switch/set", button, target });
+    return this._change({ type: "qlick/switch/set", button, target });
   }
 
-  async _changeSwitch(msg) {
+  // Save one change made in the Activities tab.
+  async _change(msg) {
     if (!this._busy) {
       this._busy = true;
       await this._call(msg);
@@ -820,7 +847,7 @@ class QlickPanel extends HTMLElement {
     if (naming && !naming.id) rows.push(this._nameRow());
     box.replaceChildren(
       h("h3", {}, `Activities on ${this._cfg.name}`),
-      h("div", { class: "note" }, "These buttons switch to the activity from any state, also from Off. They run no actions."),
+      h("div", { class: "note" }, "The buttons switch to the activity from any state, also from Off. They run no actions. The devices are turned on when the activity starts, and off when it ends if Qlick turned them on."),
       ...rows,
       this._activityRow(null),
       h("div", { class: "row" }, h("button", { class: "new", disabled: !!naming, onClick: () => this._startNaming("activity") }, "New activity")));
@@ -844,12 +871,13 @@ class QlickPanel extends HTMLElement {
           b.label,
           this._cfg.bindings?.[b.id]?.length ? null : this._noTrigger(),
           h("button", { class: "remove", title: "Remove", "aria-label": `${b.label} no longer switches to ${name}`,
-            onClick: () => this._changeSwitch({ type: "qlick/switch/clear", button: b.id }) }, "\u00d7"))),
+            onClick: () => this._change({ type: "qlick/switch/clear", button: b.id }) }, "\u00d7"))),
         select),
       h("span", { class: "tools" }, activity ? [
         h("button", { class: "secondary rename", onClick: () => this._startNaming("activity", activity.id, activity.name) }, "Rename"),
         h("button", { class: "secondary delete", onClick: () => this._deleteActivity(activity) }, "Delete"),
-      ] : []));
+      ] : []),
+      activity ? this._devicesOf(activity) : null);
   }
 
   _nameRow() {
