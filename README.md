@@ -17,7 +17,7 @@ Qlick uses only built-in Home Assistant features. It needs no other custom integ
 
 In the panel, choose a remote. It has three tabs:
 
-- **Activities**: the remote's activities and Off, and the buttons that switch to each. A change here is saved straight away.
+- **Activities**: the remote's activities and Off, the buttons that switch to each, and the devices each activity turns on. A change here is saved straight away.
 - **Actions**: what each button runs, for the activity chosen in **Actions for**, or for **Global (except Off)**.
 - **Triggers**: what counts as each button being pressed. It is the same in every activity. This is also where you add buttons of your own.
 
@@ -41,13 +41,30 @@ Any other button runs the action set for the current activity, or else its globa
 
 **If you update from 0.3.0**, each remote starts in Off once. A button that switched in only one activity, or that had both a switch and actions, loses what it did, because that is no longer possible. The Home Assistant log names each one.
 
-For now, switching only changes which actions the buttons run. It does not turn devices on or off yet.
+Switches on one remote run one at a time, in the order you press them. Until a switch has finished, the remote's action buttons do nothing.
+
+## Devices
+
+Give each activity the devices it needs, in the **Activities** tab. A device is a Home Assistant entity that can be turned on and off, such as a media player or a switch.
+
+- **Starting an activity** turns on its devices that aren't already on.
+- **Leaving an activity** turns off the devices the next one doesn't need, but only those Qlick turned on. A device that was already on is left alone.
+- **A device used by several remotes** is turned off only when no remote's current activity needs it.
+- **A command that fails, or takes longer than 10 seconds,** is written to the Home Assistant log, and the switch carries on. Qlick then doesn't count that device as turned on.
+- **After Home Assistant restarts,** the current activity's devices are assumed to be on and turned on by Qlick, so the next switch turns them off if they aren't needed.
+- **Changing an activity's devices** turns nothing on or off until the next switch.
+
+If an entity only assumes its state, as most infrared ones do, or is unavailable, Qlick goes by what it last did. If you then use the device's own power button, Qlick doesn't know. That matters most for equipment with one power command for both on and off.
+
+**Equipment without such an entity**, or that needs its own power commands: in Settings, Devices & services, Helpers, create a **Template** switch and give it your on and off actions. Leave its state empty if the equipment gives no feedback.
 
 Each remote also has a `remote` entity, for dashboards and automations:
 
 - `remote.turn_on` starts an activity, given by name or id in `activity`. With none given, it starts the last one used, or else the first.
 - `remote.turn_off` switches to Off, which ends the current activity.
 - `remote.send_command` presses buttons, given by id (for example `vol_up`) in `command`, just like the physical buttons.
+
+Its `switching` attribute is true while a switch is running.
 
 The current activity is kept through a restart, a crash or a power cut.
 
@@ -76,7 +93,7 @@ What Qlick checks is what Home Assistant itself reports that a trigger or action
 ## Where things are stored
 
 - That a remote exists (its model and name): Home Assistant's own config entries.
-- Each remote's own buttons, activities, triggers, actions and switches, and its current activity: `.storage/qlick`, keyed by the config entry id. Deleting a remote in Home Assistant deletes its section. Disabling a remote keeps it. An older Qlick cannot read this file once a newer one has updated it, so make a backup before you update if you might go back.
+- Each remote's own buttons, activities with their devices, triggers, actions and switches, and its current activity: `.storage/qlick`, keyed by the config entry id. Deleting a remote in Home Assistant deletes its section. Disabling a remote keeps it. An older Qlick cannot read this file once a newer one has updated it, so make a backup before you update if you might go back.
 
 ## Adding a remote model
 
@@ -88,4 +105,4 @@ Add a JSON file to `custom_components/qlick/remotes/` with `id`, `name`, `groups
 
 ## Status
 
-Version 0.4.1 runs on Home Assistant 2026.12.3 with a Harmony One: installing and updating through the Marketplace, activities, switch buttons, actions for each activity, buttons of your own, and keeping the current activity through a restart. Not yet verified on a real Home Assistant: using the `remote` entity from dashboards and automations, two remotes at once, and that a user who is not an administrator does not see the panel.
+Version 0.4.1 runs on Home Assistant 2026.12.3 with a Harmony One: installing and updating through the Marketplace, activities, switch buttons, actions for each activity, buttons of your own, and keeping the current activity through a restart. Turning devices on and off is newer: it has been run in Home Assistant's core, but not yet on a full installation. Not yet verified on a real Home Assistant: using the `remote` entity from dashboards and automations, two remotes at once, and that a user who is not an administrator does not see the panel.
