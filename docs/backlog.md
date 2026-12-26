@@ -49,8 +49,8 @@ Each remote has activities, and a button can do something different in each one.
 | # | Story | Feature List | Status |
 | --- | --- | --- | --- |
 | S3 | In the setup panel, I can create, rename and delete activities for a remote. | 3.1 | Done |
-| S4 | Each remote’s current activity is an entity I can change from automations and dashboards, and it is restored after a restart. | 9, 6 | Needs testing |
-| S39 | Automations and scripts can press a button on a remote. Came with the `remote` entity (S4), as `remote.send_command`. | 9 | Needs testing |
+| S4 | Each remote’s current activity is an entity I can change from automations and dashboards, and it is restored after a restart. | 9, 6 | Done |
+| S39 | Automations and scripts can press a button on a remote. Came with the `remote` entity (S4), as `remote.send_command`. | 9 | Done |
 | S8 | I can give the same button a different action in each activity, and a press runs the current activity’s action list, else the global one. In Off (no activity running), no actions run. | 3.3, 5 | Done |
 | S9 | I can make any button a switch button, to an activity or to Off, instead of giving it actions. It does the same in every activity and in Off, and several buttons can switch to the same activity. Until iteration 3, a switch only sets the current activity. | 3.3, 5 | Done |
 | S26 | Re-selecting the current activity does nothing. | 6 | Done |
@@ -67,9 +67,9 @@ Choosing an activity gets your equipment into the right state, without you touch
 | S20 | I can pick devices from Home Assistant, as entities that can be turned on and off, and assign them to activities. | 3.4, 3.5 | Done |
 | S41 | Switching is atomic: switches on one remote run one at a time, in the order they were pressed, and the activity changes only when the switch ends. Until then, the remote’s action buttons do nothing. | 5, 6 | Done |
 | S21 | Starting an activity turns on its devices that aren’t already on. | 6 | Done |
-| S22 | Switching turns off devices the previous activity turned on and the new one doesn’t need. Shared devices stay on. | 6 | Needs testing |
-| S38 | A device used by several remotes is turned off only when no remote’s current activity needs it. | 6 | Needs testing |
-| S23 | Devices with no state feedback are tracked by dead reckoning, and the others use their entity’s state. | 6 | Needs testing |
+| S22 | Switching turns off devices the previous activity turned on and the new one doesn’t need. Shared devices stay on. | 6 | Done |
+| S38 | A device used by several remotes is turned off only when no remote’s current activity needs it. | 6 | Done |
+| S23 | Devices with no state feedback are tracked by dead reckoning, and the others use their entity’s state. | 6 | Done |
 | S24 | After a Home Assistant restart, the restored activity’s devices are assumed to be on, so the next switch turns off the right ones. | 6 | Done |
 
 ## Iteration 4: Startup, shutdown and ordering
