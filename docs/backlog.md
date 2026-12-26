@@ -78,12 +78,12 @@ Switching activities can run your own actions before and after the device change
 
 | # | Story | Feature List | Status |
 | --- | --- | --- | --- |
-| S29 | I can drag an activity’s devices into the order they are turned on. | 3.5, 6 | Not started |
-| S50 | For each device in an activity, I can choose when it is ready after being turned on: at once, when Home Assistant reports it is on, or after a delay in milliseconds. The startup actions wait for that. | 3.5, 6.1 | Not started |
-| S27 | Each activity can have startup and shutdown action lists, with several steps and delays of any length. In the panel they are closed until I open them. | 3.5 | Not started |
-| S28 | Switching runs shutdown actions, then power off, then power on, then startup actions, and continues if one fails. Nothing is rolled back, and the failure is reported. | 6.1 | Not started |
-| S49 | A “Select input” action does nothing if the media player already reports that input. A shortcut above the startup actions adds it, with the activity’s devices and their inputs to choose from. | 3.5, 7 | Not started |
-| S48 | Reloading, disabling or deleting a remote cancels a running switch instead of waiting for it. | 6.1 | Not started |
+| S29 | I can drag an activity’s devices into the order they are turned on. | 3.5, 6 | Needs testing |
+| S50 | For each device in an activity, I can choose when it is ready after being turned on: at once, when Home Assistant reports it is on, or after a delay in milliseconds. The startup actions wait for that. | 3.5, 6.1 | Needs testing |
+| S27 | Each activity can have startup and shutdown action lists, with several steps and delays of any length. In the panel they are closed until I open them. | 3.5 | Needs testing |
+| S28 | Switching runs shutdown actions, then power off, then power on, then startup actions, and continues if one fails. Nothing is rolled back, and the failure is reported. | 6.1 | Needs testing |
+| S49 | A “Select input” action does nothing if the media player already reports that input. A shortcut above the startup actions adds it, with the activity’s devices and their inputs to choose from. | 3.5, 7 | Needs testing |
+| S48 | Reloading, disabling or deleting a remote cancels a running switch instead of waiting for it. | 6.1 | Needs testing |
 
 ## Iteration 5: The Harmony One on screen
 

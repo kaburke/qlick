@@ -17,11 +17,11 @@ Qlick uses only built-in Home Assistant features. It needs no other custom integ
 
 In the panel, choose a remote. It has three tabs:
 
-- **Activities**: the remote's activities and Off, the buttons that switch to each, and the devices each activity turns on. A change here is saved straight away.
+- **Activities**: the remote's activities and Off, the buttons that switch to each, the devices each activity turns on, and what it runs when it starts and ends. A change here is saved straight away, except for those actions.
 - **Actions**: what each button runs, for the activity chosen in **Actions for**, or for **Global (except Off)**.
 - **Triggers**: what counts as each button being pressed. It is the same in every activity. This is also where you add buttons of your own.
 
-In Actions and Triggers, nothing is saved until you press Save. A trigger or action Home Assistant refuses is reported next to its editor and nothing changes. If a saved trigger or action stops being valid later (for example a deleted entity), the panel flags it (see "Problems shown on the buttons") and the rest keeps working.
+Triggers and actions are not saved until you press Save. A trigger or action Home Assistant refuses is reported next to its editor and nothing changes. If a saved trigger or action stops being valid later (for example a deleted entity), the panel flags it (see "Problems shown in the panel") and the rest keeps working.
 
 Actions run with these variables: `trigger` (from the trigger that fired), `qlick_remote`, `qlick_button`, `qlick_source`.
 
@@ -43,16 +43,42 @@ Any other button runs the action set for the current activity, or else its globa
 
 Switches on one remote run one at a time, in the order you press them. Until a switch has finished, the remote's action buttons do nothing.
 
+### When an activity starts and ends
+
+Each activity can have actions of its own for **When it starts** and **When it ends**. A switch always runs in this order:
+
+1. The old activity's "When it ends" actions.
+2. Devices are turned off.
+3. Devices are turned on, in the order you listed them.
+4. Qlick waits until the devices it just turned on are ready.
+5. The new activity's "When it starts" actions.
+
+A step that fails is written to the Home Assistant log and the rest still runs. Nothing is undone. These actions can take as long as you like, but the switch only finishes when they do. To stop a switch that is stuck, reload the remote in Settings, Devices & services, Qlick: the steps that are left don't run, and the current activity doesn't change.
+
+### Setting an input
+
+Above the "When it starts" actions, **Set input** adds a **Select input** step, from the inputs that the activity's media players list. Some media players only list them while they are on.
+
+Select input does nothing if the media player reports that it is already on that input. If the input isn't known, or the media player only assumes its state, the command is sent. It is an ordinary Home Assistant action (`qlick.select_input`), so you can use it for buttons, and in automations and scripts, too.
+
 ## Devices
 
 Give each activity the devices it needs, in the **Activities** tab. A device is a Home Assistant entity that can be turned on and off, such as a media player, a remote or a switch.
 
-- **Starting an activity** turns on its devices that aren't already on.
+- **Starting an activity** turns on its devices that aren't already on, in the order listed. Drag them to change it.
 - **Leaving an activity** turns off the devices the next one doesn't need, but only those Qlick turned on. A device that was already on is left alone.
 - **A device used by several remotes** is turned off only when no remote's current activity needs it.
 - **A command that fails, or takes longer than 10 seconds,** is written to the Home Assistant log, and the switch carries on. Qlick then doesn't count that device as turned on.
 - **After Home Assistant restarts,** the current activity's devices are assumed to be on and turned on by Qlick, so the next switch turns them off if they aren't needed.
 - **Changing an activity's devices** turns nothing on or off until the next switch.
+
+For each device, choose when it is **ready** after Qlick turned it on. The "When it starts" actions wait for that:
+
+- **at once**, which is what a device starts with.
+- **when Home Assistant reports it is on**. Only offered if the entity knows its real state. After 2 minutes Qlick stops waiting, writes it to the log and carries on.
+- **after a delay**, from 1 to 300000 milliseconds.
+
+All devices are waited for at the same time, and a device that was already on isn't waited for. A device you add to an activity starts with a copy of its setting in another activity of the same remote.
 
 Many devices report their new state a few seconds late, so for 30 seconds after turning one on or off, Qlick goes by what it did and not by what the entity shows.
 
@@ -78,9 +104,9 @@ If HAIR is installed, an **Import triggers from HAIR** button appears in the **T
 
 A state trigger fires for any change of its entity. Qlick ignores the changes that are not presses: the entity appearing, becoming unavailable, coming back from unavailable (which is what restoring state after a restart or reload looks like), going to unknown, or being removed. Other kinds of trigger are not filtered.
 
-## Problems shown on the buttons
+## Problems shown in the panel
 
-When something is wrong, the panel lists one line per button and category at the top, for example "Menu: missing entity in trigger", and the button's label in the Actions or Triggers tab turns red with a warning icon. Click a line to open that button. The details are in the editor, so the lines only name the category:
+When something is wrong, the panel lists one line per button and category at the top, for example "Menu: missing entity in trigger", and the button's label in the Actions or Triggers tab turns red with a warning icon. Click a line to open that button. An activity's own actions are checked too, for example "Watch TV, when it starts: missing entity in action". The details are in the editor, so the lines only name the category:
 
 | Line | Meaning |
 |---|---|
@@ -95,7 +121,7 @@ What Qlick checks is what Home Assistant itself reports that a trigger or action
 ## Where things are stored
 
 - That a remote exists (its model and name): Home Assistant's own config entries.
-- Each remote's own buttons, activities with their devices, triggers, actions and switches, and its current activity: `.storage/qlick`, keyed by the config entry id. Deleting a remote in Home Assistant deletes its section. Disabling a remote keeps it. An older Qlick cannot read this file once a newer one has updated it, so make a backup before you update if you might go back.
+- Each remote's own buttons, activities with their devices and actions, triggers, actions and switches, and its current activity: `.storage/qlick`, keyed by the config entry id. Deleting a remote in Home Assistant deletes its section. Disabling a remote keeps it. An older Qlick cannot read this file once a newer one has updated it, so make a backup before you update if you might go back.
 
 ## Adding a remote model
 
@@ -107,4 +133,4 @@ Add a JSON file to `custom_components/qlick/remotes/` with `id`, `name`, `groups
 
 ## Status
 
-Version 0.5.1 runs on Home Assistant 2026.12.3 with a Harmony One: installing and updating through the Marketplace, activities, switch buttons, actions for each activity, buttons of your own, keeping the current activity through a restart, turning devices on and off, two remotes that share a device, and using the `remote` entity to start and end an activity and to press buttons. Not yet verified on a real Home Assistant: that a user who is not an administrator does not see the panel.
+Version 0.5.1 runs on Home Assistant 2026.12.3 with a Harmony One: installing and updating through the Marketplace, activities, switch buttons, actions for each activity, buttons of your own, keeping the current activity through a restart, turning devices on and off, two remotes that share a device, and using the `remote` entity to start and end an activity and to press buttons. Not yet verified there: the order and readiness of devices, an activity's own actions, Select input, and that a user who is not an administrator does not see the panel.
