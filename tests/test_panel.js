@@ -72,7 +72,7 @@ const check = (name, cond, extra = "") => {
             {
               const a = cfgs[msg.remote_id].activities.find((x) => x.id === msg.activity_id);
               const before = Object.fromEntries(a.devices.map((d) => [d.entity_id, d.ready]));
-              a.devices = msg.devices.map((d) => ({ ready: before[d.entity_id] ?? "at_once", ...d }));
+              a.devices = msg.devices.map((d) => ({ entity_id: d.entity_id, ready: d.ready ?? before[d.entity_id] ?? "at_once" }));
             }
             return out();
           case "qlick/activity_actions/set":
@@ -154,9 +154,9 @@ const check = (name, cond, extra = "") => {
   const click = async (sel, ms = 60) => { await q(`${root}.querySelector(${JSON.stringify(sel)}).click()`); await wait(ms); };
   const choose = async (sel, value) => { await q(`(() => { const s = ${root}.querySelector(${JSON.stringify(sel)}); s.value = ${JSON.stringify(value)}; s.dispatchEvent(new Event("change")); })()`); await wait(80); };
   const editor = { triggers: 0, actions: 1 };
-  const fire = (which, value) => q(`${root}.querySelectorAll("section ha-selector")[${editor[which]}].dispatchEvent(new CustomEvent("value-changed", { detail: { value: ${JSON.stringify(value)} }, bubbles: true }))`);
-  const value = (which) => q(`JSON.stringify(${root}.querySelectorAll("section ha-selector")[${editor[which]}].value)`);
-  const editorButton = (text) => `[...${root}.querySelectorAll("section .row button")].find(b => b.textContent === "${text}")`;
+  const fire = (which, value) => q(`${root}.querySelectorAll(".grid section ha-selector")[${editor[which]}].dispatchEvent(new CustomEvent("value-changed", { detail: { value: ${JSON.stringify(value)} }, bubbles: true }))`);
+  const value = (which) => q(`JSON.stringify(${root}.querySelectorAll(".grid section ha-selector")[${editor[which]}].value)`);
+  const editorButton = (text) => `[...${root}.querySelectorAll(".grid section .row button")].find(b => b.textContent === "${text}")`;
   const save = async () => { await q(`${editorButton("Save")}.click()`); await wait(80); };
   const revert = () => q(`${editorButton("Revert")}.click()`);
   const tab = (id) => click(`[data-tab="${id}"]`);
@@ -169,22 +169,22 @@ const check = (name, cond, extra = "") => {
   const sets = async () => (await calls()).filter((c) => /set$/.test(c.type));
   const state = (fn) => q(`(${fn})(window.__cfgs)`);
   const remote = async (id) => { await choose("#remote", id); };
-  const status = () => q(`${root}.querySelector("section .row .note").textContent`);
+  const status = () => q(`${root}.querySelector(".grid section .row .note").textContent`);
   let r;
 
   // ---- the page and its tabs ----
   r = await q(`(() => { const r = ${root}; return { title: r.querySelector("h1").textContent, opts: [...r.querySelectorAll("#remote option")].map(o => o.textContent).join("|"),
-    buttons: r.querySelectorAll(".item").length, selectors: r.querySelectorAll("ha-selector").length, model: r.querySelector(".pick .note").textContent,
+    buttons: r.querySelectorAll(".item").length, selectors: r.querySelectorAll(".grid ha-selector").length, model: r.querySelector(".pick .note").textContent,
     tabs: [...r.querySelectorAll(".tabs button")].map(t => t.textContent + ":" + t.getAttribute("aria-selected")).join("|") }; })()`);
   check("panel renders the remotes, the model, the buttons and two editors", r.title === "Qlick" && r.opts === "Lounge|Bedroom" && r.buttons === 40 && r.selectors === 2 && r.model.includes("Harmony One"), JSON.stringify(r));
   check("three tabs, opening on Activities", r.tabs === "Activities:true|Actions:false|Triggers:false", r.tabs);
   check("the empty message is hidden", !(await visible(".empty")));
   check("the Activities tab shows only the activities", (await visible(".acts")) && !(await visible(".item")) && !(await visible("#scope")));
   await tab("actions"); await pick("vol_up");
-  check("the Actions tab has the scope choice and only the action editor", (await visible("#scope")) && !(await visible(".acts")) && (await q(`[...${root}.querySelectorAll("section ha-selector")].map(s => !s.closest("[hidden]")).join()`)) === "false,true");
+  check("the Actions tab has the scope choice and only the action editor", (await visible("#scope")) && !(await visible(".acts")) && (await q(`[...${root}.querySelectorAll(".grid section ha-selector")].map(s => !s.closest("[hidden]")).join()`)) === "false,true");
   await tab("triggers");
-  check("the Triggers tab has no scope choice and only the trigger editor", !(await visible("#scope")) && (await q(`[...${root}.querySelectorAll("section ha-selector")].map(s => !s.closest("[hidden]")).join()`)) === "true,false");
-  check("the button stays selected across tabs, with its trigger loaded", (await text("section:nth-of-type(2) h3")) === "Volume up on Lounge" && (await value("triggers")).includes("button.pressed"));
+  check("the Triggers tab has no scope choice and only the trigger editor", !(await visible("#scope")) && (await q(`[...${root}.querySelectorAll(".grid section ha-selector")].map(s => !s.closest("[hidden]")).join()`)) === "true,false");
+  check("the button stays selected across tabs, with its trigger loaded", (await text(".grid section:nth-of-type(2) h3")) === "Volume up on Lounge" && (await value("triggers")).includes("button.pressed"));
   check("the panel asks Home Assistant to load the editors' text", await q(`window.__loaded.join()`).then((t) => t.includes("fragment:config") && t.includes("backend:triggers")));
 
   // ---- editing actions ----
@@ -198,10 +198,10 @@ const check = (name, cond, extra = "") => {
   check("Save sends the action with the remote, button and scope", r.length === 1 && r[0].type === "qlick/actions/set" && r[0].remote_id === "r1" && r[0].button === "vol_up" && r[0].scope === "global", JSON.stringify(r));
   check("status says Saved", (await status()) === "Saved.", await status());
   await fire("actions", [{ bad: 1 }]); await save();
-  r = await q(`[...${root}.querySelectorAll("section .error")].map(e => e.textContent).join("")`);
+  r = await q(`[...${root}.querySelectorAll(".grid section .error")].map(e => e.textContent).join("")`);
   check("a refused action shows its message and stays unsaved", r.includes("not a valid action") && !(await q(`${editorButton("Save")}.disabled`)), r);
   await revert();
-  r = await q(`[...${root}.querySelectorAll("section .error")].map(e => e.textContent).join("")`);
+  r = await q(`[...${root}.querySelectorAll(".grid section .error")].map(e => e.textContent).join("")`);
   check("Revert restores the saved action and clears the error", (await value("actions")).includes("volume_down") && r === "", r);
 
   // ---- an unsaved edit is never dropped without asking ----
@@ -217,7 +217,7 @@ const check = (name, cond, extra = "") => {
   // ---- editing triggers ----
   await tab("triggers");
   await fire("triggers", [{ trigger: "bad" }]); await save();
-  r = await q(`[...${root}.querySelectorAll("section .error")].map(e => e.textContent).join("")`);
+  r = await q(`[...${root}.querySelectorAll(".grid section .error")].map(e => e.textContent).join("")`);
   check("a refused trigger shows its message", r.includes("not a valid trigger"), r);
   await fire("triggers", [{ trigger: "fine" }]); await save();
   r = await last();
@@ -225,130 +225,160 @@ const check = (name, cond, extra = "") => {
 
   // ---- activities (r2 has none) ----
   await remote("r2"); await tab("activities");
-  const rows = () => q(`[...${root}.querySelectorAll(".arow .name")].map(n => n.textContent).join("|")`);
-  const row = (id) => `.arow[data-target="${id}"]`;
+  const rows = () => q(`[...${root}.querySelectorAll(".aitem .name")].map(n => n.textContent).join("|")`);
+  const item = (id) => `.aitem[data-target="${id}"]`;
+  const open = (id) => click(item(id));
+  const title = () => text(".detail h3");
   const typeName = (t) => q(`(() => { const i = ${root}.querySelector(".naming input"); i.value = ${JSON.stringify(t)}; i.dispatchEvent(new Event("input")); })()`);
   const add = async (name) => { await click(".new"); await typeName(name); await click(".naming .ok"); };
-  check("Off is always listed and cannot be renamed or deleted", (await rows()) === "Off" && !(await visible(`${row("off")} .rename`)) && !(await visible(`${row("off")} .delete`)), await rows());
+  check("Off is always listed, and cannot be renamed or deleted", (await rows()) === "Off" && (await title()) === "Off" && !(await visible(".detail .rename")) && !(await visible(".detail .delete")), await rows());
+  check("Off has buttons but no devices or actions", (await visible(".detail select")) && !(await visible(".detail ha-expansion-panel")) && !(await visible(".detail ha-entity-picker")));
   await click(".new"); await typeName(" "); await click(".naming .ok");
   check("a refused name shows why and keeps the field open", (await text(".naming .error")) === "An activity needs a name.");
   await typeName("Watch TV");
   await q(`${root}.querySelector(".naming input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }))`); await wait(60);
+  check("a new activity is opened", (await title()) === "Watch TV" && (await q(`${root}.querySelectorAll(".aitem.sel").length`)) === 1);
   await add("Music");
   check("new activities are listed before Off", (await rows()) === "Watch TV|Music|Off", await rows());
-  await click(`${row("music")} .rename`);
-  r = await q(`${root}.querySelector(".naming input").value`);
+  await click(".detail .rename");
+  r = await q(`${root}.querySelector(".detail .naming input").value`);
   await typeName("Radio"); await click(".naming .ok");
   let sent = await last();
-  check("Rename starts from the current name and keeps the id", r === "Music" && sent.activity_id === "music" && sent.name === "Radio" && (await rows()) === "Watch TV|Radio|Off", JSON.stringify([r, sent]));
+  check("Rename starts from the current name and keeps the id", r === "Music" && sent.activity_id === "music" && sent.name === "Radio" && (await rows()) === "Watch TV|Radio|Off" && (await title()) === "Radio", JSON.stringify([r, sent]));
 
   // ---- the devices of an activity ----
-  const devSel = (id) => `${root}.querySelector('${row(id)} ha-selector')`;
-  const setDevices = async (id, v) => { await q(`${devSel(id)}.dispatchEvent(new CustomEvent("value-changed", { detail: { value: ${JSON.stringify(v)} }, bubbles: true }))`); await wait(60); };
-  r = await q(`({ off: ${devSel("off")} === null, domains: ${devSel("music")}.selector.entity.filter.domain.join(), many: ${devSel("music")}.selector.entity.multiple, hass: !!${devSel("music")}.hass })`);
-  check("each activity has a device editor, and Off has none", r.off && r.many && r.hass && r.domains.startsWith("media_player,remote,switch"), JSON.stringify(r));
-  await q(`window.__sel = ${devSel("music")}`);
-  await setDevices("music", ["media_player.amp", "switch.tv"]);
+  const event = (el, name, detail) => q(`${el}.dispatchEvent(new CustomEvent("${name}", { detail: ${JSON.stringify(detail)}, bubbles: true }))`).then(() => wait(60));
+  const dev = (id) => `${root}.querySelector('.dev[data-device="${id}"]')`;
+  const devs = () => q(`[...${root}.querySelectorAll(".dev")].map(d => d.dataset.device).join()`);
+  const pickDevice = (el, value) => event(el, "value-changed", value ? { value } : {});
+  const addDevice = (value) => pickDevice(`${root}.querySelector(".part > ha-entity-picker")`, value);
+  const list = (s) => JSON.stringify(s.devices);
+  await addDevice("media_player.amp");
   sent = await last();
-  check("choosing devices saves them straight away", sent.type === "qlick/devices/set" && sent.activity_id === "music" && sent.devices.map((d) => d.entity_id).join() === "media_player.amp,switch.tv", JSON.stringify(sent));
-  check("the editor is kept when the tab is drawn again", await q(`window.__sel === ${devSel("music")} && window.__sel.isConnected`));
-  await q(`window.__refuse = true`); await setDevices("music", ["x"]); await q(`window.__refuse = false`);
-  check("refused devices show why and go back to the saved ones", (await text(".banner")).includes("entity ids") && (await q(`${devSel("music")}.value.join()`)) === "media_player.amp,switch.tv");
-  await remote("r1"); await remote("r2");
-  check("the devices are shown again when the remote is opened", (await q(`${devSel("music")}.value.join()`)) === "media_player.amp,switch.tv" && (await q(`${devSel("watch_tv")}.value.length`)) === 0);
-
-  check("devices can be dragged into another order", await q(`${devSel("music")}.selector.entity.reorder`));
+  check("adding a device saves it straight away", sent.type === "qlick/devices/set" && sent.activity_id === "music" && list(sent) === '[{"entity_id":"media_player.amp"}]' && (await devs()) === "media_player.amp", JSON.stringify(sent));
+  await addDevice("switch.tv");
+  r = await q(`(() => { const p = ${dev("switch.tv")}.querySelector("ha-entity-picker"); return { value: p.value, not: p.excludeEntities.join(), domains: p.includeDomains.join(), all: ${root}.querySelector(".part > ha-entity-picker").excludeEntities.join() }; })()`);
+  check("each device has a picker, and none can be chosen twice", r.value === "switch.tv" && r.not === "media_player.amp" && r.all === "media_player.amp,switch.tv" && r.domains.startsWith("media_player,remote,switch"), JSON.stringify(r));
+  check("the list shows the number of devices", (await text(item("music"))).includes("2 devices"), await text(item("music")));
+  await q(`window.__refuse = true`); await pickDevice(`${dev("switch.tv")}.querySelector("ha-entity-picker")`, "switch.x"); await q(`window.__refuse = false`);
+  check("a refused device shows why and goes back to the saved one", (await text(".banner")).includes("entity ids") && (await q(`${dev("switch.tv")}.querySelector("ha-entity-picker").value`)) === "switch.tv");
 
   // ---- when a device is ready ----
-  const ready = (d) => `${row("music")} .ready[data-device="${d}"]`;
-  const options = (d) => q(`[...${root}.querySelector('${ready(d)} select').options].map(o => o.value).join()`);
-  check("each device has a rule, at once by default, under its own name", (await text(`${ready("media_player.amp")} .dev`)) === "Amplifier" && (await q(`${root}.querySelector('${ready("media_player.amp")} select').value`)) === "at_once");
+  const when = (id) => `${dev(id)}.querySelector(".when")`;
+  const ms = `${dev("switch.tv")}.querySelector(".ms")`;
+  const options = (id) => q(`${when(id)}.options.map(o => o.value).join()`);
+  const delayed = (id) => q(`${dev(id)}.classList.contains("delayed")`);
+  check("a device is ready at once by default", (await q(`${when("media_player.amp")}.value`)) === "at_once" && !(await delayed("media_player.amp")));
   check("waiting for its state is only offered if the entity knows it", (await options("media_player.amp")) === "at_once,when_on,delay" && (await options("switch.tv")) === "at_once,delay");
-  await q(`${root}.querySelector('${ready("switch.tv")} select').focus()`);
-  await choose(`${ready("switch.tv")} select`, "delay");
+  await event(when("switch.tv"), "selected", { value: "delay" });
   sent = await last();
-  check("choosing a delay saves one to start from, and leaves the other device alone", JSON.stringify(sent.devices) === JSON.stringify([{ entity_id: "media_player.amp" }, { entity_id: "switch.tv", ready: 5000 }]), JSON.stringify(sent));
-  check("the field stays focused after it is saved", await q(`${root}.activeElement?.dataset.focus === "music/switch.tv"`));
-  const ms = `${root}.querySelector('${ready("switch.tv")} input')`;
-  const type = async (v) => { await q(`(() => { window.__ms = ${ms}; window.__ms.value = ${JSON.stringify(v)}; window.__ms.dispatchEvent(new Event("input")); })()`); const t = await text(`${ready("switch.tv")} .note`); await q(`window.__ms.dispatchEvent(new Event("change"))`); await wait(60); return t; };
-  r = await type("40250");
+  check("choosing a delay saves one to start from, and leaves the other device alone", list(sent) === '[{"entity_id":"media_player.amp","ready":"at_once"},{"entity_id":"switch.tv","ready":5000}]' && (await delayed("switch.tv")) && (await q(`${ms}.value`)) === 5000, list(sent));
+  let before = (await calls()).length;
+  await event(ms, "value-changed", { value: 40250 });
+  r = await text('.dev[data-device="switch.tv"] .seconds');
+  check("typing shows the seconds and saves nothing yet", r === "= 40.25 s" && (await calls()).length === before, r);
+  await q(`window.__row = ${dev("switch.tv")}`);
+  await event(ms, "focusout", {});
   sent = await last();
-  check("the milliseconds are shown in seconds and saved, without drawing the field again", r === "ms = 40.25 s" && sent.devices[1].ready === 40250 && await q(`window.__ms.isConnected`), JSON.stringify([r, sent]));
-  await type("");
-  check("a refused delay shows why and goes back to the saved one", (await text(".banner")).includes("300000") && (await q(`${ms}.value`)) === "40250");
-  await setDevices("music", ["switch.tv", "media_player.amp"]);
-  check("another order keeps the rules", (await q(`${ms}.value`)) === "40250");
+  check("leaving the field saves it, and the row stays", sent.devices[1].ready === 40250 && await q(`window.__row === ${dev("switch.tv")} && window.__row.isConnected`), list(sent));
+  before = (await calls()).length;
+  await event(ms, "focusout", {});
+  check("leaving it again saves nothing", (await calls()).length === before);
+  await event(ms, "value-changed", {}); await event(ms, "focusout", {});
+  check("a refused delay shows why and goes back to the saved one", (await text(".banner")).includes("300000") && (await q(`${ms}.value`)) === 40250);
+  await event(`${root}.querySelector("ha-sortable")`, "item-moved", { oldIndex: 1, newIndex: 0 });
+  check("dragging saves the new order with the rules", (await devs()) === "switch.tv,media_player.amp" && list(await last()) === '[{"entity_id":"switch.tv","ready":40250},{"entity_id":"media_player.amp","ready":"at_once"}]', list(await last()));
+  await pickDevice(`${dev("media_player.amp")}.querySelector("ha-entity-picker")`, "media_player.box");
+  check("another device can take one's place", (await devs()) === "switch.tv,media_player.box");
+  await pickDevice(`${dev("media_player.box")}.querySelector("ha-entity-picker")`);
+  check("clearing its picker removes a device", (await devs()) === "switch.tv" && list(await last()) === '[{"entity_id":"switch.tv","ready":40250}]');
+  await q(`(() => { const add = ${root}.querySelector(".part > ha-entity-picker"); for (const value of ["media_player.amp", "media_player.box"]) add.dispatchEvent(new CustomEvent("value-changed", { detail: { value } })); })()`); await wait(100);
+  check("two quick changes are both kept", (await devs()) === "switch.tv,media_player.amp,media_player.box", await devs());
+  await remote("r1"); await remote("r2"); await open("music");
+  check("the devices are shown again when the remote is opened", (await devs()) === "switch.tv,media_player.amp,media_player.box" && (await q(`${ms}.value`)) === 40250);
 
   // ---- what an activity runs when it starts and ends ----
-  const phase = (id, name) => `${row(id)} [data-phase="${name}"]`;
-  const phaseSel = `${root}.querySelector(".phasebox ha-selector")`;
-  const editPhase = (v) => q(`${phaseSel}.dispatchEvent(new CustomEvent("value-changed", { detail: { value: ${JSON.stringify(v)} }, bubbles: true }))`);
-  const phaseValue = () => q(`JSON.stringify(${phaseSel}.value)`);
-  check("both lists are closed at first, and Off has none", !(await visible(".phasebox")) && !(await visible(`${row("off")} .phases`)) && (await text(phase("music", "startup"))) === "When it starts: nothing" && (await text(phase("music", "shutdown"))) === "When it ends: nothing");
-  await click(phase("music", "startup"));
-  check("opening one shows the editor and the inputs of its devices", (await visible(".phasebox")) && (await q(`[...${root}.querySelectorAll(".shortcut option")].map(o => o.textContent).join()`)) === "Amplifier,CD,HDMI 1", await q(`[...${root}.querySelectorAll(".shortcut option")].map(o => o.textContent).join()`));
-  await editPhase([{ action: "x.y" }]);
-  await choose(".shortcut .input", "HDMI 1"); await click(".addinput");
+  const panel = (phase) => `${root}.querySelector('ha-expansion-panel[data-phase="${phase}"]')`;
+  const inPanel = (phase, sel) => `ha-expansion-panel[data-phase="${phase}"] ${sel}`;
+  const editPhase = (phase, v) => event(`${panel(phase)}.querySelector("ha-selector")`, "value-changed", { value: v });
+  const phaseValue = (phase) => q(`JSON.stringify(${panel(phase)}.querySelector("ha-selector").value)`);
+  const header = (phase) => q(`${panel(phase)}.header + ":" + (${panel(phase)}.secondary || "") + ":" + ${panel(phase)}.expanded`);
+  const haSelect = (sel) => `${root}.querySelector(".shortcut ${sel}")`;
+  check("an empty list starts closed", (await header("startup")) === "No actions::false" && (await header("shutdown")) === "No actions::false");
+  check("the inputs of its media players can be chosen", (await q(`${haSelect(".player")}.options.map(o => o.label).join() + ":" + ${haSelect(".input")}.options.map(o => o.value).join()`)) === "Amplifier,media_player.box:CD,HDMI 1");
+  await q(`window.__sel = ${panel("startup")}.querySelector("ha-selector")`);
+  await editPhase("startup", [{ action: "x.y" }]);
+  await event(haSelect(".input"), "selected", { value: "HDMI 1" }); await click(".addinput");
   const step = { action: "qlick.select_input", data: { entity_id: "media_player.amp", input: "HDMI 1" } };
-  check("Set input adds a step to the draft", (await phaseValue()) === JSON.stringify([{ action: "x.y" }, step]) && (await last()).type !== "qlick/activity_actions/set", await phaseValue());
-  await setDevices("music", ["switch.tv", "media_player.amp", "media_player.box"]);
-  check("changing something else keeps the draft", (await phaseValue()) === JSON.stringify([{ action: "x.y" }, step]) && (await text(".phasebox .row:last-child .note")) === "Unsaved changes.");
-  await choose(".shortcut .player", "media_player.box");
-  check("another media player offers its own inputs", (await q(`[...${root}.querySelector(".shortcut .input").options].map(o => o.value).join()`)) === "Net");
-  await click(".savephase");
+  const both = JSON.stringify([{ action: "x.y" }, step]);
+  check("Set input adds a step to the draft", (await phaseValue("startup")) === both && (await header("startup")) === "2 actions:unsaved changes:false" && (await last()).type !== "qlick/activity_actions/set", await header("startup"));
+  await editPhase("shutdown", [{ action: "z.z" }]);
+  await event(when("media_player.amp"), "selected", { value: "when_on" });
+  check("changing something else keeps both drafts and the editor", (await phaseValue("startup")) === both && (await phaseValue("shutdown")).includes("z.z") && await q(`window.__sel === ${panel("startup")}.querySelector("ha-selector") && window.__sel.isConnected`));
+  await event(haSelect(".player"), "selected", { value: "media_player.box" });
+  check("another media player offers its own inputs", (await q(`${haSelect(".input")}.options.map(o => o.value).join()`)) === "Net");
+  await click(inPanel("startup", ".savephase"));
   sent = await last();
-  check("Save saves the list", sent.type === "qlick/activity_actions/set" && sent.activity_id === "music" && sent.phase === "startup" && sent.actions.length === 2 && (await text(phase("music", "startup"))) === "When it starts: 2 steps" && (await text(".phasebox .row:last-child .note")) === "Saved.", JSON.stringify(sent));
-  await editPhase([{ action: "bad" }]); await click(".savephase");
-  check("a refused list shows why and stays unsaved", (await text(".phasebox .error")) === "not a valid action" && !(await visible(".banner")) && (await phaseValue()).includes("bad"));
+  check("Save saves only its own list", sent.type === "qlick/activity_actions/set" && sent.activity_id === "music" && sent.phase === "startup" && sent.actions.length === 2 && (await header("startup")) === "2 actions::false" && (await text(inPanel("startup", ".status"))) === "Saved." && (await header("shutdown")).includes("unsaved"), JSON.stringify(sent));
+  await editPhase("shutdown", [{ action: "bad" }]); await click(inPanel("shutdown", ".savephase"));
+  check("a refused list shows why and stays unsaved", (await text(inPanel("shutdown", ".error"))) === "not a valid action" && !(await visible(".banner")) && (await phaseValue("shutdown")).includes("bad"));
   await q(`window.__dialogs = []; window.__answers.confirm = false`);
-  await click(phase("music", "shutdown")); await tab("actions"); await choose("#remote", "r1");
-  check("leaving an unsaved list asks first", (await q(`window.__dialogs.length`)) === 3 && (await visible(".phasebox")) && (await phaseValue()).includes("bad") && (await q(`${root}.querySelector("#remote").value`)) === "r2");
-  await click(".revertphase");
-  check("Revert brings back the saved list", (await phaseValue()) === JSON.stringify([{ action: "x.y" }, step]) && (await q(`${root}.querySelector(".savephase").disabled`)) && (await text(".phasebox .error")) === "");
+  await open("watch_tv"); await tab("actions"); await choose("#remote", "r1"); await click(".new");
+  check("leaving an unsaved list asks first", (await q(`window.__dialogs.length`)) === 4 && (await title()) === "Radio" && (await phaseValue("shutdown")).includes("bad") && (await q(`${root}.querySelector("#remote").value`)) === "r2");
+  await click(inPanel("shutdown", ".revertphase"));
+  check("Revert brings back the saved list", (await phaseValue("shutdown")) === "[]" && (await q(`${root}.querySelector('${inPanel("shutdown", ".savephase")}').disabled`)) && (await text(inPanel("shutdown", ".error"))) === "");
   await q(`window.__answers.confirm = true`);
-  await click(phase("music", "shutdown"));
-  check("only one list is open, and the ending has no input shortcut", (await phaseValue()) === "[]" && (await q(`${root}.querySelectorAll(".phasebox").length`)) === 1 && !(await visible(".shortcut")));
-  await click(phase("music", "shutdown"));
-  check("clicking it again closes it", !(await visible(".phasebox")));
-  await click(phase("watch_tv", "startup"));
-  check("without media players there is no shortcut", (await visible(".phasebox")) && !(await visible(".shortcut")) && (await phaseValue()) === "[]");
-  await tab("actions"); await tab("activities");
-  check("another tab closes it", !(await visible(".phasebox")));
+  await open("watch_tv");
+  check("each activity has its own lists, and no shortcut without media players", (await title()) === "Watch TV" && (await header("startup")) === "No actions::false" && (await phaseValue("startup")) === "[]" && !(await visible(".shortcut")) && (await devs()) === "");
+  await open("music");
+  check("a list with actions starts open", (await header("startup")) === "2 actions::true" && (await header("shutdown")) === "No actions::false", await header("startup"));
+
+  // ---- a narrow screen shows the list or one activity ----
+  const seen = () => q(`["alist", "detail", "back"].filter(c => ${root}.querySelector("." + c).getClientRects().length).join()`);
+  check("a wide screen shows both", (await seen()) === "alist,detail", await seen());
+  await q(`window.__p.narrow = true`); await tab("actions"); await tab("activities");
+  r = await seen(); await open("music");
+  check("a narrow one starts with the list and opens an activity in its place", r === "alist" && (await seen()) === "detail,back", r);
+  await click(".back");
+  check("the way back shows the list again", (await seen()) === "alist");
+  await q(`window.__p.narrow = false`);
 
   // ---- switch buttons ----
-  const offered = (id) => q(`[...${root}.querySelector('${row(id)} select').options].map(o => o.value)`);
-  const shown = (id) => q(`[...${root}.querySelectorAll('${row(id)} .swbtn')].map(b => b.dataset.switch).join("|")`);
-  await choose(`${row("watch_tv")} select`, "num_1");
+  const chooser = ".detail .sw select";
+  const offered = async (id) => { await open(id); return q(`[...${root}.querySelector("${chooser}").options].map(o => o.value)`); };
+  const shown = async (id) => { await open(id); return q(`[...${root}.querySelectorAll(".detail .swbtn")].map(b => b.dataset.switch).join("|")`); };
+  const assign = async (id, button) => { await open(id); await choose(chooser, button); };
+  await assign("watch_tv", "num_1");
   sent = await last();
   check("adding a button saves it straight away", sent.type === "qlick/switch/set" && sent.target === "watch_tv" && sent.button === "num_1", JSON.stringify(sent));
-  await choose(`${row("watch_tv")} select`, "num_2");
+  await assign("watch_tv", "num_2");
   check("an activity can have several buttons", (await shown("watch_tv")) === "num_1|num_2" && (await shown("music")) === "", await shown("watch_tv"));
-  await choose(`${row("off")} select`, "off");
-  sent = await last();
+  await assign("off", "off");
+  sent = (await sets()).at(-1);
   check("Off is sent as null", sent.target === null && sent.button === "off" && (await shown("off")) === "off", JSON.stringify(sent));
   check("a button that switches already is not offered again", !(await offered("music")).includes("num_1") && !(await offered("watch_tv")).includes("num_1") && (await offered("music")).includes("num_3"));
-  check("a switch button without a trigger is marked", (await text(`${row("watch_tv")} .chip`)) === "no trigger");
-  await click(`${row("watch_tv")} [data-switch="num_2"] .remove`);
+  check("a switch button without a trigger is marked", (await shown("watch_tv")) && (await text(".detail .chip")) === "no trigger");
+  await open("watch_tv"); await click('.detail [data-switch="num_2"] .remove');
   sent = await last();
   check("removing a button clears only that switch", sent.type === "qlick/switch/clear" && sent.button === "num_2" && (await shown("watch_tv")) === "num_1" && (await offered("music")).includes("num_2"), JSON.stringify(sent));
-  await q(`window.__refuse = true`); await choose(`${row("music")} select`, "num_3"); await q(`window.__refuse = false`);
-  check("a refused switch shows why and changes nothing", (await text(".banner")) === "That activity does not exist." && (await shown("music")) === "" && (await q(`${root}.querySelector('${row("music")} select').value`)) === "");
+  await q(`window.__refuse = true`); await assign("music", "num_3"); await q(`window.__refuse = false`);
+  check("a refused switch shows why and changes nothing", (await text(".banner")) === "That activity does not exist." && (await shown("music")) === "" && (await q(`${root}.querySelector("${chooser}").value`)) === "");
   await state(`(c) => { c.r2.mappings.mute = { actions: { global: [{ action: "g.g" }] } }; }`); await remote("r1"); await remote("r2");
   await q(`window.__answers.confirm = false; window.__dialogs.length = 0`);
-  await choose(`${row("music")} select`, "mute");
-  r = await q(`({ d: window.__dialogs.join(), v: ${root}.querySelector('${row("music")} select').value })`);
+  await assign("music", "mute");
+  r = await q(`({ d: window.__dialogs.join(), v: ${root}.querySelector("${chooser}").value })`);
   check("adding a button with actions asks first; declining changes nothing", r.d.includes("Mute") && r.d.includes("Radio") && r.v === "" && (await state(`(c) => "actions" in c.r2.mappings.mute`)), JSON.stringify(r));
   await q(`window.__answers.confirm = true; window.__dialogs.length = 0`);
-  await choose(`${row("music")} select`, "play");
+  await assign("music", "play");
   check("adding a button without actions does not ask", (await q(`window.__dialogs.length`)) === 0 && (await shown("music")) === "play");
-  await click(`${row("music")} .remove`);
+  await click(".detail .remove");
   await tab("actions"); await pick("num_1");
   check("the button list says what a switch button does, in any scope", (await chips("num_1")) === ":switches to Watch TV|shared:no trigger", await chips("num_1"));
-  check("its editor explains it and offers no action editor", (await text(".switches")).includes("Switches to Watch TV, from any state") && !(await visible("section .row")) && (await q(`[...${root}.querySelectorAll("section ha-selector")].every(s => s.closest("[hidden]"))`)));
+  check("its editor explains it and offers no action editor", (await text(".switches")).includes("Switches to Watch TV, from any state") && !(await visible(".grid section .row")) && (await q(`[...${root}.querySelectorAll(".grid section ha-selector")].every(s => s.closest("[hidden]"))`)));
   await tab("triggers");
-  check("its trigger can still be edited", await visible("section .row"));
+  check("its trigger can still be edited", await visible(".grid section .row"));
   await tab("actions"); await click(".switches button");
-  check("the link goes to the Activities tab", await visible(".acts"));
+  check("the link opens the activity it switches to", (await visible(".acts")) && (await title()) === "Watch TV");
 
   // ---- an action per activity ----
   await tab("actions"); await pick("mute");
@@ -356,7 +386,7 @@ const check = (name, cond, extra = "") => {
   check("the scopes are global and the activities, without Off", r === "Global (except Off)|Watch TV|Radio", r);
   check("a set action without a trigger is marked", (await chips("mute")) === "bound:set|shared:no trigger", await chips("mute"));
   await choose("#scope", "watch_tv");
-  r = await text("section:nth-of-type(2)");
+  r = await text(".grid section:nth-of-type(2)");
   check("in an activity the action starts empty and says the global one runs", (await value("actions")) === "[]" && r.includes("Action in Watch TV") && r.includes("the global action runs"), r);
   check("the button list shows it uses the global action", (await chips("mute")).startsWith("shared:global"), await chips("mute"));
   await fire("actions", [{ action: "w.w" }]);
@@ -382,7 +412,7 @@ const check = (name, cond, extra = "") => {
   check("an action with problems gets a red label with an icon and its categories", r === "chip bad:bad action; missing device in action:1", r);
   await remote("r1"); await remote("r2"); // load the trigger set above
   await click(".banner.link");
-  check("clicking a trigger's problem opens it on the Triggers tab", (await visible("section")) && !(await visible("#scope")) && (await chips("mute")) === "bad:set", await chips("mute"));
+  check("clicking a trigger's problem opens it on the Triggers tab", (await visible(".grid section")) && !(await visible("#scope")) && (await chips("mute")) === "bad:set", await chips("mute"));
   await tab("activities");
   await q(`${root}.querySelectorAll(".banner.link")[1].click()`); await wait(80);
   r = await q(`({ scope: ${root}.querySelector("#scope")?.value, sel: ${root}.querySelector(".item.sel").dataset.button })`);
@@ -391,23 +421,23 @@ const check = (name, cond, extra = "") => {
   await pick("play");
   check("a problem of an activity's own actions names the activity", (await text(".banner.link")) === "Radio, when it ends: bad action", await text(".banner.link"));
   await click(".banner.link");
-  check("clicking it opens that list, which is marked", (await visible(".phasebox")) && (await q(`${root}.querySelector('${phase("music", "shutdown")}').matches('.bad[aria-expanded="true"]')`)));
+  check("clicking it opens that activity and list, which are marked", (await title()) === "Radio" && (await header("shutdown")) === "No actions:bad action:true" && (await q(`${root}.querySelector('${item("music")}').classList.contains("bad")`)), await header("shutdown"));
   await tab("actions");
   await state(`(c) => { c.r2.problems = []; }`); await pick("mute"); await pick("play");
   check("the red label goes once the problem is gone", (await chips("mute")) === "bound:set", await chips("mute"));
 
   // ---- deleting an activity ----
   await tab("activities");
-  await q(`window.__answers.confirm = false`); await click(`${row("watch_tv")} .delete`);
+  await q(`window.__answers.confirm = false`); await open("watch_tv"); await click(".detail .delete");
   r = await rows();
-  await q(`window.__answers.confirm = true`); await click(`${row("watch_tv")} .delete`);
+  await q(`window.__answers.confirm = true`); await open("watch_tv"); await click(".detail .delete");
   check("Delete asks first, then removes the activity", r === "Watch TV|Radio|Off" && (await rows()) === "Radio|Off", await rows());
   await tab("actions");
   r = await q(`${root}.querySelector("#scope").value`);
   check("its scope is gone and its button is an ordinary one again", r === "global" && (await chips("num_1")) === "", await chips("num_1"));
 
   // ---- buttons of the remote's own ----
-  const heads = () => q(`[...${root}.querySelectorAll("section h4")].map(x => x.textContent).join("|")`);
+  const heads = () => q(`[...${root}.querySelectorAll(".grid section h4")].map(x => x.textContent).join("|")`);
   const selected = () => q(`${root}.querySelector(".item.sel")?.dataset.button`);
   check("there is no New button outside the Triggers tab, and no empty heading", !(await visible(".newbutton")) && !(await heads()).includes("Added buttons"));
   await tab("triggers"); await pick("play");
@@ -438,7 +468,7 @@ const check = (name, cond, extra = "") => {
   await q(`window.__answers.confirm = false; window.__dialogs.length = 0`); await click(".etools .delete");
   r = { asked: await q(`window.__dialogs.join()`), still: await visible('.item[data-button="netflix"]') };
   await q(`window.__answers.confirm = true`); await click(".etools .delete");
-  check("Delete asks first, then removes the button", r.asked.includes("Films") && r.still && !(await visible('.item[data-button="netflix"]')) && !(await visible("section .row")), JSON.stringify(r));
+  check("Delete asks first, then removes the button", r.asked.includes("Films") && r.still && !(await visible('.item[data-button="netflix"]')) && !(await visible(".grid section .row")), JSON.stringify(r));
   await tab("actions");
 
   // ---- HAIR import ----

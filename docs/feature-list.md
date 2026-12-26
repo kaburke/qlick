@@ -32,7 +32,7 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 - Add a remote from Home Assistant’s device settings: choose a supported remote model, give the remote a name, and optionally an area. The remote then appears as a device.
 - Rename or delete a remote in the same place. Deleting a remote removes its configuration.
 - A Qlick entry in Home Assistant’s sidebar opens the setup panel. I choose a remote there, then configure it in three tabs:
-  - **Activities:** the activities and Off, with the buttons that switch to each, and each activity’s devices, startup actions and shutdown actions.
+  - **Activities:** a list of the activities and Off, and everything about the one I open: the buttons that switch to it, its devices, startup actions and shutdown actions.
   - **Actions:** the action list of each button, for the activity chosen under “Actions for”, or for “Global (except Off)”.
   - **Triggers:** the triggers of each button, and the import from HAIR.
 - Add, rename and delete a remote’s own buttons, for buttons that aren’t in its definition.
@@ -66,7 +66,7 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
   - when Home Assistant reports that it is on. Only offered if its entity knows its real state.
   - after a delay, in milliseconds
 - A device added to an activity starts with a copy of the setting it has in another activity of the same remote. The settings are not linked.
-- Edit the activity’s startup and shutdown actions, each a sequence of actions with optional delays. Both are optional, and the panel keeps them closed until I open them.
+- Edit the activity’s startup and shutdown actions, each a sequence of actions with optional delays. Both are optional. In the panel, a list with actions starts open and an empty one starts closed.
 - Above the startup actions, a shortcut adds a “Select input” step (section 7): I choose one of the activity’s devices and one of its inputs.
 
 ## 4. Remote cards

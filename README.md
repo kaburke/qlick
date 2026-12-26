@@ -17,7 +17,7 @@ Qlick uses only built-in Home Assistant features. It needs no other custom integ
 
 In the panel, choose a remote. It has three tabs:
 
-- **Activities**: the remote's activities and Off, the buttons that switch to each, the devices each activity turns on, and what it runs when it starts and ends. A change here is saved straight away, except for those actions.
+- **Activities**: a list of the remote's activities and Off. Open one to set the buttons that switch to it, the devices it turns on, and what it runs when it starts and ends. A change here is saved straight away, except for those actions.
 - **Actions**: what each button runs, for the activity chosen in **Actions for**, or for **Global (except Off)**.
 - **Triggers**: what counts as each button being pressed. It is the same in every activity. This is also where you add buttons of your own.
 
@@ -31,7 +31,7 @@ If your remote has buttons that Qlick doesn't list, such as the soft buttons on 
 
 ## Activities
 
-Create activities in the **Activities** tab, and add the buttons that switch to each one. A switch button does the same in every activity and in Off, and runs no actions. Making a button a switch button deletes its actions, so the panel asks first.
+Create activities in the **Activities** tab, and choose the buttons that start each one. A switch button does the same in every activity and in Off, and runs no actions. Making a button a switch button deletes its actions, so the panel asks first.
 
 Any other button runs the action set for the current activity, or else its global one.
 
@@ -65,7 +65,7 @@ Select input does nothing if the media player reports that it is already on that
 
 Give each activity the devices it needs, in the **Activities** tab. A device is a Home Assistant entity that can be turned on and off, such as a media player, a remote or a switch.
 
-- **Starting an activity** turns on its devices that aren't already on, in the order listed. Drag them to change it.
+- **Starting an activity** turns on its devices that aren't already on, in the order listed. Drag a device by its handle to change the order.
 - **Leaving an activity** turns off the devices the next one doesn't need, but only those Qlick turned on. A device that was already on is left alone.
 - **A device used by several remotes** is turned off only when no remote's current activity needs it.
 - **A command that fails, or takes longer than 10 seconds,** is written to the Home Assistant log, and the switch carries on. Qlick then doesn't count that device as turned on.
@@ -75,7 +75,7 @@ Give each activity the devices it needs, in the **Activities** tab. A device is 
 For each device, choose when it is **ready** after Qlick turned it on. The "When it starts" actions wait for that:
 
 - **at once**, which is what a device starts with.
-- **when Home Assistant reports it is on**. Only offered if the entity knows its real state. After 2 minutes Qlick stops waiting, writes it to the log and carries on.
+- **when it reports it's on**, according to Home Assistant. Only offered if the entity knows its real state. After 2 minutes Qlick stops waiting, writes it to the log and carries on.
 - **after a delay**, from 1 to 300000 milliseconds.
 
 All devices are waited for at the same time, and a device that was already on isn't waited for. A device you add to an activity starts with a copy of its setting in another activity of the same remote.
