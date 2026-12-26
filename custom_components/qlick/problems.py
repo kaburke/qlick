@@ -1,6 +1,7 @@
-"""What the setup panel reports as wrong with a button, in broad categories.
+"""What the setup panel reports as wrong, in broad categories.
 
-A problem says which button, whether it is the trigger or the action, and a category.
+A problem says what it is about and a category. It is about a button's trigger or action,
+or about an activity's startup or shutdown actions, and then it has no button.
 The details are in the editor, so the wording here stays short. Plain Python.
 
 Categories:
@@ -37,15 +38,21 @@ _TEXT = {
 }
 
 
-def split_where(where: str) -> tuple[str, str]:
-    """("trigger" | "action", button id) from "bindings.<button>" or "mappings.<scope>.<button>"."""
+def split_where(where: str) -> tuple[str, str | None]:
+    """What a problem is about and the button, if it is about one.
+
+    "bindings.<button>" is a trigger, "mappings.<scope>.<button>" an action, and
+    "activities.<activity>.<phase>" a startup or shutdown.
+    """
+    if where.startswith("activities."):
+        return where.rsplit(".", 1)[-1], None
     if where.startswith("bindings."):
         return "trigger", where.split(".", 1)[1]
     return "action", where.rsplit(".", 1)[-1]
 
 
 def scope_of(where: str) -> str | None:
-    """The scope of an action's problem; None for a trigger, which has no scope."""
+    """The scope or activity of a problem; None for a trigger, which has neither."""
     return None if where.startswith("bindings.") else where.split(".", 2)[1]
 
 
@@ -57,6 +64,6 @@ def make_problem(where: str, category: str, message: str = "") -> dict[str, Any]
         "kind": kind,
         "scope": scope_of(where),
         "category": category,
-        "text": _TEXT[category].format(kind=kind),
+        "text": _TEXT[category].format(kind=kind if button is not None else "action"),
         "message": message,
     }

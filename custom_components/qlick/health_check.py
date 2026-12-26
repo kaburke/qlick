@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any, Protocol
 
 from .configurator import Configurator
-from .executor import Executor, owner_for
+from .executor import Executor, owner_for, phase_owner_for
 from .listener import Listener
 from .problems import make_problem
 from .qlick_remote import QlickRemote
@@ -56,10 +56,18 @@ class QlickRemoteHealthCheck:
             if validated:
                 for category in self._references.missing_in_triggers(validated):
                     found.append(make_problem(f"bindings.{button}", category))
-        for button, lists in remote.action_lists().items():
-            for scope in lists:
-                script = self._executor.script(owner_for(remote.id, scope, button))
-                if script is not None:
-                    for category in self._references.missing_in_script(script):
-                        found.append(make_problem(f"mappings.{scope}.{button}", category))
+        owners = {
+            f"mappings.{scope}.{button}": owner_for(remote.id, scope, button)
+            for button, lists in remote.action_lists().items()
+            for scope in lists
+        } | {
+            f"activities.{activity.id}.{phase}": phase_owner_for(remote.id, activity.id, phase)
+            for activity in remote.activities()
+            for phase in activity.action_lists()
+        }
+        for where, owner in owners.items():
+            script = self._executor.script(owner)
+            if script is not None:
+                for category in self._references.missing_in_script(script):
+                    found.append(make_problem(where, category))
         return found

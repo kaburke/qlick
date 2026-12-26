@@ -11,7 +11,8 @@ that the list belongs to) and rebuilds it only when the list changes. Scripts
 run queued, so presses of one button run in the order tapped.
 
 A switch is run as a list of steps instead. One that fails, or takes longer than its
-time limit, does not stop the ones after it.
+time limit, does not stop the ones after it. A step that belongs to an owner, such as an
+activity's startup actions, uses the script kept for it.
 
 The adapter does the Home Assistant calls. It is passed in, so this class needs no
 Home Assistant code to be tested.
@@ -22,7 +23,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Iterable
+from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -38,18 +39,27 @@ class ActionAdapter(Protocol):
     async def unload_script(self, script: Any) -> None: ...
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Step:
-    """One step of a switch: an action list, and how many seconds it may take."""
+    """One step of a switch: an action list, and how many seconds it may take.
+
+    Two steps are never equal, so a step can be a key.
+    """
 
     name: str
     actions: list[dict[str, Any]]
+    owner: str | None = None
     time_limit: float | None = None
 
 
 def owner_for(remote_id: str, scope: str, button: str) -> str:
     """The key that one mapping's built script is kept under."""
     return f"{remote_id}/{scope}/{button}"
+
+
+def phase_owner_for(remote_id: str, activity_id: str, phase: str) -> str:
+    """The key for an activity's startup or shutdown actions. No button id has an "@"."""
+    return owner_for(remote_id, activity_id, f"@{phase}")
 
 
 def _fingerprint(actions: list[dict[str, Any]]) -> str:
@@ -80,20 +90,32 @@ class Executor:
         script = await self._ensure(owner, actions)
         await self._adapter.run_script(script, run_variables, context)
 
-    async def run_steps(self, steps: Iterable[Step], context: Any = None) -> list[Step]:
-        """Run every step in order, whatever happens to the others. Returns the failed ones."""
-        failed = []
-        for step in steps:
-            try:
-                async with asyncio.timeout(step.time_limit):
+    async def run_steps(
+        self, steps: Iterable[list[Step]], context: Any = None
+    ) -> AsyncIterator[tuple[Step, bool]]:
+        """Run steps in order, whatever happens to the others, and say which ones worked.
+
+        The steps that are in one list run at the same time.
+        """
+        for together in steps:
+            results = await asyncio.gather(*(self._run_step(step, context) for step in together))
+            for step, worked in zip(together, results, strict=True):
+                yield step, worked
+
+    async def _run_step(self, step: Step, context: Any) -> bool:
+        try:
+            async with asyncio.timeout(step.time_limit):
+                if step.owner is not None:
+                    await self.run(step.owner, step.actions, {}, context)
+                else:
                     await self._run_once(step, context)
-            except TimeoutError:
-                _LOGGER.warning("%s did not finish in time", step.name)
-                failed.append(step)
-            except Exception as err:  # noqa: BLE001 - the next steps still have to run
-                _LOGGER.warning("%s failed: %s", step.name, err)
-                failed.append(step)
-        return failed
+        except TimeoutError:
+            _LOGGER.warning("%s did not finish in time", step.name)
+            return False
+        except Exception as err:  # noqa: BLE001 - the next steps still have to run
+            _LOGGER.warning("%s failed: %s", step.name, err)
+            return False
+        return True
 
     async def _run_once(self, step: Step, context: Any) -> None:
         validated = await self._adapter.validate_actions(step.actions)

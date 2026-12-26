@@ -24,7 +24,7 @@ from typing import Any
 
 from .const import GLOBAL
 from .errors import ConfigError
-from .executor import Executor, owner_for
+from .executor import Executor, owner_for, phase_owner_for
 from .listener import Listener
 from .persistence import Persistence
 from .problems import make_problem
@@ -57,14 +57,28 @@ class Configurator:
             if not remote.has_button(button):
                 continue
             for scope, actions in lists.items():
-                try:
-                    await self._executor.validate(owner_for(remote.id, scope, button), actions)
-                except ConfigError as err:
-                    where = f"mappings.{scope}.{button}"
-                    _LOGGER.warning("Skipping %s: %s", where, err.message)
-                    problems[where] = {"category": "bad", "message": err.message}
+                owner = owner_for(remote.id, scope, button)
+                await self._build(owner, actions, f"mappings.{scope}.{button}", problems)
+        for activity in remote.activities():
+            for phase, actions in activity.action_lists().items():
+                owner = phase_owner_for(remote.id, activity.id, phase)
+                await self._build(owner, actions, f"activities.{activity.id}.{phase}", problems)
         problems.update(await self._listener.register(remote))
         self._problems[remote.id] = problems
+
+    async def _build(
+        self,
+        owner: str,
+        actions: list[dict[str, Any]],
+        where: str,
+        problems: dict[str, dict[str, str]],
+    ) -> None:
+        """Build one saved action list, or note why Home Assistant refuses it."""
+        try:
+            await self._executor.validate(owner, actions)
+        except ConfigError as err:
+            _LOGGER.warning("Skipping %s: %s", where, err.message)
+            problems[where] = {"category": "bad", "message": err.message}
 
     async def deactivate(self, remote_id: str) -> None:
         """Release everything a remote made live."""
@@ -159,11 +173,29 @@ class Configurator:
         self._persistence.save(remote.id, remote.to_saved())
 
     async def set_activity_devices(
-        self, remote: QlickRemote, activity_id: str, devices: list[str]
+        self, remote: QlickRemote, activity_id: str, devices: list[dict[str, Any]]
     ) -> None:
         """Set the devices an activity needs. Turns nothing on or off by itself."""
         remote.set_activity_devices(activity_id, devices)
         self._persistence.save(remote.id, remote.to_saved())
+
+    async def set_activity_actions(
+        self, remote: QlickRemote, activity_id: str, phase: str, actions: list[dict[str, Any]]
+    ) -> None:
+        """Set what runs when an activity starts or ends. An empty list clears it."""
+        remote.check_activity_actions(activity_id, phase, actions)
+        owner = phase_owner_for(remote.id, activity_id, phase)
+        if actions:
+            await self._executor.validate(owner, actions)
+        try:
+            remote.set_activity_actions(activity_id, phase, actions)
+        except ConfigError:  # the activity was deleted while Home Assistant was checking
+            await self._executor.discard(owner)
+            raise
+        self._persistence.save(remote.id, remote.to_saved())
+        self._clear(remote.id, f"activities.{activity_id}.{phase}")
+        if not actions:
+            await self._executor.discard(owner)
 
     async def delete_activity(self, remote: QlickRemote, activity_id: str) -> None:
         """Delete an activity, its action lists and the switches to it.
@@ -174,7 +206,8 @@ class Configurator:
         remote.delete_activity(activity_id)
         self._persistence.save(remote.id, remote.to_saved())
         problems = self._problems.get(remote.id, {})
-        for where in [w for w in problems if w.startswith(f"mappings.{activity_id}.")]:
+        gone = (f"mappings.{activity_id}.", f"activities.{activity_id}.")
+        for where in [w for w in problems if w.startswith(gone)]:
             del problems[where]
         await self._executor.discard_scope(remote.id, activity_id)
 

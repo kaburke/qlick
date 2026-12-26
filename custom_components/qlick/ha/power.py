@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-_UNKNOWN = ("unavailable", "unknown")
-_OFF = ("off", "standby")
+from ..const import OFF_STATES, UNKNOWN_STATES
 
 
 class HaPower:
@@ -20,6 +19,6 @@ class HaPower:
         An entity with `assumed_state` only guesses. Some infrared ones always say "on".
         """
         state = self._hass.states.get(device)
-        if state is None or state.state in _UNKNOWN or state.attributes.get("assumed_state"):
+        if state is None or state.state in UNKNOWN_STATES or state.attributes.get("assumed_state"):
             return None
-        return state.state not in _OFF
+        return state.state not in OFF_STATES

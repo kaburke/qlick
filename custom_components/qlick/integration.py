@@ -65,16 +65,17 @@ class Qlick:
         remote = QlickRemote(remote_id, definition, self.persistence.get(remote_id))
         self._remotes[remote_id] = remote
         if (current := remote.current_activity) is not None:
-            self.devices.restore(remote_id, current.devices)
+            self.devices.restore(remote_id, current.device_ids)
         await self.configurator.activate(remote)
         return remote
 
     async def async_remove_remote(self, remote_id: str) -> None:
-        """Stop a remote, once any switch has finished. Its saved configuration stays."""
+        """Stop a remote, and any switch in progress. Its saved configuration stays."""
         remote = self._remotes.pop(remote_id, None)
-        await self.configurator.deactivate(remote_id)
+        self.listener.unregister(remote_id)  # first, so no press starts another switch
         if remote is not None:
-            await self.coordinator.finish(remote)
+            await self.coordinator.cancel(remote)
+        await self.configurator.deactivate(remote_id)
         self.devices.release(remote_id)
 
     async def async_delete_remote_data(self, remote_id: str) -> None:

@@ -5,12 +5,12 @@ from types import SimpleNamespace
 
 import pytest
 from fakes import FakeAdapter, FakeStore, qlick_from, run
-from test_activities import remote_with
+from test_activities import needs, remote_with
 from test_model import tiny
 from test_runtime import GOOD, build
 from test_wiring import Connection, entry, hass_with
 
-from qlick import coordinator as coordinator_module
+from qlick import steps as steps_module
 from qlick import tracker as tracker_module
 from qlick import websocket_api
 from qlick.errors import ConfigError
@@ -31,7 +31,7 @@ async def home(adapter, *remote_ids, stored=None):
         remote = await q.async_add_remote(remote_id, "tiny")
         if not remote.activities():
             for name, devices in (("Watch", [TV, AMP]), ("Play", [AMP, BOX]), ("Idle", [])):
-                remote.set_activity_devices(remote.add_activity(name).id, devices)
+                remote.set_activity_devices(remote.add_activity(name).id, needs(*devices))
         remotes.append(remote)
     return q, *remotes
 
@@ -115,7 +115,7 @@ def test_switching_again_before_the_entities_have_caught_up(before, first, secon
         await q.coordinator.switch(remote, second)
         assert ran(adapter) == expected
         await q.coordinator.switch(remote, None)
-        assert sorted(ran(adapter)) == sorted(("off", d) for d in remote.activity(second).devices)
+        assert sorted(ran(adapter)) == sorted(("off", d) for d in remote.activity(second).device_ids)
 
     run(go())
 
@@ -167,7 +167,7 @@ def test_changing_the_current_activitys_devices_counts_from_the_next_switch():
         q, remote = await home(adapter, "r1")
         await q.coordinator.switch(remote, "watch")
         ran(adapter)
-        await q.configurator.set_activity_devices(remote, "watch", [AMP, BOX])
+        await q.configurator.set_activity_devices(remote, "watch", needs(AMP, BOX))
         assert ran(adapter) == []
         await q.coordinator.switch(remote, None)
         assert sorted(ran(adapter)) == [("off", TV), ("off", AMP)]
@@ -210,12 +210,12 @@ def test_a_remote_that_is_removed_no_longer_holds_its_devices():
 
 
 def test_a_failed_or_endless_step_does_not_stop_the_rest(monkeypatch, caplog):
-    monkeypatch.setattr(coordinator_module, "POWER_TIME_LIMIT", 0.01)
+    monkeypatch.setattr(steps_module, "POWER_TIME_LIMIT", 0.01)
 
     async def go():
         adapter = FakeAdapter()
         q, remote = await home(adapter, "r1")
-        remote.set_activity_devices("watch", [TV, AMP, BOX])
+        remote.set_activity_devices("watch", needs(TV, AMP, BOX))
         adapter.fail, adapter.hang = {TV}, {AMP}
         await q.coordinator.switch(remote, "watch")
         assert ran(adapter) == [("on", TV), ("on", AMP), ("on", BOX)]
@@ -230,12 +230,120 @@ def test_a_failed_or_endless_step_does_not_stop_the_rest(monkeypatch, caplog):
     run(go())
 
 
-def test_steps_report_which_failed_and_refused_ones_count():
+def test_steps_report_which_worked_and_refused_ones_count():
     adapter = FakeAdapter()
     steps = [Step("a", [{"action": "bad.x"}]), Step("b", GOOD), Step("c", [{"action": "x.boom"}])]
-    failed = run(Executor(adapter).run_steps(steps, "ctx"))
-    assert [s.name for s in failed] == ["a", "c"]
+
+    async def go():
+        found = Executor(adapter).run_steps([[steps[0]], [], steps[1:]], "ctx")
+        return [(step.name, worked) async for step, worked in found]
+
+    assert run(go()) == [("a", False), ("b", True), ("c", False)]
     assert adapter.scripts[0].runs == [({}, "ctx")]
+
+
+# -- waiting for devices, and the activities' own actions -------------------------------------
+
+
+def said(text):
+    return [{"action": "test.say", "data": {"text": text}}]
+
+
+async def with_actions(adapter):
+    """Watch and Play each say something when they start and when they end."""
+    q, remote = await home(adapter, "r1")
+    for activity in ("watch", "play"):
+        for phase in ("startup", "shutdown"):
+            await q.configurator.set_activity_actions(remote, activity, phase, said(f"{activity} {phase}"))
+    return q, remote
+
+
+def order(adapter):
+    """Everything that ran, as text, in order."""
+    found, adapter.done = adapter.done, []
+    return found
+
+
+def test_the_order_of_a_switch():
+    async def go():
+        adapter = off()
+        q, remote = await with_actions(adapter)
+        remote.set_activity_devices("play", [{"entity_id": AMP}, {"entity_id": BOX, "ready": 1500}])
+        await q.coordinator.switch(remote, "watch")
+        assert order(adapter) == [f"on {TV}", f"on {AMP}", "watch startup"]
+        await q.coordinator.switch(remote, "play")
+        assert order(adapter) == ["watch shutdown", f"off {TV}", f"on {BOX}", "delay 1500", "play startup"]
+        await q.coordinator.switch(remote, None)
+        assert order(adapter) == ["play shutdown", f"off {AMP}", f"off {BOX}"]
+
+    run(go())
+
+
+def test_failing_actions_do_not_stop_the_switch(caplog):
+    async def go():
+        adapter = off()
+        q, remote = await with_actions(adapter)
+        await q.configurator.set_activity_actions(remote, "watch", "startup", said("boom"))
+        await q.configurator.set_activity_actions(remote, "watch", "shutdown", said("boom"))
+        await q.coordinator.switch(remote, "watch")
+        assert remote.current_activity.id == "watch" and "The startup of Watch failed" in caplog.text
+        order(adapter)
+        await q.coordinator.switch(remote, "play")
+        assert remote.current_activity.id == "play" and "The shutdown of Watch failed" in caplog.text
+        assert order(adapter) == [f"off {TV}", f"on {BOX}", "play startup"]
+
+    run(go())
+
+
+def test_only_devices_just_turned_on_are_waited_for():
+    async def go():
+        adapter = off()
+        adapter.power[AMP] = True
+        q, remote = await home(adapter, "r1")
+        remote.set_activity_devices("watch", [{"entity_id": TV, "ready": 5}, {"entity_id": AMP, "ready": 7}])
+        await q.coordinator.switch(remote, "watch")
+        assert order(adapter) == [f"on {TV}", "delay 5"]
+
+    run(go())
+
+
+def test_devices_are_waited_for_together_and_one_that_never_comes_on_is_given_up(monkeypatch, caplog):
+    monkeypatch.setattr(steps_module, "READY_TIME_LIMIT", 0.01)
+
+    async def go():
+        adapter = off()
+        adapter.waits_forever = {TV}
+        q, remote = await home(adapter, "r1")
+        remote.set_activity_devices(
+            "watch", [{"entity_id": TV, "ready": "when_on"}, {"entity_id": AMP, "ready": "when_on"},
+                      {"entity_id": BOX, "ready": 5}])
+        await q.configurator.set_activity_actions(remote, "watch", "startup", said("hello"))
+        await q.coordinator.switch(remote, "watch")
+        assert order(adapter)[3:] == [f"wait {AMP}", "delay 5", "hello"]
+        assert f"Waiting for {TV} did not finish in time" in caplog.text
+        assert remote.current_activity.id == "watch"
+
+    run(go())
+
+
+def test_the_time_an_entity_has_to_catch_up_starts_again_when_the_device_is_ready(monkeypatch):
+    async def go(ready, fails):
+        now = [100.0]
+        monkeypatch.setattr(tracker_module.time, "monotonic", lambda: now[0])
+        adapter = off()
+        adapter.follow = False
+        adapter.fail = {TV} if fails else set()
+        adapter.on_wait = lambda: now.__setitem__(0, now[0] + 40)
+        q, remote = await home(adapter, "r1")
+        remote.set_activity_devices("watch", [{"entity_id": TV, "ready": ready}])
+        await q.coordinator.switch(remote, "watch")
+        ran(adapter)
+        await q.coordinator.switch(remote, None)
+        return ran(adapter)
+
+    assert run(go(40_000, False)) == [("off", TV)]
+    assert run(go(40_000, True)) == []
+    assert run(go("when_on", True)) == [("off", TV)]  # it reported that it is on
 
 
 # -- a switch is atomic -----------------------------------------------------------------------------
@@ -317,7 +425,7 @@ def test_an_unexpected_error_leaves_the_old_activity_and_working_buttons(monkeyp
         adapter = off()
         q, remote = await home(adapter, "r1")
 
-        async def breaks(*_args):
+        def breaks(*_args):
             raise RuntimeError("broken")
 
         monkeypatch.setattr(q.executor, "run_steps", breaks)
@@ -328,15 +436,41 @@ def test_an_unexpected_error_leaves_the_old_activity_and_working_buttons(monkeyp
     run(go())
 
 
-def test_removing_a_remote_waits_for_its_switch():
+def test_removing_a_remote_cancels_its_switches():
     async def go():
         adapter = off()
         q, remote = await home(adapter, "r1")
+        await q.coordinator.switch(remote, "idle")
+        remote.set_switch("a", "play")
         task = await started(adapter, q, remote, "watch")
+        waiting = asyncio.create_task(q.coordinator.press(remote, "a"))
+        await asyncio.sleep(0)
         await q.async_remove_remote("r1")
-        assert not remote.switching and remote.current_activity.id == "watch"
+        assert not remote.switching and remote.current_activity.id == "idle"
+        await task  # whoever asked for it gets no error
+        await waiting
+        assert ran(adapter) == [("on", TV)]
+        assert q.persistence.get("r1")["state"]["current_activity"] == "idle"
+        assert all(script.unloaded for script in adapter.scripts)
+
+    run(go())
+
+
+def test_a_reloaded_remote_knows_which_devices_were_turned_off():
+    async def go():
+        adapter = FakeAdapter()  # the entities cannot tell
+        q, remote = await home(adapter, "r1")
+        await q.coordinator.switch(remote, "watch")
+        adapter.hang = {BOX}
+        task = asyncio.create_task(q.coordinator.switch(remote, "play"))
+        while ("on", BOX) not in adapter.ran:
+            await asyncio.sleep(0)
+        remote = await q.async_add_remote("r1", "tiny")  # reloads it
         await task
-        assert q.persistence.get("r1")["state"]["current_activity"] == "watch"
+        assert remote.current_activity.id == "watch"
+        ran(adapter)
+        await q.coordinator.switch(remote, None)
+        assert ran(adapter) == [("off", AMP)]  # the TV is off already
 
     run(go())
 

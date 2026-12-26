@@ -63,7 +63,7 @@ const check = (name, cond, extra = "") => {
             return out();
           case "qlick/devices/set":
             if (window.__refuse) fail("Devices must be a list of entity ids.");
-            cfgs[msg.remote_id].activities.find((a) => a.id === msg.activity_id).devices = msg.devices.map((d) => ({ entity_id: d }));
+            cfgs[msg.remote_id].activities.find((a) => a.id === msg.activity_id).devices = msg.devices;
             return out();
           case "qlick/activity/delete": {
             const c = cfgs[msg.remote_id];
@@ -236,7 +236,7 @@ const check = (name, cond, extra = "") => {
   await q(`window.__sel = ${devSel("music")}`);
   await setDevices("music", ["media_player.amp", "switch.tv"]);
   sent = await last();
-  check("choosing devices saves them straight away", sent.type === "qlick/devices/set" && sent.activity_id === "music" && sent.devices.join() === "media_player.amp,switch.tv", JSON.stringify(sent));
+  check("choosing devices saves them straight away", sent.type === "qlick/devices/set" && sent.activity_id === "music" && sent.devices.map((d) => d.entity_id).join() === "media_player.amp,switch.tv", JSON.stringify(sent));
   check("the editor is kept when the tab is drawn again", await q(`window.__sel === ${devSel("music")} && window.__sel.isConnected`));
   await q(`window.__refuse = true`); await setDevices("music", ["x"]); await q(`window.__refuse = false`);
   check("refused devices show why and go back to the saved ones", (await text(".banner")).includes("entity ids") && (await q(`${devSel("music")}.value.join()`)) === "media_player.amp,switch.tv");

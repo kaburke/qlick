@@ -15,7 +15,7 @@ entities report their new state late.
 
 Nothing here is saved. After a restart, `restore` takes the devices of a remote's
 current activity to be on and turned on by Qlick, so that the next switch can turn
-them off.
+them off. When only the remote was reloaded, what is known about them still counts.
 """
 
 from __future__ import annotations
@@ -79,7 +79,8 @@ class DeviceTracker:
         """Pick up where a remote left off, at startup."""
         self._claims[remote_id] = tuple(devices)
         for device in self._claims[remote_id]:
-            self._reckon(device, True)
+            if device not in self._reckoned:
+                self._reckon(device, True)
 
     def release(self, remote_id: str) -> None:
         """Forget a remote that is no longer running. Its devices stay as they are."""

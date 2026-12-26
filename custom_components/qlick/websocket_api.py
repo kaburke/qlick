@@ -293,6 +293,32 @@ async def ws_devices_set(hass: HomeAssistant, connection: Any, msg: dict) -> Non
 
 
 @websocket_api.websocket_command(
+    {
+        "type": f"{DOMAIN}/activity_actions/set",
+        "remote_id": str,
+        "activity_id": str,
+        "phase": str,
+        "actions": list,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_activity_actions_set(hass: HomeAssistant, connection: Any, msg: dict) -> None:
+    if (found := _find(hass, connection, msg)) is not None:
+        qlick, remote, name = found
+        await _change(
+            qlick,
+            remote,
+            name,
+            connection,
+            msg,
+            lambda: qlick.configurator.set_activity_actions(
+                remote, msg["activity_id"], msg["phase"], msg["actions"]
+            ),
+        )
+
+
+@websocket_api.websocket_command(
     {"type": f"{DOMAIN}/activity/delete", "remote_id": str, "activity_id": str}
 )
 @websocket_api.require_admin
@@ -383,4 +409,5 @@ COMMANDS = (
     ws_activity_rename,
     ws_activity_delete,
     ws_devices_set,
+    ws_activity_actions_set,
 )

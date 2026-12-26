@@ -1,27 +1,63 @@
 """Activity: a named mode of one remote, such as "Watch TV".
 
-A data structure. It describes what the activity needs, such as the devices that have
-to be on, and knows nothing about the remote's buttons: what a button does in an
-activity is a mapping, and mappings belong to the QlickRemote.
+A data structure. It describes what the activity needs: the devices that have to be on,
+and what to run when it starts and when it ends. It knows nothing about the remote's
+buttons: what a button does in an activity is a mapping, and mappings belong to the
+QlickRemote.
 
-A device is a Home Assistant entity that can be turned on and off, kept by its entity
-id. Plain Python: nothing here imports Home Assistant.
+A device is a Home Assistant entity that can be turned on and off, kept by its entity id.
+Each one says when it is ready after Qlick has turned it on, because some equipment
+ignores commands while it starts.
+
+Saved form:
+
+    {
+      "id": "watch_tv", "name": "Watch TV",
+      "devices": [{"entity_id": "media_player.tv", "ready": "when_on"}, ...],
+      "startup": [<action>, ...], "shutdown": [<action>, ...]
+    }
 """
 
 from __future__ import annotations
 
+import copy
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
+from .mapping import ActionList, is_step_list
 from .names import clean_name, is_id
+
+# When a device is ready: one of these, or a number of milliseconds.
+AT_ONCE = "at_once"
+WHEN_ON = "when_on"  # when its entity reports that it is on
+MAX_READY_DELAY = 300_000
+
+# The two action lists of an activity.
+STARTUP = "startup"
+SHUTDOWN = "shutdown"
+PHASES = (STARTUP, SHUTDOWN)
 
 _ENTITY_ID = re.compile(r"[a-z0-9_]+\.[a-z0-9_]+")
 
 
-def is_device(value: Any) -> bool:
-    """Whether a value has the form of an entity id."""
+def is_entity_id(value: Any) -> bool:
     return isinstance(value, str) and _ENTITY_ID.fullmatch(value) is not None
+
+
+def is_ready_rule(value: Any) -> bool:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return 1 <= value <= MAX_READY_DELAY
+    return value in (AT_ONCE, WHEN_ON)
+
+
+@dataclass(frozen=True)
+class Device:
+    entity_id: str
+    ready: str | int = AT_ONCE
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"entity_id": self.entity_id, "ready": self.ready}
 
 
 @dataclass(frozen=True)
@@ -30,22 +66,43 @@ class Activity:
 
     id: str
     name: str
-    devices: tuple[str, ...] = ()
+    devices: tuple[Device, ...] = ()
+    startup: ActionList = field(default_factory=list)
+    shutdown: ActionList = field(default_factory=list)
+
+    @property
+    def device_ids(self) -> tuple[str, ...]:
+        return tuple(device.entity_id for device in self.devices)
+
+    def action_lists(self) -> dict[str, ActionList]:
+        """A copy of its action lists that are not empty, by phase."""
+        lists = {STARTUP: self.startup, SHUTDOWN: self.shutdown}
+        return {phase: copy.deepcopy(actions) for phase, actions in lists.items() if actions}
 
     def to_dict(self) -> dict[str, Any]:
         """The shape that is saved, and that the setup panel receives."""
         return {
             "id": self.id,
             "name": self.name,
-            "devices": [{"entity_id": device} for device in self.devices],
+            "devices": [device.to_dict() for device in self.devices],
+            STARTUP: copy.deepcopy(self.startup),
+            SHUTDOWN: copy.deepcopy(self.shutdown),
         }
 
 
-def _parse_devices(data: Any) -> tuple[str, ...]:
+def _parse_devices(data: Any) -> tuple[Device, ...]:
     """Read saved devices, leaving out any that cannot be used."""
-    items = data if isinstance(data, list) else []
-    ids = [item.get("entity_id") for item in items if isinstance(item, dict)]
-    return tuple(dict.fromkeys(i for i in ids if is_device(i)))
+    found: dict[str, Device] = {}
+    for item in data if isinstance(data, list) else []:
+        if isinstance(item, dict) and is_entity_id(item.get("entity_id")):
+            ready = item.get("ready")
+            device = Device(item["entity_id"], ready if is_ready_rule(ready) else AT_ONCE)
+            found.setdefault(device.entity_id, device)
+    return tuple(found.values())
+
+
+def _parse_actions(data: Any) -> ActionList:
+    return copy.deepcopy(data) if is_step_list(data) else []
 
 
 def parse_activities(data: Any) -> list[Activity]:
@@ -56,6 +113,12 @@ def parse_activities(data: Any) -> list[Activity]:
             continue
         activity_id, name = item.get("id"), clean_name(item.get("name"))
         if is_id(activity_id) and name:
-            devices = _parse_devices(item.get("devices"))
-            found.setdefault(activity_id, Activity(activity_id, name, devices))
+            activity = Activity(
+                activity_id,
+                name,
+                _parse_devices(item.get("devices")),
+                _parse_actions(item.get(STARTUP)),
+                _parse_actions(item.get(SHUTDOWN)),
+            )
+            found.setdefault(activity_id, activity)
     return list(found.values())

@@ -14,10 +14,9 @@ shows them.
 Saved form (one per remote):
 
     {
-      "version": 4,
+      "version": 5,
       "buttons": [{"id": "netflix", "label": "Netflix"}, ...],
-      "activities": [{"id": "watch_tv", "name": "Watch TV",
-                      "devices": [{"entity_id": "media_player.tv"}, ...]}, ...],
+      "activities": [<see activity.py>, ...],
       "bindings": {"vol_up": [<trigger in the editor's format>, ...]},
       "mappings": {"vol_up": {"actions": {"global": [<action>, ...]}},
                    "tv": {"switch": "watch_tv"}},
@@ -38,7 +37,16 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
-from .activity import Activity, is_device, parse_activities
+from .activity import (
+    AT_ONCE,
+    MAX_READY_DELAY,
+    PHASES,
+    Activity,
+    Device,
+    is_entity_id,
+    is_ready_rule,
+    parse_activities,
+)
 from .const import GLOBAL, STORAGE_VERSION
 from .definition import Button, Group, RemoteDefinition
 from .errors import ConfigError
@@ -304,15 +312,43 @@ class QlickRemote:
         self._activities = [changed if a.id == changed.id else a for a in self._activities]
 
     def check_activity_devices(self, activity_id: Any, devices: Any) -> Activity:
-        """The activity as it would be with these devices, each one once."""
+        """The activity as it would be with these devices, each one once.
+
+        One that does not say when it is ready keeps what it has in this activity, or
+        else starts with a copy of what it has in another one.
+        """
         activity = self._check_activity(activity_id)
-        if not isinstance(devices, list) or not all(is_device(d) for d in devices):
+        if not is_step_list(devices) or not all(is_entity_id(d.get("entity_id")) for d in devices):
             raise ConfigError("Devices must be a list of entity ids.")
-        return replace(activity, devices=tuple(dict.fromkeys(devices)))
+        others = (a for a in self._activities if a.id != activity.id)
+        known: dict[str, str | int] = {}
+        for device in (d for a in (activity, *others) for d in a.devices):
+            known.setdefault(device.entity_id, device.ready)
+        found: dict[str, Device] = {}
+        for device in devices:
+            entity_id = device["entity_id"]
+            ready = device.get("ready", known.get(entity_id, AT_ONCE))
+            if not is_ready_rule(ready):
+                raise ConfigError(f"The delay must be from 1 to {MAX_READY_DELAY} milliseconds.")
+            found.setdefault(entity_id, Device(entity_id, ready))
+        return replace(activity, devices=tuple(found.values()))
 
     def set_activity_devices(self, activity_id: Any, devices: Any) -> None:
         """Set the devices an activity needs. It counts from the next switch."""
         self._replace_activity(self.check_activity_devices(activity_id, devices))
+
+    def check_activity_actions(self, activity_id: Any, phase: Any, actions: Any) -> Activity:
+        """The activity as it would be with this startup or shutdown."""
+        activity = self._check_activity(activity_id)
+        if phase not in PHASES:
+            raise ConfigError("Actions belong to the startup or the shutdown.", str(phase))
+        if not is_step_list(actions):
+            raise ConfigError("Actions must be a list of steps.")
+        return replace(activity, **{phase: copy.deepcopy(actions)})
+
+    def set_activity_actions(self, activity_id: Any, phase: Any, actions: Any) -> None:
+        """Set what runs when an activity starts or ends. An empty list clears it."""
+        self._replace_activity(self.check_activity_actions(activity_id, phase, actions))
 
     def check_delete_activity(self, activity_id: Any) -> Activity:
         """The current activity is refused: the remote has to switch to Off first."""

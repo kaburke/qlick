@@ -7,7 +7,7 @@ touches this file, so removing a remote must delete its section here.
 The store is passed in, so this class needs no Home Assistant code to be tested.
 Anything with `async_load`, `async_delay_save` and `async_save` works.
 
-    {"version": 4, "remotes": {"<remote id>": <that QlickRemote's saved form>}}
+    {"version": 5, "remotes": {"<remote id>": <that QlickRemote's saved form>}}
 """
 
 from __future__ import annotations
@@ -38,6 +38,8 @@ def migrate(old_version: int, data: dict[str, Any]) -> dict[str, Any]:
     Version 2: each remote also has a list of activities.
     Version 3: mappings are kept by button, and a switch has no scope.
     Version 4: each activity also has a list of devices.
+    Version 5: each device also says when it is ready, and each activity has startup and
+    shutdown actions.
     """
     if old_version > STORAGE_VERSION:
         raise ConfigError(
@@ -52,14 +54,24 @@ def migrate(old_version: int, data: dict[str, Any]) -> dict[str, Any]:
             remote.setdefault("activities", [])
         if old_version < 3:
             remote["mappings"] = _mappings_by_button(remote)
-        if old_version < 4:
+        if old_version < 5:
             activities = remote.get("activities")
             for activity in activities if isinstance(activities, list) else ():
                 if isinstance(activity, dict):
-                    activity.setdefault("devices", [])
+                    _complete_activity(activity)
             remote["version"] = STORAGE_VERSION
     data["version"] = STORAGE_VERSION
     return data
+
+
+def _complete_activity(activity: dict[str, Any]) -> None:
+    """Add what versions 4 and 5 brought to an activity."""
+    for key in ("devices", "startup", "shutdown"):
+        activity.setdefault(key, [])
+    devices = activity["devices"]
+    for device in devices if isinstance(devices, list) else ():
+        if isinstance(device, dict):
+            device.setdefault("ready", "at_once")
 
 
 def _mappings_by_button(remote: dict[str, Any]) -> dict[str, Any]:

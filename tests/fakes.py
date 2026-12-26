@@ -65,6 +65,9 @@ class FakeAdapter:
         self.ran = []  # ("on" or "off", device), in order
         self.hang = set()  # devices whose commands never finish
         self.fail = set()  # devices whose commands fail
+        self.waits_forever = set()  # devices that never report that they are on
+        self.on_wait = lambda: None
+        self.done = []  # everything that ran, as text
 
     def is_on(self, device):
         return self.power.get(device)
@@ -93,6 +96,10 @@ class FakeAdapter:
     async def run_script(self, script, run_variables, context):
         for action in script.actions:
             await self._power(action)
+            await self._wait(action)
+            if text := action.get("data", {}).get("text"):
+                if text != "boom":
+                    self.done.append(text)
         await script.async_run(run_variables, context)
 
     async def _power(self, action):
@@ -101,6 +108,7 @@ class FakeAdapter:
         if device is None:
             return
         self.ran.append((verb, device))
+        self.done.append(f"{verb} {device}")
         await asyncio.sleep(0)
         if device in self.hang:
             await asyncio.Event().wait()
@@ -108,6 +116,18 @@ class FakeAdapter:
             raise RuntimeError("the command failed")
         if self.follow and device in self.power:
             self.power[device] = verb == "on"
+
+    async def _wait(self, action):
+        if "delay" in action:
+            self.done.append(f"delay {action['delay']['milliseconds']}")
+        elif "wait_template" in action:
+            device = action["wait_template"].split("'")[1]
+            if device in self.waits_forever:
+                await asyncio.Event().wait()
+            self.done.append(f"wait {device}")
+        else:
+            return
+        self.on_wait()
 
     async def unload_script(self, script):
         script.unloaded = True

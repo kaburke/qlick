@@ -599,7 +599,7 @@ class QlickPanel extends HTMLElement {
     let el = this._deviceSels.get(activity.id);
     if (!el) {
       el = this._makeSelector("Devices to turn on", { entity: { multiple: true, filter: { domain: DEVICE_DOMAINS } } },
-        (value) => this._change({ type: "qlick/devices/set", activity_id: activity.id, devices: value }));
+        (value) => this._change({ type: "qlick/devices/set", activity_id: activity.id, devices: value.map((id) => ({ entity_id: id })) }));
       this._deviceSels.set(activity.id, el);
     }
     const saved = (activity.devices || []).map((d) => d.entity_id);
