@@ -1,11 +1,12 @@
 /* Qlick setup panel.
  * Plain JavaScript, no build step. A page in Home Assistant's sidebar: choose a
  * remote, then one of three tabs. Activities: what the remote can switch to, the
- * buttons that do it, and the devices each activity needs. Actions: what each button does, in one activity or globally.
- * Triggers: what counts as a press, which is the same in every activity, and the
- * buttons you add to the remote yourself. The trigger
- * and action editors are Home Assistant's own (ha-selector). Triggers and actions are
- * saved when you press Save; the Activities tab saves each change as you make it.
+ * buttons that do it, the devices each activity needs, and what runs when it starts and
+ * ends. Actions: what each button does, in one activity or globally. Triggers: what
+ * counts as a press, which is the same in every activity, and the buttons you add to
+ * the remote yourself. The trigger and action editors are Home Assistant's own
+ * (ha-selector). Triggers and actions are saved when you press Save; everything else in
+ * the Activities tab is saved as you change it.
  */
 
 const TAG = "qlick-panel";
@@ -14,6 +15,12 @@ const GLOBAL_NAME = "Global (except Off)";
 const TABS = [["activities", "Activities"], ["actions", "Actions"], ["triggers", "Triggers"]];
 // The kinds of entity an activity can turn on and off.
 const DEVICE_DOMAINS = ["media_player", "remote", "switch", "input_boolean", "light", "fan", "climate", "humidifier"];
+// The two action lists of an activity: when each runs, and what to say about it.
+const PHASES = {
+  startup: ["When it starts", "Runs last, once the devices are on and ready."],
+  shutdown: ["When it ends", "Runs first, before any device is turned off."],
+};
+const FIRST_DELAY = 5000; // ms; what a delay starts from when you choose it
 const LAST_REMOTE_KEY = "qlick.lastRemote";
 
 const STYLE = `
@@ -50,6 +57,14 @@ const STYLE = `
     background: color-mix(in srgb, var(--primary-color) 20%, transparent); }
   .swbtn .remove { background: none; color: inherit; padding: 0 6px; font-size: 1.1em; line-height: 1.2; }
   .arow .devices { flex: 1 1 100%; max-width: 560px; }
+  .ready { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+  .ready .dev { flex: 1; min-width: 140px; overflow-wrap: anywhere; }
+  .arow .ready input { width: 90px; min-width: 0; flex: none; }
+  .phases { flex: 1 1 100%; display: flex; gap: 8px; flex-wrap: wrap; }
+  .phases .bad { color: var(--error-color, #db4437); }
+  .phases [aria-expanded="true"] { outline: 2px solid var(--primary-color); }
+  .phasebox { flex: 1 1 100%; min-width: 0; padding: 12px; box-sizing: border-box; border: 1px solid var(--divider-color); border-radius: 8px; }
+  .phasebox .row { margin: 8px 0; }
   .arow .tools { display: flex; gap: 8px; min-width: 176px; }
   .card { background: var(--card-background-color); border-radius: 12px; padding: 16px;
           box-shadow: var(--ha-card-box-shadow, none); border: 1px solid var(--divider-color); }
@@ -147,6 +162,7 @@ class QlickPanel extends HTMLElement {
     this._scope = GLOBAL;
     this._naming = null;
     this._deviceSels = new Map(); // the device editor of each activity, by its id
+    this._open = null; // the startup or shutdown being edited: see _openPhase
   }
 
   set hass(hass) {
@@ -155,7 +171,7 @@ class QlickPanel extends HTMLElement {
       this._built = true;
       this._build();
     }
-    for (const el of [this._trigSel, this._actSel, this._menu, ...this._deviceSels.values()]) if (el) el.hass = hass;
+    for (const el of [this._trigSel, this._actSel, this._phaseSel, this._menu, ...this._deviceSels.values()]) if (el) el.hass = hass;
   }
 
   set narrow(value) {
@@ -174,6 +190,14 @@ class QlickPanel extends HTMLElement {
   // -- state helpers ---------------------------------------------------------
 
   _dirty() {
+    return this._buttonDirty() || this._phaseDirty();
+  }
+
+  _phaseDirty() {
+    return !!this._open && !same(this._open.draft, this._open.saved);
+  }
+
+  _buttonDirty() {
     return !same(this._draft.triggers, this._saved.triggers) || !same(this._draft.actions, this._saved.actions);
   }
 
@@ -268,6 +292,7 @@ class QlickPanel extends HTMLElement {
     this._actSel = this._makeDraftSelector("Action", { action: {} }, "actions");
     e.trigHold.append(this._trigSel);
     e.actHold.append(this._actSel);
+    this._phaseSel = this._makeSelector("Actions", { action: {} }, (value) => this._editPhase(value));
     await this._loadRemotes();
   }
 
@@ -389,6 +414,7 @@ class QlickPanel extends HTMLElement {
     }
     this._remoteId = id;
     this._deviceSels.clear();
+    this._open = null;
     this._closeImport();
     remember(id);
     this._button = null;
@@ -593,18 +619,63 @@ class QlickPanel extends HTMLElement {
     return !!mapping && Object.hasOwn(mapping, "switch");
   }
 
+  _activity(id) {
+    return this._activities().find((a) => a.id === id);
+  }
+
+  _state(entityId) {
+    return this._hass.states?.[entityId];
+  }
+
+  _entityName(entityId) {
+    return this._state(entityId)?.attributes?.friendly_name || entityId;
+  }
+
   // The editor of an activity's devices. It is kept, so that it does not lose its place
-  // when the tab is drawn again.
+  // when the tab is drawn again. The order is the order they are turned on.
   _devicesOf(activity) {
     let el = this._deviceSels.get(activity.id);
     if (!el) {
-      el = this._makeSelector("Devices to turn on", { entity: { multiple: true, filter: { domain: DEVICE_DOMAINS } } },
+      el = this._makeSelector("Devices to turn on", { entity: { multiple: true, reorder: true, filter: { domain: DEVICE_DOMAINS } } },
         (value) => this._change({ type: "qlick/devices/set", activity_id: activity.id, devices: value.map((id) => ({ entity_id: id })) }));
       this._deviceSels.set(activity.id, el);
     }
     const saved = (activity.devices || []).map((d) => d.entity_id);
     if (!same(el.value, saved)) el.value = saved;
-    return h("span", { class: "devices" }, el);
+    return h("div", { class: "devices" }, el,
+      saved.length ? h("h4", {}, "After Qlick turned it on, a device is ready") : null,
+      (activity.devices || []).map((d) => this._readyRow(activity.id, d)));
+  }
+
+  // When one device is ready after being turned on.
+  _readyRow(activityId, { entity_id: entityId, ready = "at_once" }) {
+    const name = this._entityName(entityId);
+    const state = this._state(entityId);
+    const reports = !!state && !state.attributes?.assumed_state;
+    const delayed = typeof ready === "number";
+    const select = h("select", { "data-focus": `${activityId}/${entityId}`, "aria-label": `When ${name} is ready`,
+      onChange: (ev) => this._setReady(activityId, entityId, ev.target.value === "delay" ? FIRST_DELAY : ev.target.value) },
+      h("option", { value: "at_once" }, "at once"),
+      reports || ready === "when_on" ? h("option", { value: "when_on" }, "when Home Assistant reports it is on") : null,
+      h("option", { value: "delay" }, "after a delay"));
+    select.value = delayed ? "delay" : ready;
+    const seconds = h("span", { class: "note" });
+    const show = (ms) => { seconds.textContent = `ms = ${ms / 1000} s`; };
+    if (delayed) show(ready);
+    return h("div", { class: "ready", "data-device": entityId },
+      h("span", { class: "dev" }, name), select,
+      delayed ? h("input", { type: "number", min: 1, max: 300000, step: 1, value: ready, "aria-label": `Delay for ${name} in milliseconds`,
+        onInput: (ev) => show(Number(ev.target.value)),
+        onChange: (ev) => this._setReady(activityId, entityId, Number(ev.target.value), false) }) : null,
+      delayed ? seconds : null);
+  }
+
+  // The devices that are not changed are sent without a rule, so they keep theirs.
+  _setReady(activityId, entityId, ready, redraw = true) {
+    const devices = this._activity(activityId).devices.map((d) => ({
+      entity_id: d.entity_id, ...(d.entity_id === entityId ? { ready } : {}),
+    }));
+    return this._change({ type: "qlick/devices/set", activity_id: activityId, devices }, redraw);
   }
 
   _label(button) {
@@ -621,15 +692,115 @@ class QlickPanel extends HTMLElement {
     return this._change({ type: "qlick/switch/set", button, target });
   }
 
-  // Save one change made in the Activities tab.
-  async _change(msg) {
+  // Save one change made in the Activities tab. A field that already shows its new value
+  // does not need a redraw, which would take away what the user is about to click.
+  async _change(msg, redraw = true) {
+    let ok = false;
     if (!this._busy) {
       this._busy = true;
-      await this._call(msg);
+      ok = await this._call(msg);
       this._busy = false;
       this._loadDraft();
     }
+    if (redraw || !ok) this._renderAll();
+  }
+
+  // -- what an activity runs when it starts and ends --------------------------------
+
+  // Open the editor of one action list. Only one is open at a time.
+  _openPhase({ activity, phase }) {
+    const saved = copy(this._activity(activity)?.[phase]);
+    this._open = { activity, phase, saved, draft: copy(saved), error: "", status: "", player: "", input: "" };
+    this._phaseSel.value = this._open.draft;
+  }
+
+  _editPhase(actions) {
+    if (!this._open) return;
+    Object.assign(this._open, { draft: actions, status: "" });
+    this._phaseSel.value = actions;
+    this._renderPhaseState();
+  }
+
+  async _savePhase() {
+    const open = this._open;
+    if (!open || this._busy) return;
+    this._busy = true;
+    this._renderPhaseState();
+    const actions = copy(open.draft);
+    const ok = await this._call({ type: "qlick/activity_actions/set", activity_id: open.activity, phase: open.phase, actions });
+    this._busy = false;
+    open.error = ok ? "" : this._errors.general;
+    if (ok) Object.assign(open, { saved: actions, status: "Saved." });
+    else this._setGeneral("");
     this._renderAll();
+  }
+
+  _phasesOf(activity) {
+    const isOpen = (phase) => this._open?.activity === activity.id && this._open.phase === phase;
+    const buttons = Object.entries(PHASES).map(([phase, [title]]) => {
+      const steps = activity[phase]?.length || 0;
+      const problems = (this._cfg.problems || []).filter((p) => p.where === `activities.${activity.id}.${phase}`);
+      return h("button", { class: `secondary ${problems.length ? "bad" : ""}`.trim(), "data-phase": phase, "data-focus": `${activity.id}/${phase}`,
+        "aria-expanded": String(isOpen(phase)), title: problems.map((p) => p.text).join("; "),
+        onClick: () => this._goTo({ open: isOpen(phase) ? null : { activity: activity.id, phase } }) },
+        `${title}: ${steps ? `${steps} step${steps === 1 ? "" : "s"}` : "nothing"}`);
+    });
+    return [
+      h("div", { class: "phases" }, buttons),
+      this._open?.activity === activity.id ? this._phaseBox(activity) : null,
+    ];
+  }
+
+  _phaseBox(activity) {
+    const [title, note] = PHASES[this._open.phase];
+    this._phaseEls = {
+      error: h("div", { class: "error" }),
+      save: h("button", { class: "savephase", onClick: () => this._savePhase() }, "Save"),
+      revert: h("button", { class: "secondary revertphase", onClick: () => { this._openPhase(this._open); this._renderPhaseState(); } }, "Revert"),
+      status: h("span", { class: "note" }),
+    };
+    const { error, save, revert, status } = this._phaseEls;
+    this._renderPhaseState();
+    return h("div", { class: "phasebox" },
+      h("h4", {}, title), h("div", { class: "note" }, note),
+      this._open.phase === "startup" ? this._inputShortcut(activity) : null,
+      this._phaseSel, error, h("div", { class: "row" }, save, revert, status));
+  }
+
+  _renderPhaseState() {
+    if (!this._open || !this._phaseEls) return;
+    const { error, save, revert, status } = this._phaseEls;
+    const dirty = this._phaseDirty();
+    error.textContent = this._open.error;
+    save.disabled = revert.disabled = !dirty || this._busy;
+    status.textContent = this._busy ? "Saving..." : dirty ? "Unsaved changes." : this._open.status;
+  }
+
+  // Adds a "Select input" step, from the inputs that the activity's devices list.
+  _inputShortcut(activity) {
+    const open = this._open;
+    const inputs = (id) => this._state(id)?.attributes?.source_list || [];
+    const ids = (activity.devices || []).map((d) => d.entity_id).filter((id) => id.startsWith("media_player."));
+    const players = ids.filter((id) => inputs(id).length);
+    if (!players.length) {
+      return ids.length ? h("div", { class: "note" }, "No media player here lists its inputs now, so there are none to choose from. Some only do while they are on.") : null;
+    }
+    if (!players.includes(open.player)) open.player = players[0];
+    const player = h("select", { class: "player", "aria-label": "Media player",
+      onChange: (ev) => { open.player = ev.target.value; fill(); } },
+      players.map((id) => h("option", { value: id }, this._entityName(id))));
+    player.value = open.player;
+    const input = h("select", { class: "input", "aria-label": "Input", onChange: (ev) => { open.input = ev.target.value; } });
+    const fill = () => {
+      const names = inputs(open.player);
+      if (!names.includes(open.input)) open.input = names[0];
+      input.replaceChildren(...names.map((name) => h("option", { value: name }, name)));
+      input.value = open.input;
+    };
+    fill();
+    return h("div", { class: "row shortcut" }, h("span", {}, "Set input:"), player, input,
+      h("button", { class: "secondary addinput", onClick: () => this._editPhase([...open.draft,
+        { action: "qlick.select_input", data: { entity_id: open.player, input: open.input } }]) }, "Add"));
   }
 
   // Start naming a new activity or button (no id), or renaming an existing one.
@@ -708,6 +879,7 @@ class QlickPanel extends HTMLElement {
     const ok = await this._call({ type: "qlick/activity/delete", activity_id: activity.id });
     this._busy = false;
     if (ok && this._scope === activity.id) this._scope = GLOBAL;
+    if (ok && this._open?.activity === activity.id) this._open = null;
     this._loadDraft();
     this._renderAll();
   }
@@ -729,10 +901,11 @@ class QlickPanel extends HTMLElement {
     return this._goTo({ button: id });
   }
 
-  // Every change of tab, button or scope comes through here, so an unsaved edit is
-  // never dropped without asking.
-  async _goTo({ tab = this._tab, button = this._button, scope = this._scope }) {
-    const moves = tab !== this._tab || button !== this._button || scope !== this._scope;
+  // Every change of tab, button, scope or open editor comes through here, so an unsaved
+  // edit is never dropped without asking.
+  async _goTo({ tab = this._tab, button = this._button, scope = this._scope, open = tab === this._tab ? this._open : null }) {
+    const moves = tab !== this._tab || button !== this._button || scope !== this._scope
+      || open?.activity !== this._open?.activity || open?.phase !== this._open?.phase;
     if (moves && !this._canLeave()) {
       this._renderBar();
       return;
@@ -745,6 +918,8 @@ class QlickPanel extends HTMLElement {
       this._button = button;
       this._scope = scope;
       this._loadDraft();
+      if (open) this._openPhase(open);
+      else this._open = null;
     }
     this._renderAll();
   }
@@ -843,14 +1018,16 @@ class QlickPanel extends HTMLElement {
   _renderActivities() {
     const box = this._els.acts;
     const naming = this._namingOf("activity");
+    const focused = this._root.activeElement?.dataset?.focus;
     const rows = this._activities().map((a) => (naming?.id === a.id ? this._nameRow() : this._activityRow(a)));
     if (naming && !naming.id) rows.push(this._nameRow());
     box.replaceChildren(
       h("h3", {}, `Activities on ${this._cfg.name}`),
-      h("div", { class: "note" }, "The buttons switch to the activity from any state, also from Off. They run no actions. The devices are turned on when the activity starts, and off when it ends if Qlick turned them on."),
+      h("div", { class: "note" }, "The buttons switch to the activity from any state, also from Off. They run no actions. The devices are turned on in this order when the activity starts, and off when it ends if Qlick turned them on. Drag them to change the order."),
       ...rows,
       this._activityRow(null),
       h("div", { class: "row" }, h("button", { class: "new", disabled: !!naming, onClick: () => this._startNaming("activity") }, "New activity")));
+    if (focused) [...box.querySelectorAll("[data-focus]")].find((el) => el.dataset.focus === focused)?.focus();
   }
 
   // One activity, or Off (null), which cannot be renamed or deleted.
@@ -877,7 +1054,8 @@ class QlickPanel extends HTMLElement {
         h("button", { class: "secondary rename", onClick: () => this._startNaming("activity", activity.id, activity.name) }, "Rename"),
         h("button", { class: "secondary delete", onClick: () => this._deleteActivity(activity) }, "Delete"),
       ] : []),
-      activity ? this._devicesOf(activity) : null);
+      activity ? this._devicesOf(activity) : null,
+      activity ? this._phasesOf(activity) : null);
   }
 
   _nameRow() {
@@ -904,13 +1082,19 @@ class QlickPanel extends HTMLElement {
     const buttons = this._cfg.remote?.buttons || [];
     this._els.problems.replaceChildren(
       ...problems.map((p) => {
-        const def = buttons.find((b) => b.id === p.button);
+        const phase = PHASES[p.kind];
+        const def = phase ? this._activity(p.scope) : buttons.find((b) => b.id === p.button);
         const where = p.scope && p.scope !== GLOBAL ? ` in ${this._activityName(p.scope)}` : "";
-        const line = `${def ? def.label : p.button}${where}: ${p.text}`;
+        const line = phase
+          ? `${this._activityName(p.scope)}, ${phase[0].toLowerCase()}: ${p.text}`
+          : `${def ? def.label : p.button}${where}: ${p.text}`;
         if (!def) return h("div", { class: "banner", "data-problem": p.category }, line);
-        const open = () => this._goTo(p.kind === "trigger"
-          ? { tab: "triggers", button: p.button }
-          : { tab: "actions", button: p.button, scope: p.scope || this._scope });
+        const open = async () => {
+          if (phase) await this._goTo({ tab: "activities", open: { activity: p.scope, phase: p.kind } });
+          else if (p.kind === "trigger") await this._goTo({ tab: "triggers", button: p.button });
+          else await this._goTo({ tab: "actions", button: p.button, scope: p.scope || this._scope });
+          if (phase) this._root.querySelector(".phasebox")?.scrollIntoView({ block: "nearest" });
+        };
         return h("div", {
           class: "banner link", role: "button", tabindex: "0", "data-problem": p.category,
           onClick: open,
@@ -1000,7 +1184,7 @@ class QlickPanel extends HTMLElement {
       : hasGlobal && !this._draft.actions.length ? "Nothing is set here, so the global action runs." : "";
     e.trigErr.textContent = this._errors.trigger;
     e.actErr.textContent = this._errors.action;
-    const dirty = this._dirty();
+    const dirty = this._buttonDirty();
     e.save.disabled = !dirty || this._busy;
     e.revert.disabled = !dirty || this._busy;
     e.status.textContent = this._busy ? "Saving..." : dirty ? "Unsaved changes." : this._status;

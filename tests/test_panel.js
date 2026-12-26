@@ -41,6 +41,11 @@ const check = (name, cond, extra = "") => {
       { name: "Play", entity_id: "event.p" }, { name: "Five", entity_id: "event.f" }, { name: "Bad", entity_id: "event.bad" } ] }];
     window.__loaded = [];
     window.__hass = {
+      states: {
+        "media_player.amp": { state: "on", attributes: { friendly_name: "Amplifier", source_list: ["CD", "HDMI 1"] } },
+        "media_player.box": { state: "on", attributes: { source_list: ["Net"] } },
+        "switch.tv": { state: "on", attributes: { assumed_state: true } },
+      },
       loadFragmentTranslation: async (f) => { window.__loaded.push("fragment:" + f); },
       loadBackendTranslation: async (c) => { window.__loaded.push("backend:" + c); },
       callWS: async (msg) => {
@@ -63,7 +68,16 @@ const check = (name, cond, extra = "") => {
             return out();
           case "qlick/devices/set":
             if (window.__refuse) fail("Devices must be a list of entity ids.");
-            cfgs[msg.remote_id].activities.find((a) => a.id === msg.activity_id).devices = msg.devices;
+            if (msg.devices.some((d) => d.ready === 0)) fail("The delay must be from 1 to 300000 milliseconds.");
+            {
+              const a = cfgs[msg.remote_id].activities.find((x) => x.id === msg.activity_id);
+              const before = Object.fromEntries(a.devices.map((d) => [d.entity_id, d.ready]));
+              a.devices = msg.devices.map((d) => ({ ready: before[d.entity_id] ?? "at_once", ...d }));
+            }
+            return out();
+          case "qlick/activity_actions/set":
+            if (JSON.stringify(msg.actions).includes("bad")) fail("not a valid action");
+            cfgs[msg.remote_id].activities.find((a) => a.id === msg.activity_id)[msg.phase] = msg.actions;
             return out();
           case "qlick/activity/delete": {
             const c = cfgs[msg.remote_id];
@@ -243,6 +257,64 @@ const check = (name, cond, extra = "") => {
   await remote("r1"); await remote("r2");
   check("the devices are shown again when the remote is opened", (await q(`${devSel("music")}.value.join()`)) === "media_player.amp,switch.tv" && (await q(`${devSel("watch_tv")}.value.length`)) === 0);
 
+  check("devices can be dragged into another order", await q(`${devSel("music")}.selector.entity.reorder`));
+
+  // ---- when a device is ready ----
+  const ready = (d) => `${row("music")} .ready[data-device="${d}"]`;
+  const options = (d) => q(`[...${root}.querySelector('${ready(d)} select').options].map(o => o.value).join()`);
+  check("each device has a rule, at once by default, under its own name", (await text(`${ready("media_player.amp")} .dev`)) === "Amplifier" && (await q(`${root}.querySelector('${ready("media_player.amp")} select').value`)) === "at_once");
+  check("waiting for its state is only offered if the entity knows it", (await options("media_player.amp")) === "at_once,when_on,delay" && (await options("switch.tv")) === "at_once,delay");
+  await q(`${root}.querySelector('${ready("switch.tv")} select').focus()`);
+  await choose(`${ready("switch.tv")} select`, "delay");
+  sent = await last();
+  check("choosing a delay saves one to start from, and leaves the other device alone", JSON.stringify(sent.devices) === JSON.stringify([{ entity_id: "media_player.amp" }, { entity_id: "switch.tv", ready: 5000 }]), JSON.stringify(sent));
+  check("the field stays focused after it is saved", await q(`${root}.activeElement?.dataset.focus === "music/switch.tv"`));
+  const ms = `${root}.querySelector('${ready("switch.tv")} input')`;
+  const type = async (v) => { await q(`(() => { window.__ms = ${ms}; window.__ms.value = ${JSON.stringify(v)}; window.__ms.dispatchEvent(new Event("input")); })()`); const t = await text(`${ready("switch.tv")} .note`); await q(`window.__ms.dispatchEvent(new Event("change"))`); await wait(60); return t; };
+  r = await type("40250");
+  sent = await last();
+  check("the milliseconds are shown in seconds and saved, without drawing the field again", r === "ms = 40.25 s" && sent.devices[1].ready === 40250 && await q(`window.__ms.isConnected`), JSON.stringify([r, sent]));
+  await type("");
+  check("a refused delay shows why and goes back to the saved one", (await text(".banner")).includes("300000") && (await q(`${ms}.value`)) === "40250");
+  await setDevices("music", ["switch.tv", "media_player.amp"]);
+  check("another order keeps the rules", (await q(`${ms}.value`)) === "40250");
+
+  // ---- what an activity runs when it starts and ends ----
+  const phase = (id, name) => `${row(id)} [data-phase="${name}"]`;
+  const phaseSel = `${root}.querySelector(".phasebox ha-selector")`;
+  const editPhase = (v) => q(`${phaseSel}.dispatchEvent(new CustomEvent("value-changed", { detail: { value: ${JSON.stringify(v)} }, bubbles: true }))`);
+  const phaseValue = () => q(`JSON.stringify(${phaseSel}.value)`);
+  check("both lists are closed at first, and Off has none", !(await visible(".phasebox")) && !(await visible(`${row("off")} .phases`)) && (await text(phase("music", "startup"))) === "When it starts: nothing" && (await text(phase("music", "shutdown"))) === "When it ends: nothing");
+  await click(phase("music", "startup"));
+  check("opening one shows the editor and the inputs of its devices", (await visible(".phasebox")) && (await q(`[...${root}.querySelectorAll(".shortcut option")].map(o => o.textContent).join()`)) === "Amplifier,CD,HDMI 1", await q(`[...${root}.querySelectorAll(".shortcut option")].map(o => o.textContent).join()`));
+  await editPhase([{ action: "x.y" }]);
+  await choose(".shortcut .input", "HDMI 1"); await click(".addinput");
+  const step = { action: "qlick.select_input", data: { entity_id: "media_player.amp", input: "HDMI 1" } };
+  check("Set input adds a step to the draft", (await phaseValue()) === JSON.stringify([{ action: "x.y" }, step]) && (await last()).type !== "qlick/activity_actions/set", await phaseValue());
+  await setDevices("music", ["switch.tv", "media_player.amp", "media_player.box"]);
+  check("changing something else keeps the draft", (await phaseValue()) === JSON.stringify([{ action: "x.y" }, step]) && (await text(".phasebox .row:last-child .note")) === "Unsaved changes.");
+  await choose(".shortcut .player", "media_player.box");
+  check("another media player offers its own inputs", (await q(`[...${root}.querySelector(".shortcut .input").options].map(o => o.value).join()`)) === "Net");
+  await click(".savephase");
+  sent = await last();
+  check("Save saves the list", sent.type === "qlick/activity_actions/set" && sent.activity_id === "music" && sent.phase === "startup" && sent.actions.length === 2 && (await text(phase("music", "startup"))) === "When it starts: 2 steps" && (await text(".phasebox .row:last-child .note")) === "Saved.", JSON.stringify(sent));
+  await editPhase([{ action: "bad" }]); await click(".savephase");
+  check("a refused list shows why and stays unsaved", (await text(".phasebox .error")) === "not a valid action" && !(await visible(".banner")) && (await phaseValue()).includes("bad"));
+  await q(`window.__dialogs = []; window.__answers.confirm = false`);
+  await click(phase("music", "shutdown")); await tab("actions"); await choose("#remote", "r1");
+  check("leaving an unsaved list asks first", (await q(`window.__dialogs.length`)) === 3 && (await visible(".phasebox")) && (await phaseValue()).includes("bad") && (await q(`${root}.querySelector("#remote").value`)) === "r2");
+  await click(".revertphase");
+  check("Revert brings back the saved list", (await phaseValue()) === JSON.stringify([{ action: "x.y" }, step]) && (await q(`${root}.querySelector(".savephase").disabled`)) && (await text(".phasebox .error")) === "");
+  await q(`window.__answers.confirm = true`);
+  await click(phase("music", "shutdown"));
+  check("only one list is open, and the ending has no input shortcut", (await phaseValue()) === "[]" && (await q(`${root}.querySelectorAll(".phasebox").length`)) === 1 && !(await visible(".shortcut")));
+  await click(phase("music", "shutdown"));
+  check("clicking it again closes it", !(await visible(".phasebox")));
+  await click(phase("watch_tv", "startup"));
+  check("without media players there is no shortcut", (await visible(".phasebox")) && !(await visible(".shortcut")) && (await phaseValue()) === "[]");
+  await tab("actions"); await tab("activities");
+  check("another tab closes it", !(await visible(".phasebox")));
+
   // ---- switch buttons ----
   const offered = (id) => q(`[...${root}.querySelector('${row(id)} select').options].map(o => o.value)`);
   const shown = (id) => q(`[...${root}.querySelectorAll('${row(id)} .swbtn')].map(b => b.dataset.switch).join("|")`);
@@ -315,7 +387,13 @@ const check = (name, cond, extra = "") => {
   await q(`${root}.querySelectorAll(".banner.link")[1].click()`); await wait(80);
   r = await q(`({ scope: ${root}.querySelector("#scope")?.value, sel: ${root}.querySelector(".item.sel").dataset.button })`);
   check("clicking an action's problem opens it in its activity", r.scope === "watch_tv" && r.sel === "mute" && (await value("actions")).includes("w.w"), JSON.stringify(r));
-  await state(`(c) => { c.r2.problems = []; }`); await pick("play");
+  await state(`(c) => { c.r2.problems = [{ where: "activities.music.shutdown", button: null, kind: "shutdown", scope: "music", category: "bad", text: "bad action" }]; }`);
+  await pick("play");
+  check("a problem of an activity's own actions names the activity", (await text(".banner.link")) === "Radio, when it ends: bad action", await text(".banner.link"));
+  await click(".banner.link");
+  check("clicking it opens that list, which is marked", (await visible(".phasebox")) && (await q(`${root}.querySelector('${phase("music", "shutdown")}').matches('.bad[aria-expanded="true"]')`)));
+  await tab("actions");
+  await state(`(c) => { c.r2.problems = []; }`); await pick("mute"); await pick("play");
   check("the red label goes once the problem is gone", (await chips("mute")) === "bound:set", await chips("mute"));
 
   // ---- deleting an activity ----
