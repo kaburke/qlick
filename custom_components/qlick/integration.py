@@ -18,6 +18,7 @@ from .errors import ConfigError
 from .executor import ActionAdapter, Executor
 from .hair_importer import HairAdapter, HairImporter
 from .health_check import QlickRemoteHealthCheck, ReferenceAdapter
+from .input_selector import InputSelector, MediaAdapter
 from .listener import Listener, TriggerAdapter
 from .persistence import Persistence
 from .qlick_remote import QlickRemote
@@ -33,6 +34,7 @@ class Qlick:
         references: ReferenceAdapter,
         hair: HairAdapter,
         power: PowerAdapter,
+        media: MediaAdapter,
         persistence: Persistence,
         definitions: dict[str, RemoteDefinition],
     ) -> None:
@@ -47,6 +49,7 @@ class Qlick:
         self.health_check = QlickRemoteHealthCheck(
             references, self.listener, self.executor, self.configurator
         )
+        self.input_selector = InputSelector(media)
         self._remotes: dict[str, QlickRemote] = {}
 
     async def async_load(self) -> None:

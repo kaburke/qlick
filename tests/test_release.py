@@ -58,5 +58,15 @@ def test_the_workflows_run_the_two_checks():
     assert "hacs/action" in text and "hassfest" in text
 
 
+def test_the_action_has_a_name_an_icon_and_text_for_every_field():
+    folder = ROOT / "custom_components" / "qlick"
+    text = json.loads((folder / "translations" / "en.json").read_text(encoding="utf-8"))["services"]
+    icons = json.loads((folder / "icons.json").read_text(encoding="utf-8"))["services"]
+    lines = (folder / "services.yaml").read_text(encoding="utf-8").splitlines()
+    assert [line[:-1] for line in lines if not line.startswith(" ")] == list(text) == list(icons)
+    fields = [line.strip()[:-1] for line in lines if line.startswith("    ") and line[4] != " "]
+    assert fields == list(text["select_input"]["fields"])
+
+
 def test_the_integration_is_the_only_one_in_the_repository():
     assert [p.name for p in (ROOT / "custom_components").iterdir() if p.is_dir() and p.name != "__pycache__"] == ["qlick"]

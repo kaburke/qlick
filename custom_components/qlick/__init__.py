@@ -13,11 +13,13 @@ from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
+from . import services
 from .const import DOMAIN
 from .definition import load_definitions
 from .errors import ConfigError
 from .ha import devices, frontend, storage
 from .ha.hair import HaHair
+from .ha.media import HaMedia
 from .ha.power import HaPower
 from .ha.references import HaReferences
 from .ha.scripts import HaScripts
@@ -46,11 +48,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         references=HaReferences(hass),
         hair=HaHair(hass),
         power=HaPower(hass),
+        media=HaMedia(hass),
         persistence=Persistence(storage.make_store(hass)),
         definitions=definitions,
     )
     await qlick.async_load()
     hass.data[DOMAIN] = qlick
+    services.async_register(hass, qlick.input_selector)
 
     await frontend.serve_static(hass, STATIC_DIR)
     for command in COMMANDS:

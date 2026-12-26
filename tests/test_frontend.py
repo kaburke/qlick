@@ -136,6 +136,7 @@ def test_setup_registers_the_icon_before_the_panel_and_passes_the_result_on(monk
     monkeypatch.setattr(frontend, "register_icon", icon)
     monkeypatch.setattr(frontend, "register_panel", panel)
 
-    hass = SimpleNamespace(data={}, async_add_executor_job=executor, config_entries=Entries([]))
+    hass = SimpleNamespace(data={}, async_add_executor_job=executor, config_entries=Entries([]),
+                           services=SimpleNamespace(async_register=lambda *a, **k: calls.append(a[:2])))
     assert run(pkg.async_setup(hass, {})) is True
-    assert calls == ["static", "version", ("icon", "0.2.8"), ("panel", "0.2.8", False)]
+    assert calls == [("qlick", "select_input"), "static", "version", ("icon", "0.2.8"), ("panel", "0.2.8", False)]

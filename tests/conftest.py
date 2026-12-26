@@ -98,7 +98,7 @@ def _install_stubs():
             return {"type": "form", "step_id": step_id, "errors": errors or {}, "schema": data_schema}
 
     _mod("homeassistant.config_entries", ConfigEntry=ConfigEntry, ConfigFlow=ConfigFlow, ConfigFlowResult=dict)
-    _mod("homeassistant.core", HomeAssistant=object)
+    _mod("homeassistant.core", HomeAssistant=object, ServiceCall=object)
 
     class ConfigEntryError(Exception):
         pass
@@ -116,6 +116,8 @@ def _install_stubs():
     _mod(
         "homeassistant.helpers.config_validation",
         config_entry_only_config_schema=lambda domain: ("schema", domain),
+        entity_domain=lambda domain: ("entity_domain", domain),
+        string=str,
     )
     _mod("homeassistant.helpers.typing", ConfigType=dict)
 

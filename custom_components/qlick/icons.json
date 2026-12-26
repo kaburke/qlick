@@ -1,0 +1,7 @@
+{
+  "services": {
+    "select_input": {
+      "service": "mdi:import"
+    }
+  }
+}

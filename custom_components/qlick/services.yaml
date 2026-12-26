@@ -1,0 +1,15 @@
+select_input:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          filter:
+            domain: media_player
+            supported_features:
+              - media_player.MediaPlayerEntityFeature.SELECT_SOURCE
+    input:
+      required: true
+      example: "HDMI 1"
+      selector:
+        text:

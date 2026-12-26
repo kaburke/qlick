@@ -156,6 +156,7 @@ def qlick_from(adapter, persistence, definitions):
         references=adapter,
         hair=adapter,
         power=adapter,
+        media=adapter,
         persistence=persistence,
         definitions=definitions,
     )

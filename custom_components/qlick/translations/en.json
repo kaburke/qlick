@@ -16,5 +16,21 @@
     "abort": {
       "no_models": "Qlick has no remote models to choose from."
     }
+  },
+  "services": {
+    "select_input": {
+      "name": "Select input",
+      "description": "Selects an input on a media player, unless it reports that the input is already selected.",
+      "fields": {
+        "entity_id": {
+          "name": "Media player",
+          "description": "The media player to select the input on."
+        },
+        "input": {
+          "name": "Input",
+          "description": "The name of the input, exactly as the media player lists it."
+        }
+      }
+    }
   }
 }
