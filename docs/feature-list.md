@@ -32,7 +32,7 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 - Add a remote from Home Assistant’s device settings: choose a supported remote model, give the remote a name, and optionally an area. The remote then appears as a device.
 - Rename or delete a remote in the same place. Deleting a remote removes its configuration.
 - A Qlick entry in Home Assistant’s sidebar opens the setup panel. I choose a remote there, then configure it in three tabs:
-  - **Activities:** the activities and Off, with the buttons that switch to each.
+  - **Activities:** the activities and Off, with the buttons that switch to each, and each activity’s devices, startup actions and shutdown actions.
   - **Actions:** the action list of each button, for the activity chosen under “Actions for”, or for “Global (except Off)”.
   - **Triggers:** the triggers of each button, and the import from HAIR.
 - Add, rename and delete a remote’s own buttons, for buttons that aren’t in its definition.
@@ -60,8 +60,14 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 ### 3.5 Activity devices and actions
 
 - Assign devices to an activity, from those already in Home Assistant.
-- For each assigned device, optionally set an order and delay.
-- Edit the activity’s startup and shutdown actions, each a sequence of actions with optional delays.
+- Put the devices in the order they are turned on.
+- For each assigned device, choose when it is ready after the plugin turned it on:
+  - at once (the default)
+  - when Home Assistant reports that it is on. Only offered if its entity knows its real state.
+  - after a delay, in milliseconds
+- A device added to an activity starts with a copy of the setting it has in another activity of the same remote. The settings are not linked.
+- Edit the activity’s startup and shutdown actions, each a sequence of actions with optional delays. Both are optional, and the panel keeps them closed until I open them.
+- Above the startup actions, a shortcut adds a “Select input” step (section 7): I choose one of the activity’s devices and one of its inputs.
 
 ## 4. Remote cards
 
@@ -93,7 +99,7 @@ Switching activity turns devices on and off and runs the activities’ exit and 
 - The plugin records which devices it turned on, and only turns those off. A device that was already on before the activity started is never turned off by the plugin. The record is kept in memory. After a restart of Home Assistant, the current activity’s devices are assumed to be on and turned on by the plugin.
 - Re-selecting the current activity does nothing.
 - A device’s state is read from its entity where the entity knows it. For devices with no state feedback, such as IR-controlled equipment, the plugin uses dead reckoning: if the plugin turned it on, it is assumed to be on.
-- Per-device order and delay, for example TV first, then receiver after a short wait.
+- Devices are turned on in the order I listed them, for example TV first, then receiver.
 - Switching to Off ends the current activity: its shutdown actions run, and the devices the plugin turned on are turned off. It affects only its own remote, and there is no switch that ends the activities of several remotes.
 - Several remotes can use the same device. A device is turned off only when no remote’s current activity needs it, and the record of what the plugin turned on is shared by all remotes.
 - A switch is its own kind of request, separate from button actions. Anything that should happen during a switch goes in the activities’ startup and shutdown actions.
@@ -107,14 +113,18 @@ Shutdown actions run when an activity is exited, and startup actions when one is
 1. A’s shutdown actions.
 2. Devices that only A needed are turned off.
 3. Devices that B needs are turned on.
-4. B’s startup actions, so they can set inputs or volume on devices that are already on.
+4. The devices just turned on become ready. They are waited for together, so this takes as long as the slowest one. A device that doesn’t report that it is on within 2 minutes is logged, and the switch continues.
+5. B’s startup actions, so they can set inputs or volume on devices that are ready.
 
-If a startup or shutdown action or a power command fails, the switch continues with the remaining steps. A power command that takes longer than 10 seconds counts as failed. Nothing is rolled back, and the failure is reported.
+If a startup or shutdown action or a power command fails, the switch continues with the remaining steps. A power command that takes longer than 10 seconds counts as failed. Startup and shutdown actions have no time limit. Nothing is rolled back, and the failure is reported.
+
+Reloading, disabling or deleting the remote in Home Assistant cancels a running switch: the remaining steps don’t run, and the activity doesn’t change.
 
 ## 7. Actions
 
 - Call any Home Assistant service, with parameters.
 - Run a script or activate a scene.
+- “Select input”, an action of the plugin’s own: selects an input on a media player, unless the media player reports that it is already set. If the input isn’t known or is only assumed, the command is sent. It works in any Home Assistant automation or script too.
 - An action sequence (a macro): several actions run in order, with optional delays between them. Buttons, startup actions and shutdown actions can all use sequences. A sequence contains actions only; it cannot contain a switch.
 
 Switching the current activity is not an action. A button has either actions or a switch (section 6).
@@ -142,7 +152,7 @@ Switching the current activity is not an action. A button has either actions or 
 - Remembering per-activity state, such as the last volume, for now.
 - Identifying raw IR signals. IR remotes use a separate integration such as HAIR to turn signals into triggers. Any source that produces a Home Assistant trigger works.
 - Sharing one mapping between several remotes.
-- Device states finer than on and off, such as an input or a volume. Use startup actions for those.
+- Device states finer than on and off, such as an input or a volume. The plugin doesn’t keep track of them. Use startup actions for those.
 - Automatically correcting devices changed outside the plugin.
 
 ## 11. Future features
