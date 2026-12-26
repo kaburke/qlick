@@ -54,6 +54,8 @@ Give each activity the devices it needs, in the **Activities** tab. A device is 
 - **After Home Assistant restarts,** the current activity's devices are assumed to be on and turned on by Qlick, so the next switch turns them off if they aren't needed.
 - **Changing an activity's devices** turns nothing on or off until the next switch.
 
+Many devices report their new state a few seconds late, so for 30 seconds after turning one on or off, Qlick goes by what it did and not by what the entity shows.
+
 If an entity only assumes its state, as most infrared ones do, or is unavailable, Qlick goes by what it last did. If you then use the device's own power button, Qlick doesn't know. That matters most for equipment with one power command for both on and off.
 
 **Equipment without such an entity**, or that needs its own power commands: in Settings, Devices & services, Helpers, create a **Template** switch and give it your on and off actions. Leave its state empty if the equipment gives no feedback.
@@ -105,4 +107,4 @@ Add a JSON file to `custom_components/qlick/remotes/` with `id`, `name`, `groups
 
 ## Status
 
-Version 0.4.1 runs on Home Assistant 2026.12.3 with a Harmony One: installing and updating through the Marketplace, activities, switch buttons, actions for each activity, buttons of your own, and keeping the current activity through a restart. Turning devices on and off is newer: it has been run in Home Assistant's core, but not yet on a full installation. Not yet verified on a real Home Assistant: using the `remote` entity from dashboards and automations, two remotes at once, and that a user who is not an administrator does not see the panel.
+Version 0.5.0 runs on Home Assistant 2026.12.3 with a Harmony One: installing and updating through the Marketplace, activities, switch buttons, actions for each activity, buttons of your own, keeping the current activity through a restart, and turning devices on and off. Not yet verified on a real Home Assistant: using the `remote` entity from dashboards and automations, two remotes at once (also sharing a device), and that a user who is not an administrator does not see the panel.

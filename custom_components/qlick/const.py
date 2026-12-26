@@ -19,6 +19,7 @@ PANEL_ICON_FALLBACK = "mdi:remote"
 STORAGE_KEY = DOMAIN
 STORAGE_VERSION = 4
 POWER_TIME_LIMIT = 10  # seconds; a power command that takes longer has failed
+POWER_SETTLE_TIME = 30  # seconds; how late an entity may report what Qlick just did
 SAVE_DELAY = 1  # seconds; a burst of edits makes one disk write
 
 # Mappings run queued, so every press runs, in the order tapped.

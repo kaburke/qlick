@@ -11,6 +11,7 @@ from test_runtime import GOOD, build
 from test_wiring import Connection, entry, hass_with
 
 from qlick import coordinator as coordinator_module
+from qlick import tracker as tracker_module
 from qlick import websocket_api
 from qlick.errors import ConfigError
 from qlick.executor import Executor, Step
@@ -79,7 +80,9 @@ def test_a_device_that_was_already_on_is_left_alone():
     run(go())
 
 
-def test_a_device_turned_off_by_hand_is_no_longer_qlicks():
+def test_a_device_turned_off_by_hand_is_no_longer_qlicks(monkeypatch):
+    monkeypatch.setattr(tracker_module, "POWER_SETTLE_TIME", 0)
+
     async def go():
         adapter = off()
         q, remote = await home(adapter, "r1")
@@ -92,6 +95,42 @@ def test_a_device_turned_off_by_hand_is_no_longer_qlicks():
         assert [r for r in ran(adapter) if r[1] == TV] == [("on", TV)]
 
     run(go())
+
+
+@pytest.mark.parametrize(
+    ("before", "first", "second", "expected"),
+    [
+        (None, "watch", "play", [("on", TV), ("on", AMP), ("off", TV), ("on", BOX)]),
+        ("watch", "play", "watch", [("off", TV), ("on", BOX), ("off", BOX), ("on", TV)]),
+    ],
+)
+def test_switching_again_before_the_entities_have_caught_up(before, first, second, expected):
+    async def go():
+        adapter = off()
+        q, remote = await home(adapter, "r1")
+        await q.coordinator.switch(remote, before)
+        ran(adapter)
+        adapter.follow = False  # the entities keep showing the old state
+        await q.coordinator.switch(remote, first)
+        await q.coordinator.switch(remote, second)
+        assert ran(adapter) == expected
+        await q.coordinator.switch(remote, None)
+        assert sorted(ran(adapter)) == sorted(("off", d) for d in remote.activity(second).devices)
+
+    run(go())
+
+
+def test_the_entity_counts_again_once_it_has_had_time_to_catch_up(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(tracker_module.time, "monotonic", lambda: now[0])
+    adapter = off()
+    tracker = DeviceTracker(adapter)
+    tracker.claim("r1", [TV])
+    tracker.record(TV, True)  # the command was sent, but the TV never came on
+    now[0] += 29
+    assert tracker.claim("r1", [TV]).turn_on == ()
+    now[0] += 2
+    assert tracker.claim("r1", [TV]).turn_on == (TV,)
 
 
 def test_a_shared_device_goes_off_with_the_last_remote_that_needs_it():

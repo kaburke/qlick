@@ -9,7 +9,9 @@ It decides and remembers, but never acts: the Coordinator has the changes carrie
 and reports back which ones worked. It does not correct changes made outside Qlick.
 
 A device's power is read from its entity. An entity that only assumes its state, or is
-not available, cannot tell, and then the last thing Qlick did counts (dead reckoning).
+not available, cannot tell, and then the last thing Qlick did counts (dead reckoning). It
+also counts for a short time after Qlick turned the device on or off, because many
+entities report their new state late.
 
 Nothing here is saved. After a restart, `restore` takes the devices of a remote's
 current activity to be on and turned on by Qlick, so that the next switch can turn
@@ -18,8 +20,11 @@ them off.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterable
 from typing import NamedTuple, Protocol
+
+from .const import POWER_SETTLE_TIME
 
 
 class PowerAdapter(Protocol):
@@ -40,6 +45,7 @@ class DeviceTracker:
         self._claims: dict[str, tuple[str, ...]] = {}
         self._turned_on: set[str] = set()  # by Qlick, and not turned off since
         self._reckoned: dict[str, bool] = {}
+        self._acted_at: dict[str, float] = {}
 
     def claim(self, remote_id: str, devices: Iterable[str]) -> DeviceChanges:
         """Make these the devices a remote needs, and let go of its others."""
@@ -58,7 +64,11 @@ class DeviceTracker:
         return DeviceChanges(tuple(turn_off), tuple(turn_on))
 
     def record(self, device: str, on: bool) -> None:
-        """Note that Qlick turned a device on or off."""
+        """Note that Qlick just turned a device on or off."""
+        self._acted_at[device] = time.monotonic()
+        self._reckon(device, on)
+
+    def _reckon(self, device: str, on: bool) -> None:
         self._reckoned[device] = on
         if on:
             self._turned_on.add(device)
@@ -69,7 +79,7 @@ class DeviceTracker:
         """Pick up where a remote left off, at startup."""
         self._claims[remote_id] = tuple(devices)
         for device in self._claims[remote_id]:
-            self.record(device, True)
+            self._reckon(device, True)
 
     def release(self, remote_id: str) -> None:
         """Forget a remote that is no longer running. Its devices stay as they are."""
@@ -80,4 +90,11 @@ class DeviceTracker:
 
     def _is_on(self, device: str) -> bool:
         observed = self._power.is_on(device)
-        return self._reckoned.get(device, False) if observed is None else observed
+        if observed is None or self._is_settling(device):
+            return self._reckoned.get(device, False)
+        return observed
+
+    def _is_settling(self, device: str) -> bool:
+        """Whether Qlick acted so recently that the entity may still show the old state."""
+        acted_at = self._acted_at.get(device)
+        return acted_at is not None and time.monotonic() - acted_at < POWER_SETTLE_TIME
