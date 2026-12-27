@@ -99,8 +99,7 @@ A new activity takes a few choices instead of many edits, and “Help” gets de
 | --- | --- | --- | --- |
 | S57 | Qlick suggests actions for the buttons of an activity. For each group of buttons I choose a device or leave it blank, I untick what I don’t want, and the rest are saved as ordinary actions. | 3.3 | Not started |
 | S58 | I can copy an activity, with its devices and actions, and change what differs. | 3.1 | Not started |
-| S30 | A test button runs an action from the mapping editor. | 3.3 | Not started |
-| S32 | I can reorder activities and give them icons. | 3.1 | Not started |
+| S32 | I can reorder activities. | 3.1 | Not started |
 | S33 | A Help button starts the current activity again, to put right what didn’t work. | 3.3, 6 | Not started |
 
 ## Iteration 6: The Harmony One on screen
@@ -115,6 +114,7 @@ You see your remote as an image, set it up by clicking buttons, and tap the imag
 | S16 | A “listen” mode captures the next real event or state change and fills in the trigger when I map a button. | 3.3 | Not started |
 | S17 | Buttons that have a mapping are marked on the image. | 3.3 | Not started |
 | S18 | I can switch activity from the remote card. | 4 | Not started |
+| S59 | I can give each activity an icon. | 3.1 | Not started |
 | S19 | A button briefly shows feedback when it fires. | 4 | Not started |
 
 ## Later, not yet scheduled

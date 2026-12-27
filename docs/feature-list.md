@@ -50,7 +50,6 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 - Have the plugin suggest actions for an activity’s buttons: for each group of buttons, I choose a Home Assistant device or none, and take the suggestions I want. It is a one-time fill, not a link, and only for buttons that do nothing in that activity.
 - Buttons that already have a mapping are visibly marked on the image.
 - A “listen” mode captures the next real event, so you don’t have to type event names.
-- A test button runs an action from the editor.
 
 ### 3.4 Devices
 
