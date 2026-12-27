@@ -24,7 +24,7 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 
 ### 3.1 Activities
 
-- Create, rename, reorder and delete a remote’s activities.
+- Create, copy, rename, reorder and delete a remote’s activities.
 - Optional icon for each activity.
 
 ### 3.2 Remotes
@@ -47,6 +47,7 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 - The same button can have a different action in each activity, and a global fallback.
 - Any button can be made a switch button, which switches to an activity or to Off instead of running actions. It does the same in every activity and in Off. Several buttons can switch to the same activity.
 - Making a button a switch button removes its actions in every activity.
+- Have the plugin suggest actions for an activity’s buttons: for each group of buttons, I choose a Home Assistant device or none, and take the suggestions I want. It is a one-time fill, not a link, and only for buttons that do nothing in that activity.
 - Buttons that already have a mapping are visibly marked on the image.
 - A “listen” mode captures the next real event, so you don’t have to type event names.
 - A test button runs an action from the editor.

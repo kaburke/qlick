@@ -41,7 +41,7 @@ flowchart TD
     class HA1,HA2,HA3,U ha
 ```
 
-*Grey: Home Assistant. Dotted: publish/subscribe (Observer). The QlickRemoteEntity subscribes to its QlickRemote. Not drawn: the integration instance, which is the composition root; the HairImporter and the QlickRemoteHealthCheck, which the setup panel backend uses; and the adapters in `ha/`.*
+*Grey: Home Assistant. Dotted: publish/subscribe (Observer). The QlickRemoteEntity subscribes to its QlickRemote. Not drawn: the integration instance, which is the composition root; the HairImporter, the ActionSuggester and the QlickRemoteHealthCheck, which the setup panel backend uses; and the adapters in `ha/`.*
 
 ## Objects and data structures
 
@@ -67,6 +67,7 @@ A data structure holds values and has no behavior of its own. An object encapsul
 | Executor | object | The only object that runs action lists. Builds, caches and runs them, and runs the steps of a switch in order. Has no dependency on the Coordinator. |
 | InputSelector | object, stateless | An application service behind the “Select input” action. Selects an input unless the media player already reports it. To the Executor, “Select input” is an action like any other. |
 | HairImporter | object, stateless | An application service. Proposes which HAIR trigger belongs to each button, and applies the chosen ones through the Configurator, as ordinary bindings. |
+| ActionSuggester | object, stateless | An application service. Proposes an action for each button of a group from what a Home Assistant device offers, and applies the chosen ones through the Configurator, as ordinary action mappings. Has no knowledge of brands. |
 | QlickRemoteHealthCheck | object, stateless | A query service. Reports what in a QlickRemote’s saved configuration isn’t working. Changes nothing and never refuses a change. |
 
 **Boundary**
@@ -76,7 +77,7 @@ A data structure holds values and has no behavior of its own. An object encapsul
 | Integration instance (`Qlick`) | object | The composition root. Builds the objects, injects their dependencies and owns their lifecycle. |
 | Persistence | object | The data store. The unit of persistence is the aggregate: a save replaces everything stored for one QlickRemote. |
 | QlickRemoteEntity | object, a Home Assistant entity | The adapter between Home Assistant’s `RemoteEntity` interface and one QlickRemote. Projects the QlickRemote as entity state: the current activity, and on or off. Delegates requests to the Coordinator. Stateless. |
-| Setup panel backend | module | The setup panel’s API, for administrators only. Queries the QlickRemote and the QlickRemoteHealthCheck, and sends changes through the Configurator and imports through the HairImporter. |
+| Setup panel backend | module | The setup panel’s API, for administrators only. Queries the QlickRemote and the QlickRemoteHealthCheck, and sends changes through the Configurator, imports through the HairImporter and suggestions through the ActionSuggester. |
 | Remote view | frontend object | Shows the image and maps its regions to buttons, in the runtime card and the setup panel. Depends on the RemoteDefinition. |
 
 What the user calls a remote, such as “Living room”, is three things in Home Assistant: a config entry, a device, and a QlickRemoteEntity on that device. Behind them is one QlickRemote. Where it matters which of these is meant, this document uses the exact name, and “physical remote” for the one in your hand.

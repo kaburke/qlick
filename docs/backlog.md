@@ -2,7 +2,7 @@
 
 Dec 21, 2026
 
-A short technical spike and five iterations take the plugin from a working, activity-aware remote to full home theatre control, and each iteration ends with something you can install and use. Section numbers refer to the Feature List.
+A short technical spike and six iterations take the plugin from a working, activity-aware remote to full home theatre control, and each iteration ends with something you can install and use. Section numbers refer to the Feature List.
 
 ## How we work
 
@@ -91,7 +91,19 @@ Switching activities can run your own actions before and after the device change
 | S55 | In the Triggers and Actions tabs, I can always see what Save covers and whether anything is unsaved, the same way as in the Activities tab. | 3.2, 3.3 | Done |
 | S56 | On a phone, choosing a button in the Triggers and Actions tabs opens it in place of the list, the same way as in the Activities tab. | 3.2, 3.3 | Done |
 
-## Iteration 5: The Harmony One on screen
+## Iteration 5: Setting up an activity is quick
+
+A new activity takes a few choices instead of many edits, and “Help” gets devices into the right state when something goes wrong.
+
+| # | Story | Feature List | Status |
+| --- | --- | --- | --- |
+| S57 | Qlick suggests actions for the buttons of an activity. For each group of buttons I choose a device or leave it blank, I untick what I don’t want, and the rest are saved as ordinary actions. | 3.3 | Not started |
+| S58 | I can copy an activity, with its devices and actions, and change what differs. | 3.1 | Not started |
+| S30 | A test button runs an action from the mapping editor. | 3.3 | Not started |
+| S32 | I can reorder activities and give them icons. | 3.1 | Not started |
+| S33 | A “help” action troubleshoots devices that aren’t in the right state. | 11 | Not started |
+
+## Iteration 6: The Harmony One on screen
 
 You see your remote as an image, set it up by clicking buttons, and tap the image to trigger actions.
 
@@ -109,9 +121,6 @@ You see your remote as an image, set it up by clicking buttons, and tap the imag
 
 | # | Story | Feature List | Status |
 | --- | --- | --- | --- |
-| S30 | A test button runs an action from the mapping editor. | 3.3 | Not started |
-| S32 | I can reorder activities and give them icons. | 3.1 | Not started |
-| S33 | A “help” action troubleshoots devices that aren’t in the right state. | 11 | Not started |
 | S34 | I can define remotes other than the Harmony One, with a simple way to author them. | 8 | Not started |
 | S35 | I can create a remote from an existing Home Assistant device, such as a remote defined in HAIR, so its buttons and triggers are filled in and I don’t define it twice. | 11 | Not started |
 | S47 | The HAIR import can create a button for a HAIR trigger that matches none of the remote’s buttons, with that trigger already set. | 11 | Not started |
