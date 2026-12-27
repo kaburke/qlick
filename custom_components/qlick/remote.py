@@ -49,7 +49,7 @@ async def async_setup_entry(
 
 
 class QlickRemoteEntity(RemoteEntity):
-    """On while the remote has a current activity."""
+    """On while the remote has a current activity, and from the moment one starts."""
 
     _attr_has_entity_name = True
     _attr_name = None  # the entity is the device's main feature, so it takes its name
@@ -66,7 +66,11 @@ class QlickRemoteEntity(RemoteEntity):
 
     @property
     def is_on(self) -> bool:
-        return self._remote.current_activity is not None
+        # During a switch it already shows where that leads, so that a dashboard toggle does
+        # the opposite of the switch in progress.
+        remote = self._remote
+        shown = remote.switch_target if remote.switching else remote.current_activity
+        return shown is not None
 
     @property
     def current_activity(self) -> str | None:

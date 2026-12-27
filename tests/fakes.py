@@ -67,6 +67,8 @@ class FakeAdapter:
         self.fail = set()  # devices whose commands fail
         self.waits_forever = set()  # devices that never report that they are on
         self.on_wait = lambda: None
+        self.real_time = False  # whether a delay takes as long as it says
+        self.pause = None  # an Event that the text "pause" waits for
         self.done = []  # everything that ran, as text
 
     def is_on(self, device):
@@ -100,6 +102,10 @@ class FakeAdapter:
             if text := action.get("data", {}).get("text"):
                 if text != "boom":
                     self.done.append(text)
+                if text == "endless":
+                    await asyncio.Event().wait()
+                if text == "pause":
+                    await self.pause.wait()
         await script.async_run(run_variables, context)
 
     async def _power(self, action):
@@ -119,7 +125,11 @@ class FakeAdapter:
 
     async def _wait(self, action):
         if "delay" in action:
-            self.done.append(f"delay {action['delay']['milliseconds']}")
+            delay = action["delay"]["milliseconds"]
+            # Without real time, what the test itself took is rounded away.
+            self.done.append(f"delay {delay if self.real_time else round(delay, -2)}")
+            if self.real_time:
+                await asyncio.sleep(delay / 1000)
         elif "wait_template" in action:
             device = action["wait_template"].split("'")[1]
             if device in self.waits_forever:

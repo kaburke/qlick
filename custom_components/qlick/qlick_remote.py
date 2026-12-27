@@ -108,6 +108,10 @@ class QlickRemote:
         self._current: str | None = current.id if current is not None else None
         self._last: str | None = last.id if last is not None else self._current
         self._switching = False
+        self._target: str | None = None  # of the switch in progress
+        # The activity whose startup has begun and whose shutdown has not run. It differs
+        # from the current activity only during a switch, or after one that did not complete.
+        self._entered: str | None = self._current
         self._observers: list[Callable[[], None]] = []
 
     def _parse_buttons(self, data: Any) -> list[Button]:
@@ -191,7 +195,7 @@ class QlickRemote:
 
     @property
     def last_activity(self) -> Activity | None:
-        """The activity used most recently, which is the current one while on."""
+        """The activity started most recently, even if its start was interrupted."""
         return self.activity(self._last)
 
     @property
@@ -216,8 +220,9 @@ class QlickRemote:
         """
         if activity_id is not None:
             self._last = self._check_activity(activity_id).id
-        self._current = activity_id
+        self._current = self._entered = activity_id
         self._switching = False
+        self._target = None
         self._publish()
 
     @property
@@ -225,17 +230,47 @@ class QlickRemote:
         """Whether a switch is in progress. Until it ends, action buttons do nothing."""
         return self._switching
 
+    @property
+    def switch_target(self) -> Activity | None:
+        """What the switch in progress leads to. None means Off, or that there is none."""
+        return self.activity(self._target)
+
+    @property
+    def activity_to_end(self) -> Activity | None:
+        """The activity whose shutdown actions still have to run when a switch leaves it."""
+        return self.activity(self._entered)
+
+    def check_target(self, target: str | None) -> None:
+        """Raise ConfigError if there is no such activity to switch to. None is Off."""
+        if target is not None:
+            self._check_activity(target)
+
     def begin_switch(self, target: str | None) -> Activity | None:
-        """Note that a switch has started. Returns the activity to switch to (None is Off)."""
+        """Note that a switch has started, or that it replaces the one in progress.
+
+        Returns the activity to switch to (None is Off).
+        """
         activity = self._check_activity(target) if target is not None else None
         self._switching = True
+        self._target = target
+        if activity is not None:
+            self._last = activity.id
         self._publish()
         return activity
+
+    def note_shutdown_ran(self) -> None:
+        """During a switch: the shutdown actions of `activity_to_end` have run."""
+        self._entered = None
+
+    def note_startup_begins(self) -> None:
+        """During a switch: the target's startup actions are about to run."""
+        self._entered = self._target
 
     def abandon_switch(self) -> None:
         """End a switch that did not complete. The current activity stays."""
         if self._switching:
             self._switching = False
+            self._target = None
             self._publish()
 
     def subscribe(self, observer: Callable[[], None]) -> Callable[[], None]:
@@ -354,9 +389,10 @@ class QlickRemote:
         self._replace_activity(self.check_activity_actions(activity_id, phase, actions))
 
     def check_delete_activity(self, activity_id: Any) -> Activity:
-        """The current activity is refused: the remote has to switch to Off first."""
+        """The current activity is refused, and so is the one that a switch leads to: the
+        remote has to switch to Off first."""
         activity = self._check_activity(activity_id)
-        if activity.id == self._current:
+        if activity.id in (self._current, self._target):
             raise ConfigError("That activity is running. Switch to Off first.")
         return activity
 

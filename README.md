@@ -41,7 +41,9 @@ Any other button runs the action set for the current activity, or else its globa
 
 **If you update from 0.3.0**, each remote starts in Off once. A button that switched in only one activity, or that had both a switch and actions, loses what it did, because that is no longer possible. The Home Assistant log names each one.
 
-Switches on one remote run one at a time, in the order you press them. Until a switch has finished, the remote's action buttons do nothing.
+The last switch wins. If you press Off, or another activity, while a switch is running, what is left of it is skipped and the new one starts. Only the "When it ends" actions of the activity you leave always finish first. Pressing the button of the activity that is already starting changes nothing. Until a switch has finished, the remote's action buttons do nothing.
+
+Pressing Off again, when the remote is already in Off, turns off any devices that are still on from the last activity.
 
 ### When an activity starts and ends
 
@@ -50,10 +52,10 @@ Each activity can have actions of its own for **When it starts** and **When it e
 1. The old activity's "When it ends" actions.
 2. Devices are turned off.
 3. Devices are turned on, in the order you listed them.
-4. Qlick waits until the devices it just turned on are ready.
+4. Qlick waits until the devices that are still starting are ready.
 5. The new activity's "When it starts" actions.
 
-A step that fails is written to the Home Assistant log and the rest still runs. Nothing is undone. These actions can take as long as you like, but the switch only finishes when they do. To stop a switch that is stuck, reload the remote in Settings, Devices & services, Qlick: the steps that are left don't run, and the current activity doesn't change.
+A step that fails is written to the Home Assistant log and the rest still runs. Nothing is undone. These actions can take as long as you like, but the switch only finishes when they do. If you interrupt an activity while it starts, its "When it ends" actions run only if its "When it starts" actions had begun. "When it ends" actions can't be interrupted. If they are stuck, reload the remote in Settings, Devices & services, Qlick: the steps that are left don't run, and the current activity doesn't change.
 
 ### Setting an input
 
@@ -66,10 +68,10 @@ Select input does nothing if the media player reports that it is already on that
 Give each activity the devices it needs, in the **Activities** tab. A device is a Home Assistant entity that can be turned on and off, such as a media player, a remote or a switch.
 
 - **Starting an activity** turns on its devices that aren't already on, in the order listed. Drag a device by its handle to change the order.
-- **Leaving an activity** turns off the devices the next one doesn't need, but only those Qlick turned on. A device that was already on is left alone.
+- **Leaving an activity** turns off the devices the next one doesn't need, also those that were already on before the activity started.
 - **A device used by several remotes** is turned off only when no remote's current activity needs it.
-- **A command that fails, or takes longer than 10 seconds,** is written to the Home Assistant log, and the switch carries on. Qlick then doesn't count that device as turned on.
-- **After Home Assistant restarts,** the current activity's devices are assumed to be on and turned on by Qlick, so the next switch turns them off if they aren't needed.
+- **A command that fails, or takes longer than 10 seconds,** is written to the Home Assistant log, and the switch carries on.
+- **After Home Assistant restarts,** the current activity's devices are assumed to be on if their entities can't tell, so the next switch turns them off if they aren't needed.
 - **Changing an activity's devices** turns nothing on or off until the next switch.
 
 For each device, choose when it is **ready** after Qlick turned it on. The "When it starts" actions wait for that:
@@ -78,7 +80,7 @@ For each device, choose when it is **ready** after Qlick turned it on. The "When
 - **when it reports it's on**, according to Home Assistant. Only offered if the entity knows its real state. After 2 minutes Qlick stops waiting, writes it to the log and carries on.
 - **after a delay**, from 1 to 300000 milliseconds.
 
-All devices are waited for at the same time, and a device that was already on isn't waited for. A device you add to an activity starts with a copy of its setting in another activity of the same remote.
+All devices are waited for at the same time, and a device that was already on and ready isn't waited for. If you switch while a device is still starting, it keeps the time it has left: an activity that needs it waits for that, and otherwise it is turned off once it is ready, because many devices ignore commands while they start. A device you add to an activity starts with a copy of its setting in another activity of the same remote.
 
 Many devices report their new state a few seconds late, so for 30 seconds after turning one on or off, Qlick goes by what it did and not by what the entity shows.
 
@@ -88,11 +90,11 @@ If an entity only assumes its state, as most infrared ones do, or is unavailable
 
 Each remote also has a `remote` entity, for dashboards and automations:
 
-- `remote.turn_on` starts an activity, given by name or id in `activity`. With none given, it starts the last one used, or else the first.
+- `remote.turn_on` starts an activity, given by name or id in `activity`. With none given, it starts the last one used, even if it was interrupted, or else the first.
 - `remote.turn_off` switches to Off, which ends the current activity.
 - `remote.send_command` presses buttons, given by id (for example `vol_up`) in `command`, just like the physical buttons.
 
-Its `switching` attribute is true while a switch is running.
+The entity is on from the moment an activity starts, and off from the moment you select Off. Its `switching` attribute is true while a switch is running, and `current_activity` changes when the switch has finished. Use those in an automation that has to wait for the end.
 
 The current activity is kept through a restart, a crash or a power cut.
 

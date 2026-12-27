@@ -6,9 +6,12 @@ to run.
 
 from __future__ import annotations
 
-from .activity import AT_ONCE, WHEN_ON, Activity, Device
+import math
+
+from .activity import AT_ONCE, STARTUP, WHEN_ON, Activity, Device
 from .const import NOT_ON_STATES, POWER_TIME_LIMIT, READY_TIME_LIMIT
 from .executor import Step, phase_owner_for
+from .tracker import Starting
 
 
 def power_step(entity_id: str, on: bool) -> Step:
@@ -18,19 +21,26 @@ def power_step(entity_id: str, on: bool) -> Step:
         "action": f"{entity_id.partition('.')[0]}.turn_{verb}",
         "target": {"entity_id": entity_id},
     }
-    return Step(f"Turning {verb} {entity_id}", [action], time_limit=POWER_TIME_LIMIT)
+    return Step(f"Turning {verb} {entity_id}", [action], POWER_TIME_LIMIT)
 
 
-def ready_step(device: Device) -> Step | None:
-    """Wait until a device that was just turned on is ready. None if it is at once."""
+def start_time(device: Device) -> float:
+    """How many seconds a device that is turned on may take until it is ready."""
     if device.ready == AT_ONCE:
-        return None
+        return 0
+    return READY_TIME_LIMIT if device.ready == WHEN_ON else device.ready / 1000
+
+
+def ready_step(starting: Starting) -> Step:
+    """Wait for what is left of a device's start."""
+    device = starting.device
     name = f"Waiting for {device.entity_id}"
     if device.ready == WHEN_ON:
         states = list(NOT_ON_STATES)
         template = f"{{{{ states('{device.entity_id}') not in {states} }}}}"
-        return Step(name, [{"wait_template": template}], time_limit=READY_TIME_LIMIT)
-    return Step(name, [{"delay": {"milliseconds": device.ready}}])
+        return Step(name, [{"wait_template": template}], starting.seconds_left, interruptible=True)
+    delay = {"milliseconds": math.ceil(starting.seconds_left * 1000)}
+    return Step(name, [{"delay": delay}], interruptible=True)
 
 
 def actions_step(remote_id: str, activity: Activity, phase: str) -> Step | None:
@@ -39,4 +49,5 @@ def actions_step(remote_id: str, activity: Activity, phase: str) -> Step | None:
     if actions is None:
         return None
     owner = phase_owner_for(remote_id, activity.id, phase)
-    return Step(f"The {phase} of {activity.name}", actions, owner=owner)
+    name = f"The {phase} of {activity.name}"
+    return Step(name, actions, owner=owner, interruptible=phase == STARTUP)

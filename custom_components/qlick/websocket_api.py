@@ -337,11 +337,19 @@ async def ws_activity_delete(hass: HomeAssistant, connection: Any, msg: dict) ->
 
 
 async def _delete_activity(qlick: Any, remote: Any, activity_id: str) -> None:
-    """Delete an activity, once any switch has finished. If it is current, switch to Off first."""
-    await qlick.coordinator.finish(remote)
-    current = remote.current_activity
-    if current is not None and current.id == activity_id:
-        await qlick.coordinator.switch(remote, None)
+    """Delete an activity. If it is current or being started, switch to Off first.
+
+    A switch between other activities, or away from this one, finishes first.
+    """
+    activity = remote.activity(activity_id)
+    while activity is not None:
+        if remote.switching and remote.switch_target != activity:
+            await qlick.coordinator.finish(remote)
+        elif activity in (remote.switch_target, remote.current_activity):
+            await qlick.coordinator.switch(remote, None)
+        else:
+            break
+        activity = remote.activity(activity_id)
     await qlick.configurator.delete_activity(remote, activity_id)
 
 
