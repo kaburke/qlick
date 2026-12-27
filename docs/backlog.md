@@ -82,7 +82,7 @@ Switching activities can run your own actions before and after the device change
 | S50 | For each device in an activity, I can choose when it is ready after being turned on: at once, when Home Assistant reports it is on, or after a delay in milliseconds. The startup actions wait for that. | 3.5, 6.1 | Needs testing |
 | S27 | Each activity can have startup and shutdown action lists, with several steps and delays of any length. In the panel, a list with actions starts open and an empty one starts closed. | 3.5 | Needs testing |
 | S28 | Switching runs shutdown actions, then power off, then power on, then startup actions, and continues if one fails. Nothing is rolled back, and the failure is reported. | 6.1 | Needs testing |
-| S49 | A “Select input” action does nothing if the media player already reports that input. A shortcut above the startup actions adds it, with the activity’s devices and their inputs to choose from. | 3.5, 7 | Needs testing |
+| S49 | A “Select input” action does nothing if the media player already reports that input. A button below the startup actions adds it, with the activity’s devices and their inputs to choose from. | 3.5, 7 | Needs testing |
 | S48 | Reloading, disabling or deleting a remote cancels a running switch instead of waiting for it. | 6.1 | Needs testing |
 
 ## Iteration 5: The Harmony One on screen

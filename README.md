@@ -17,11 +17,11 @@ Qlick uses only built-in Home Assistant features. It needs no other custom integ
 
 In the panel, choose a remote. It has three tabs:
 
-- **Activities**: a list of the remote's activities and Off. Open one to set the buttons that switch to it, the devices it turns on, and what it runs when it starts and ends. A change here is saved straight away, except for those actions.
+- **Activities**: a list of the remote's activities and Off. Open one to set the buttons that switch to it, the devices it turns on, and what it runs when it starts and ends.
 - **Actions**: what each button runs, for the activity chosen in **Actions for**, or for **Global (except Off)**.
 - **Triggers**: what counts as each button being pressed. It is the same in every activity. This is also where you add buttons of your own.
 
-Triggers and actions are not saved until you press Save. A trigger or action Home Assistant refuses is reported next to its editor and nothing changes. If a saved trigger or action stops being valid later (for example a deleted entity), the panel flags it (see "Problems shown in the panel") and the rest keeps working.
+What you edit is not saved until you press Save. In the **Activities** tab, one Save covers everything about the open activity: its buttons, devices and actions. The activity is outlined while it has unsaved changes. Adding, renaming and deleting an activity or button happens at once. Whatever Home Assistant or Qlick refuses is reported next to it and stays unsaved. If a saved trigger or action stops being valid later (for example a deleted entity), the panel flags it (see "Problems shown in the panel") and the rest keeps working.
 
 Actions run with these variables: `trigger` (from the trigger that fired), `qlick_remote`, `qlick_button`, `qlick_source`.
 
@@ -57,7 +57,7 @@ A step that fails is written to the Home Assistant log and the rest still runs. 
 
 ### Setting an input
 
-Above the "When it starts" actions, **Set input** adds a **Select input** step, from the inputs that the activity's media players list. Some media players only list them while they are on.
+Below the "When it starts" actions, **Add input change** adds a **Select input** step: choose one of the activity's media players and one of the inputs it lists. Some media players only list them while they are on.
 
 Select input does nothing if the media player reports that it is already on that input. If the input isn't known, or the media player only assumes its state, the command is sent. It is an ordinary Home Assistant action (`qlick.select_input`), so you can use it for buttons, and in automations and scripts, too.
 

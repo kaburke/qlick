@@ -67,7 +67,7 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
   - after a delay, in milliseconds
 - A device added to an activity starts with a copy of the setting it has in another activity of the same remote. The settings are not linked.
 - Edit the activity’s startup and shutdown actions, each a sequence of actions with optional delays. Both are optional. In the panel, a list with actions starts open and an empty one starts closed.
-- Above the startup actions, a shortcut adds a “Select input” step (section 7): I choose one of the activity’s devices and one of its inputs.
+- Below the startup actions, a button adds a “Select input” step (section 7): I choose one of the activity’s devices and one of its inputs.
 
 ## 4. Remote cards
 
