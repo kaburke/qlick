@@ -75,7 +75,7 @@ A data structure holds values and has no behavior of its own. An object encapsul
 | --- | --- | --- |
 | Integration instance (`Qlick`) | object | The composition root. Builds the objects, injects their dependencies and owns their lifecycle. |
 | Persistence | object | The data store. The unit of persistence is the aggregate: a save replaces everything stored for one QlickRemote. |
-| QlickRemoteEntity | object, a Home Assistant entity | The adapter between Home Assistant’s `RemoteEntity` interface and one QlickRemote. Projects the QlickRemote as entity state: the current activity, and on or off, which follows the target of a switch in progress. Delegates requests to the Coordinator. Stateless. |
+| QlickRemoteEntity | object, a Home Assistant entity | The adapter between Home Assistant’s `RemoteEntity` interface and one QlickRemote. Projects the QlickRemote as entity state: the current activity, and on or off. Delegates requests to the Coordinator. Stateless. |
 | Setup panel backend | module | The setup panel’s API, for administrators only. Queries the QlickRemote and the QlickRemoteHealthCheck, and sends changes through the Configurator and imports through the HairImporter. |
 | Remote view | frontend object | Shows the image and maps its regions to buttons, in the runtime card and the setup panel. Depends on the RemoteDefinition. |
 
@@ -97,13 +97,15 @@ Code that only needs Home Assistant’s published interfaces, such as the config
 2. The Coordinator asks the QlickRemote to resolve the button. The answer is an action list, a switch or nothing.
 3. An action list goes to the Executor. A switch becomes an activity switch.
 
-**Activity switch.** A switch to Off is the same flow, with nothing to start.
+**Activity switch.** The target of a switch is an activity or Off. A switch to Off is the same flow, with nothing to start.
 
-1. The Coordinator interrupts any earlier switch on the same QlickRemote, but lets its shutdown actions finish. Then it tells the QlickRemote that a switch to the target is in progress, which it publishes.
+1. The Coordinator interrupts any earlier switch on the same QlickRemote, but lets the shutdown actions of the earlier switch finish. Then the Coordinator tells the QlickRemote that a switch to the target is in progress, and the QlickRemote publishes the change.
 2. The DeviceTracker claims the target’s devices, releases the old activity’s, and returns the changes needed.
-3. The Coordinator builds the ordered steps, and the Executor runs them. A failed step does not stop the others. Turning off a device that is still starting is not one of them: the Coordinator does that when the device is ready, if nothing claims it by then.
-4. The Coordinator records the results in the DeviceTracker, and activates the target on the QlickRemote, which ends the switch and publishes the change.
-5. The Coordinator saves through Persistence.
+3. The Coordinator builds the ordered steps, and the Executor runs them.
+4. In a switch to Off, the Coordinator turns off each device that was still starting, as soon as the device is ready.
+5. The Coordinator records the results in the DeviceTracker, and activates the target on the QlickRemote, which ends the switch and publishes the change.
+6. The Coordinator saves through Persistence.
+7. In a switch to an activity, the Coordinator turns off each device that was still starting and that no QlickRemote claims, as soon as the device is ready.
 
 **Configuration change.**
 

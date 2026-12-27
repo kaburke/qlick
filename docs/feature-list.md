@@ -97,12 +97,12 @@ Switching activity turns devices on and off and runs the activities’ shutdown 
 - Leaving an activity turns off its devices, whoever turned them on, except those that the next activity or another remote’s current activity needs.
 - The last switch wins. A new switch interrupts the one in progress and skips what is left of it, except that shutdown actions always finish first.
 - An interrupted activity’s shutdown actions run only if its startup actions had begun.
-- A device that is still starting keeps its remaining time. An activity that needs it waits for it. If nothing needs it any more, it is turned off when it is ready. The switch doesn’t wait for that.
+- I can switch at any time, even while a device is still starting. The device ends up on if the new activity needs it, and off if it doesn’t.
 - Selecting the current activity does nothing, and neither does selecting the one that the remote is already switching to. Selecting the activity that the remote is leaving starts it again.
 - Selecting Off again turns off any devices that are still on from the last activity, even one that was interrupted.
 - Switching to Off ends the current activity in the same way, with nothing to start. It affects only its own remote, and there is no switch that ends the activities of several remotes.
 - While a switch runs, the remote shows that it is switching, and the target activity becomes current when the switch ends.
-- A remote shows as on as soon as an activity starts, and off as soon as Off is selected.
+- A remote shows as on as soon as an activity starts, and off only when the switch to Off has finished.
 - Devices with no state feedback, such as IR-controlled equipment, work too: the plugin goes by the last command it sent. After a restart, those of the current activity are assumed to be on.
 - The plugin observes device states but does not correct changes made outside the plugin, such as a device someone turned on by hand.
 
@@ -113,7 +113,7 @@ Shutdown actions run when an activity is exited, and startup actions when one is
 1. A’s shutdown actions.
 2. Devices that B doesn’t need are turned off.
 3. Devices that B needs are turned on.
-4. The devices just turned on become ready.
+4. The devices that B needs become ready.
 5. B’s startup actions, so they can set inputs or volume on devices that are ready.
 
 If a step fails, the switch continues with the remaining steps. Nothing is rolled back, and the failure is reported. A device that doesn’t respond can’t hold up a switch forever. Startup and shutdown actions are the user’s own and can take as long as they like.
