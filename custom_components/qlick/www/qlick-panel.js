@@ -143,15 +143,19 @@ const STYLE = `
   .empty { padding: 24px 0; }
   a { color: var(--primary-color); }
   .import { margin-bottom: 16px; }
-  /* Buttons and what to fill in for each one: its name, the choice, and an error. */
-  .import h4 { margin: 0; }
-  .fgroup { margin-top: 16px; }
-  .frow { display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 340px) minmax(0, 1fr); gap: 8px; align-items: center; margin-top: 6px; }
-  .frow > span { overflow-wrap: anywhere; }
-  .frow select { min-width: 0; width: 100%; box-sizing: border-box; }
-  .frow .error { margin: 0; }
-  :host([narrow]) .frow { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
-  :host([narrow]) .frow .error { grid-column: 1 / -1; }
+  /* Buttons and what to fill in for each one, under a bar for each group. No wider than
+     needed, so that a name and its choice are close together. */
+  .fgroup { margin-top: 28px; max-width: 640px; }
+  .frow, .fhead { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px; align-items: center;
+    box-sizing: border-box; max-width: 640px; min-height: 44px; margin-top: 4px; padding: 5px 8px 5px 12px; border: 1px solid transparent; border-radius: 8px; }
+  .frow { border-color: var(--divider-color); }
+  .fgroup .fhead { background: var(--secondary-background-color); }
+  .fhead h4 { margin: 0; color: var(--primary-text-color); }
+  .frow.change { border-color: var(--primary-color); background: color-mix(in srgb, var(--primary-color) 12%, transparent); }
+  .frow.change .lbl { font-weight: 500; }
+  :is(.frow, .fhead) > span { overflow-wrap: anywhere; }
+  :is(.frow, .fhead) select { min-width: 0; width: 100%; box-sizing: border-box; }
+  .frow .error { margin: 0; grid-column: 1 / -1; }
   [hidden] { display: none !important; }
 `;
 
@@ -169,7 +173,12 @@ const h = (tag, props = {}, ...kids) => {
   return el;
 };
 
-const same = (a, b) => JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
+// Home Assistant's action editor adds an empty `data` to an action without one, as soon as it
+// shows it. That is not a change.
+const withoutEmptyData = (key, v) => (key === "data" && v && typeof v === "object" && !Object.keys(v).length ? undefined : v);
+const same = (a, b) => JSON.stringify(a ?? [], withoutEmptyData) === JSON.stringify(b ?? [], withoutEmptyData);
+// What is chosen for a button to remove what it has. "" is to leave it as it is.
+const REMOVE = "@remove";
 const moved = (list, from, to) => {
   const out = [...list];
   out.splice(to, 0, ...out.splice(from, 1));
@@ -585,15 +594,18 @@ class QlickPanel extends HTMLElement {
     this._renderFill(this._els.imp, imp, {
       title: "Import triggers from HAIR",
       intro: "Pick a HAIR remote. Qlick matches its triggers to this remote's buttons by name. Check the matches, and correct any. Nothing changes until you press Import.",
-      what: ["Import", "trigger"],
+      verb: "Import",
       save: () => this._runImport(),
       close: () => this._closeImport(),
       parts: [
-        h("div", { class: "frow" }, h("span", {}, "HAIR remote"), remoteSel),
+        h("div", { class: "fhead" }, h("span", {}, "HAIR remote"), remoteSel),
         ...this._cfg.remote.groups.map((group) => {
           const buttons = this._cfg.remote.buttons.filter((b) => b.group === group.id);
-          return buttons.length ? h("div", { class: "fgroup" }, h("h4", {}, group.label),
-            buttons.map((b) => this._fillRow(imp, b, triggers, !!this._cfg.bindings?.[b.id]?.length))) : null;
+          return buttons.length ? h("div", { class: "fgroup" }, h("div", { class: "fhead" }, h("h4", {}, group.label)),
+            buttons.map((b) => {
+              const has = !!this._cfg.bindings?.[b.id]?.length;
+              return this._fillRow(imp, b, triggers, has, has);
+            })) : null;
         }),
       ],
     });
@@ -602,15 +614,21 @@ class QlickPanel extends HTMLElement {
   // -- filling in many buttons at once: the import and the suggested actions ----------------
 
   // One button and what to fill in: one of the options, or nothing (""). For a button that
-  // has something already, nothing means that it keeps that.
-  _fillRow(state, button, options, has) {
+  // `has` something already, nothing means that it keeps that, and if that is `removable`
+  // here, there is a choice for it. A row that will change something is marked.
+  _fillRow(state, button, options, has, removable) {
+    const mark = () => row.classList.toggle("change", !!state.picks[button.id]);
     const select = h("select", { "data-button": button.id, "aria-label": button.label, onChange: (ev) => {
       state.picks[button.id] = ev.target.value;
+      mark();
       this._renderFillBar(state);
-    } }, h("option", { value: "" }, has ? "Keep existing" : "None"), options.map((o) => o.cloneNode(true)));
+    } }, h("option", { value: "" }, has ? "Keep existing" : "None"),
+    removable ? h("option", { value: REMOVE }, "None") : null, options.map((o) => o.cloneNode(true)));
     select.value = state.picks[button.id] || "";
     const error = state.failed[button.id];
-    return h("div", { class: "frow" }, h("span", { class: "lbl" }, button.label), select, error ? h("span", { class: "error" }, error) : null);
+    const row = h("div", { class: "frow" }, h("span", { class: "lbl" }, button.label), select, error ? h("span", { class: "error" }, error) : null);
+    mark();
+    return row;
   }
 
   _picked(state) {
@@ -618,8 +636,8 @@ class QlickPanel extends HTMLElement {
   }
 
   // The box, with the bar that has its Save button in view while the page scrolls.
-  _renderFill(box, state, { title, intro, parts, what, save, close }) {
-    state.what = what;
+  _renderFill(box, state, { title, intro, parts, verb, save, close }) {
+    state.verb = verb;
     state.bar = h("div", { class: "savebar" }, h("span", { class: "what" }, h("b", {}, title)),
       h("button", { class: "secondary cancel", onClick: close }, "Cancel"), h("button", { class: "go", onClick: save }));
     box.replaceChildren(...[
@@ -630,9 +648,9 @@ class QlickPanel extends HTMLElement {
     this._renderFillBar(state);
   }
 
-  _renderFillBar({ bar, what: [verb, thing], picks }) {
+  _renderFillBar({ bar, verb, picks }) {
     const n = Object.values(picks).filter(Boolean).length;
-    bar.lastChild.textContent = `${verb} ${n} ${thing}${n === 1 ? "" : "s"}`;
+    bar.lastChild.textContent = `${verb} ${n} change${n === 1 ? "" : "s"}`;
     bar.lastChild.disabled = n === 0 || this._busy;
   }
 
@@ -640,11 +658,12 @@ class QlickPanel extends HTMLElement {
   // how many were saved if that was all of them.
   async _sendFill(state, msg, done, render) {
     const picks = this._picked(state);
+    const sent = Object.fromEntries(Object.entries(picks).map(([b, v]) => [b, v === REMOVE ? null : v]));
     this._busy = true;
     this._renderFillBar(state);
     let saved = null;
     try {
-      const { failed, ...cfg } = await this._hass.callWS({ ...msg, remote_id: this._remoteId, picks });
+      const { failed, ...cfg } = await this._hass.callWS({ ...msg, remote_id: this._remoteId, picks: sent });
       this._cfg = cfg;
       state.failed = failed || {};
       state.picks = Object.fromEntries(Object.entries(picks).filter(([b]) => state.failed[b]));
@@ -669,7 +688,7 @@ class QlickPanel extends HTMLElement {
     if (n === null) return;
     this._closeImport();
     this._setGeneral("");
-    this._showBanner(`Imported ${n} trigger${n === 1 ? "" : "s"} from HAIR.`, true);
+    this._showBanner(`Imported ${n} change${n === 1 ? "" : "s"} from HAIR.`, true);
   }
 
   // -- suggesting actions for the buttons of an activity ------------------------------
@@ -721,25 +740,26 @@ class QlickPanel extends HTMLElement {
 
   _renderSuggest() {
     const sug = this._sug;
+    const deviceName = ({ name, integration }) => (integration ? `${name} (${integration})` : name);
     const groupBox = (group) => {
       const device = sug.devices[sug.chosen[group.id]];
       const select = h("select", { "data-group": group.id, "aria-label": `Device for ${group.label}`, onChange: (ev) => this._chooseDevice(group, ev.target.value) },
-        h("option", { value: "" }, "None"), group.devices.map((d) => h("option", { value: d.id }, sug.devices[d.id].name)));
+        h("option", { value: "" }, "None"), group.devices.map((d) => h("option", { value: d.id }, deviceName(sug.devices[d.id]))));
       select.value = sug.chosen[group.id] || "";
       // The choices under their headings, in the order they came.
       const choices = device?.choices || [];
       const options = [...new Set(choices.map((c) => c.under))].map((under) => h("optgroup", { label: under },
         choices.filter((c) => c.under === under).map((c) => h("option", { value: c.id }, c.label))));
       return h("div", { class: "fgroup" },
-        h("div", { class: "frow" }, h("h4", {}, group.label), group.devices.length ? select : h("span", { class: "note" }, "No matching device")),
+        h("div", { class: "fhead" }, h("h4", {}, group.label), group.devices.length ? select : h("span", { class: "note" }, "No matching device")),
         !device ? null : this._cfg.remote.buttons.filter((b) => b.group === group.id).map((b) => (this._isSwitch(b.id)
           ? h("div", { class: "frow" }, h("span", { class: "lbl" }, b.label), h("span", { class: "note" }, this._switchText(b.id)))
-          : this._fillRow(sug, b, options, this._hasAction(b.id)))));
+          : this._fillRow(sug, b, options, this._hasAction(b.id), !!this._actionsOf(b.id, this._scope)?.length))));
     };
     this._renderFill(this._els.sug, sug, {
       title: `Suggest actions for ${this._activityName(this._scope)}`,
       intro: "Choose a device for a group of buttons, and Qlick fills in what fits. Check it, and correct any. Nothing changes until you press Save.",
-      what: ["Save", "action"],
+      verb: "Save",
       save: () => this._runSuggest(),
       close: () => this._closeSuggest(),
       parts: sug.groups.map(groupBox),
@@ -754,7 +774,7 @@ class QlickPanel extends HTMLElement {
     if (n === null) return;
     this._closeSuggest();
     this._setGeneral("");
-    this._showBanner(`Saved ${n} action${n === 1 ? "" : "s"} for ${this._activityName(scope)}.`, true);
+    this._showBanner(`Saved ${n} change${n === 1 ? "" : "s"} for ${this._activityName(scope)}.`, true);
   }
 
   // -- activities ------------------------------------------------------------------

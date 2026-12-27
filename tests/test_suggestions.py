@@ -88,6 +88,14 @@ def test_what_is_not_clear_is_not_guessed():
     assert set(suggest(own, offer(presses=presses("Netflix")))) == {"netflix"}
 
 
+def test_a_button_entity_with_two_names_fits_if_both_are_for_that_button():
+    for name in ("Select/OK", "ok / Select", "Select/"):
+        assert suggest(HARMONY.buttons, offer(presses=presses(name))) == {"ok": "button.shield_0"}
+    for names in (["Back/Exit"], ["Channel Up/Down"], ["/"], ["Select/OK", "OK/Select"]):
+        assert suggest(HARMONY.buttons, offer(presses=presses(*names))) == {}
+    assert suggest(HARMONY.buttons, offer(presses=presses("Select/OK", "Select"))) == {"ok": "button.shield_1"}
+
+
 def test_of_several_media_players_the_activitys_own_goes_first():
     zones = offer(players=[Player("media_player.a", "Zone 2", STEP), Player("media_player.b", "Main", STEP)])
     assert suggest(HARMONY.buttons, zones)["vol_up"] == "media_player.a/volume_up"
@@ -115,7 +123,7 @@ def test_each_group_lists_the_devices_that_fit_with_the_activitys_own_first():
         "power": [], "nav": ["shield"], "volch": ["shield", "amp"], "transport": ["shield"], "keypad": ["shield"]}
     assert groups["volch"]["label"] == "Volume and channel"
     assert set(proposed["devices"]) == {"shield", "amp"}  # the lamp fits nothing
-    assert proposed["devices"]["amp"] == {"name": "Onkyo", "choices": [
+    assert proposed["devices"]["amp"] == {"name": "Onkyo", "integration": "", "choices": [
         {"id": "media_player.onkyo/volume_up", "label": "Turn up the volume", "under": "Onkyo HT-RC370"},
         {"id": "media_player.onkyo/volume_down", "label": "Turn down the volume", "under": "Onkyo HT-RC370"},
         {"id": "media_player.onkyo/volume_mute", "label": "Mute or unmute", "under": "Onkyo HT-RC370"},
@@ -160,6 +168,16 @@ def test_a_choice_replaces_the_activitys_own_action_and_leaves_the_global_one():
         "global": GOOD, "music": GOOD, "watch": [{"action": "button.press", "target": {"entity_id": "button.shield_2"}}]}
 
 
+def test_none_removes_the_activitys_own_action():
+    q, remote, _ = remote_and(SHIELD)
+    remote.set_actions("ok", GOOD)
+    remote.set_actions("ok", GOOD, "watch")
+    remote.set_actions("up", GOOD, "watch")
+    assert run(q.action_suggester.apply(remote, "watch", {"ok": None, "up": None})) == {}
+    assert remote.mappings() == {"ok": {"actions": {"global": GOOD}}}
+    assert q.persistence.get("r1")["mappings"] == remote.mappings()
+
+
 def test_one_that_is_refused_does_not_stop_the_others():
     q, remote, _ = remote_and(SHIELD, offer("bad", "Bad", presses=[Press("button.bad", "Down")]))
     picks = {"down": "button.bad", "nope": "button.shield_0", "back": "button.gone", "up": "button.shield_0"}
@@ -183,16 +201,16 @@ def test_it_needs_an_activity():
 
 
 def test_the_registries_give_each_device_with_its_media_players_and_buttons(monkeypatch):
-    def entity(entity_id, name="", device="d1", disabled=None, category=None, features=0):
+    def entity(entity_id, name="", device="d1", disabled=None, category=None, features=0, platform="onkyo"):
         return SimpleNamespace(
             entity_id=entity_id, domain=entity_id.partition(".")[0], entity_name=name, device_id=device,
-            disabled_by=disabled, entity_category=category, supported_features=features)
+            disabled_by=disabled, entity_category=category, supported_features=features, platform=platform)
 
     known = [
         entity("media_player.tv", features=STEP), entity("switch.tv"),
         entity("button.up", "Up"), entity("button.restart", "Restart", category="config"),
         entity("button.off", "Down", disabled="user"),
-        entity("media_player.new", device="d2", features=MUTE),
+        entity("media_player.new", device="d2", features=MUTE, platform="not_loaded"), entity("media_player.template", device=None, platform="template"),
         entity("sensor.x", device="d3"), entity("button.lost", "Up", device=None), entity("button.gone", "Up", device="d9"),
     ]
     devices = {
@@ -207,12 +225,24 @@ def test_the_registries_give_each_device_with_its_media_players_and_buttons(monk
         "media_player.template": SimpleNamespace(entity_id="media_player.template", attributes={"friendly_name": "Projector", "supported_features": STEP}),
     }
     hass = SimpleNamespace(states=SimpleNamespace(get=states.get, async_all=lambda domain: list(states.values())))
+
+    class IntegrationNotLoaded(Exception):
+        pass
+
+    def loaded(_hass, domain):
+        if domain not in ("onkyo", "template"):
+            raise IntegrationNotLoaded(domain)
+        return SimpleNamespace(name=domain.title())
+
+    loader = SimpleNamespace(IntegrationNotLoaded=IntegrationNotLoaded, async_get_loaded_integration=loaded)
+    monkeypatch.setitem(sys.modules, "homeassistant.loader", loader)
     tv, new, template = HaOffers(hass).offers()
+    assert [o.integration for o in (tv, new, template)] == ["Onkyo", "", "Template"]
     assert tv == Offer("d1", "My TV", frozenset({"media_player.tv", "switch.tv", "button.up", "button.restart"}),
-                       (Player("media_player.tv", "The TV", PLAY),), (Press("button.up", "Up"),))
+                       (Player("media_player.tv", "The TV", PLAY),), (Press("button.up", "Up"),), "Onkyo")
     assert new.players == (Player("media_player.new", "media_player.new", MUTE),)  # no state yet
     assert template == Offer("media_player.template", "Projector", frozenset({"media_player.template"}),
-                             (Player("media_player.template", "Projector", STEP),), ())
+                             (Player("media_player.template", "Projector", STEP),), (), "Template")
 
 
 # -- the panel's commands --------------------------------------------------------------------------------

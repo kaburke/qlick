@@ -42,7 +42,7 @@ class ActionSuggester:
         wanted = set(self._activity(remote, activity_id).device_ids)
         offers = sorted(
             self._offers.offers(),
-            key=lambda o: (o.entities.isdisjoint(wanted), o.name.casefold(), o.id),
+            key=lambda o: (o.entities.isdisjoint(wanted), o.name.casefold(), o.integration, o.id),
         )
         switches = {button for button, m in remote.mappings().items() if "switch" in m}
         groups, devices = [], {}
@@ -56,6 +56,7 @@ class ActionSuggester:
                     fitting.append({"id": offer.id, "matches": matches})
                     devices[offer.id] = {
                         "name": offer.name,
+                        "integration": offer.integration,
                         "choices": [
                             {"id": c.id, "label": c.label, "under": c.under} for c in choices(offer)
                         ],
@@ -64,11 +65,11 @@ class ActionSuggester:
         return {"groups": groups, "devices": devices}
 
     async def apply(
-        self, remote: QlickRemote, activity_id: str, picks: dict[str, str]
+        self, remote: QlickRemote, activity_id: str, picks: dict[str, str | None]
     ) -> dict[str, str]:
         """Give each picked button what was chosen for it, in this activity only.
 
-        `picks` is {button: id of a choice}. Returns {button: error}. Each button is applied
+        `picks` is {button: id of a choice, or None to remove its action}. Returns {button: error}. Each button is applied
         on its own, so one that is refused does not stop the others.
         """
         self._activity(remote, activity_id)
@@ -76,11 +77,10 @@ class ActionSuggester:
         failed: dict[str, str] = {}
         for button, chosen in picks.items():
             try:
-                if (choice := known.get(chosen)) is None:
+                if chosen is not None and chosen not in known:
                     raise ConfigError("Home Assistant no longer offers this.")
-                await self._configurator.set_actions(
-                    remote, button, [choice.action], activity_id
-                )
+                actions = [] if chosen is None else [known[chosen].action]
+                await self._configurator.set_actions(remote, button, actions, activity_id)
             except ConfigError as err:
                 failed[button] = err.message
         return failed

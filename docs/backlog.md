@@ -97,12 +97,13 @@ A new activity takes a few choices instead of many edits, and “Help” gets de
 
 | # | Story | Feature List | Status |
 | --- | --- | --- | --- |
-| S58 | I can copy an activity, with its devices and actions, and change what differs. | 3.1 | Needs testing |
-| S32 | I can reorder activities. | 3.1 | Needs testing |
-| S33 | A Help button starts the current activity again, to put right what didn’t work. | 3.3, 6 | Needs testing |
-| S57 | Qlick suggests actions for the buttons of an activity. For each group of buttons I choose a device or leave it blank, I untick what I don’t want, and the rest are saved as ordinary actions. | 3.3 | Needs testing |
-| S60 | Choosing the current activity again starts it again, as Help does. | 6 | Needs testing |
-| S61 | Suggesting actions and importing triggers work the same way: by group, with a choice for every button. | 3.2, 3.3 | Needs testing |
+| S58 | I can copy an activity, with its devices and actions, and change what differs. | 3.1 | Done |
+| S32 | I can reorder activities. | 3.1 | Done |
+| S33 | A Help button starts the current activity again, to put right what didn’t work. | 3.3, 6 | Done |
+| S57 | Qlick suggests actions for the buttons of an activity. For each group of buttons I choose a device or leave it blank, I untick what I don’t want, and the rest are saved as ordinary actions. | 3.3 | Done |
+| S60 | Choosing the current activity again starts it again, as Help does. | 6 | Done |
+| S61 | Suggesting actions and importing triggers work the same way: by group, with a choice for every button. | 3.2, 3.3 | Done |
+| S62 | When suggesting actions and importing triggers, I can see at a glance which choice belongs to which button and what will change, remove what a button has, and tell devices with the same name apart. | 3.2, 3.3 | Needs testing |
 
 ## Iteration 6: The Harmony One on screen
 

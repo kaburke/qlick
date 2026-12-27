@@ -460,7 +460,7 @@ async def ws_suggestions_propose(hass: HomeAssistant, connection: Any, msg: dict
         "type": f"{DOMAIN}/suggestions/apply",
         "remote_id": str,
         "activity_id": str,
-        "picks": dict,  # {button: id of a choice}
+        "picks": dict,  # {button: id of a choice, or None}
     }
 )
 @websocket_api.require_admin

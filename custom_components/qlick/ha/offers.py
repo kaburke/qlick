@@ -29,9 +29,14 @@ class HaOffers:
         players: dict[str, list[Player]] = {}
         presses: dict[str, list[Press]] = {}
         names: dict[str, str] = {}
+        domains: dict[str, str] = {}  # the integration of each one's media player or button
+        platforms: dict[str, str] = {}  # that of each media player without a device
         with_device = set()
         for entity in er.async_get(self._hass).entities.values():
-            if entity.disabled_by is not None or entity.device_id is None:
+            if entity.disabled_by is not None:
+                continue
+            if entity.device_id is None:
+                platforms[entity.entity_id] = entity.platform
                 continue
             device = devices.async_get(entity.device_id)
             if device is None:
@@ -42,16 +47,19 @@ class HaOffers:
             if entity.domain == PLAYER:
                 player = self._player(entity.entity_id, entity.supported_features)
                 players.setdefault(device.id, []).append(player)
+                domains.setdefault(device.id, entity.platform)
             elif entity.domain == BUTTON and entity.entity_category is None:
                 # One with a category is about the device itself, such as "Restart".
                 press = Press(entity.entity_id, entity.entity_name)
                 presses.setdefault(device.id, []).append(press)
+                domains.setdefault(device.id, entity.platform)
         for state in self._hass.states.async_all(PLAYER):
             if state.entity_id not in with_device:
                 player = self._player(state.entity_id, None)
                 names[player.entity_id] = player.name
                 entities[player.entity_id] = {player.entity_id}
                 players[player.entity_id] = [player]
+                domains[player.entity_id] = platforms.get(player.entity_id, "")
         return [
             Offer(
                 found,
@@ -59,10 +67,20 @@ class HaOffers:
                 frozenset(entities[found]),
                 tuple(players.get(found, ())),
                 tuple(presses.get(found, ())),
+                self._integration(domains[found]),
             )
             for found in entities
             if found in players or found in presses
         ]
+
+    def _integration(self, domain: str) -> str:
+        """The name of an integration, or "" if it is not loaded."""
+        from homeassistant.loader import IntegrationNotLoaded, async_get_loaded_integration
+
+        try:
+            return async_get_loaded_integration(self._hass, domain).name
+        except IntegrationNotLoaded:
+            return ""
 
     def _player(self, entity_id: str, registered: int | None) -> Player:
         """The state says what it supports now. The registry is for one without a state."""

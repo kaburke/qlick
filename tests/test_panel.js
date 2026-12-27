@@ -122,7 +122,8 @@ const check = (name, cond, extra = "") => {
           case "qlick/hair/import": {
             const c = cfgs[msg.remote_id], failed = {};
             for (const [b, e] of Object.entries(msg.picks)) {
-              if (e === "event.bad") failed[b] = "not a valid trigger";
+              if (e === null) delete c.bindings[b];
+              else if (e === "event.bad") failed[b] = "not a valid trigger";
               else c.bindings[b] = [{ trigger: "state", entity_id: e }];
             }
             return { ...out(), failed };
@@ -131,7 +132,8 @@ const check = (name, cond, extra = "") => {
           case "qlick/suggestions/apply": {
             const c = cfgs[msg.remote_id], failed = {};
             for (const b of Object.keys(msg.picks)) {
-              if (b === "stop") failed[b] = "not a valid action";
+              if (msg.picks[b] === null) delete c.mappings[b].actions[msg.activity_id];
+              else if (b === "stop") failed[b] = "not a valid action";
               else (c.mappings[b] ||= { actions: {} }).actions[msg.activity_id] = [{ action: "s." + b }];
             }
             return { ...out(), failed };
@@ -557,7 +559,7 @@ const check = (name, cond, extra = "") => {
     { id: "transport", label: "Playback", devices: [{ id: "box", matches: { play: "mp.box/play", stop: "mp.box/stop" } }] },
     { id: "keypad", label: "Keypad", devices: [] }],
     devices: {
-      amp: { name: "Onkyo", choices: [{ id: "mp.amp/up", label: "Turn up the volume", under: "Onkyo" }, { id: "mp.amp/down", label: "Turn down the volume", under: "Onkyo" }, { id: "mp.amp/mute", label: "Mute or unmute", under: "Onkyo" }] },
+      amp: { name: "Onkyo", integration: "Onkyo AVR", choices: [{ id: "mp.amp/up", label: "Turn up the volume", under: "Onkyo" }, { id: "mp.amp/down", label: "Turn down the volume", under: "Onkyo" }, { id: "mp.amp/mute", label: "Mute or unmute", under: "Onkyo" }] },
       box: { name: "Shield", choices: [{ id: "button.up", label: "Volume Up", under: "Buttons" }, { id: "mp.box/play", label: "Play", under: "Player" }, { id: "mp.box/stop", label: "Stop", under: "Player" }] } } }`);
   // Each button's row: its name, and what is chosen in its drop-down, or the text it has instead.
   const fills = (box) => q(`[...${root}.querySelectorAll("${box} .frow")].filter(f => f.querySelector(".lbl")).map(f => f.querySelector(".lbl").textContent + ": " + (f.querySelector("select")?.selectedOptions[0].textContent ?? f.querySelector(".note").textContent)).join("|")`);
@@ -569,27 +571,43 @@ const check = (name, cond, extra = "") => {
   await state(`(c) => { c.r2.mappings.vol_down = { actions: { global: [{ action: "g.d" }] } }; c.r2.mappings.ch_up = { switch: null }; }`); await remote("r1"); await remote("r2");
   await choose("#scope", "watch_tv"); await click(".suggestbtn", 100);
   r = await q(`[...${root}.querySelectorAll(".suggest .fgroup")].map(g => g.textContent + (g.querySelector("select")?.value ?? "-")).join("|")`);
-  check("each group starts blank", (await visible(".suggest")) && (await text(".suggest h3")) === "Suggest actions for Watch TV" && r === "Volume and channelNoneOnkyoShield|PlaybackNoneShield|KeypadNo matching device-" && (await fills(".suggest")) === "" && (await text(".suggest .go")) === "Save 0 actions" && await q(`${root}.querySelector(".suggest .go").disabled`), r);
+  check("each group starts blank", (await visible(".suggest")) && (await text(".suggest h3")) === "Suggest actions for Watch TV" && r === "Volume and channelNoneOnkyo (Onkyo AVR)Shield|PlaybackNoneShield|KeypadNo matching device-" && (await fills(".suggest")) === "" && (await text(".suggest .go")) === "Save 0 changes" && await q(`${root}.querySelector(".suggest .go").disabled`), r);
   await choose(group("volch"), "amp");
   r = await fills(".suggest");
   check("a device fills in what fits, a button that does something keeps it, and a switch button has no choice", r === "Volume up: Turn up the volume|Volume down: Keep existing|Mute: Keep existing|Channel up: switches to Off|Channel down: None", r);
-  check("only what changes is counted", (await text(".suggest .go")) === "Save 1 action", await text(".suggest .go"));
+  const changing = (box) => q(`[...${root}.querySelectorAll("${box} .frow.change .lbl")].map(e => e.textContent).join("|")`);
+  r = [await changing(".suggest"), await q(`[...${root}.querySelectorAll('${row("mute")} > option')].map(o => o.textContent).join("|")`)];
+  check("a row that changes is marked, and an action of the activity itself can be removed", r[0] === "Volume up" && r[1] === "Keep existing|None", r.join(" / "));
+  await choose(row("mute"), "@remove");
+  check("removing one counts, and marks its row", (await changing(".suggest")) === "Volume up|Mute" && (await text(".suggest .go")) === "Save 2 changes");
+  await choose(row("mute"), "");
+  check("only what changes is counted", (await text(".suggest .go")) === "Save 1 change", await text(".suggest .go"));
   r = await q(`(() => { const s = ${root}.querySelector('${row("vol_down")}'); return [...s.children].map(o => o.localName === "optgroup" ? o.label + "(" + [...o.children].map(c => c.textContent).join() + ")" : o.textContent).join("|"); })()`);
   check("a button can have anything that the device offers", r === "Keep existing|Onkyo(Turn up the volume,Turn down the volume,Mute or unmute)", r);
   check("the focus stays on the device", await q(`${root}.activeElement?.dataset.group === "volch"`));
   await choose(row("vol_down"), "mp.amp/down"); await choose(group("transport"), "box"); await choose(row("play"), "");
-  check("an existing action can be replaced, and one can be left out", (await text(".suggest .go")) === "Save 3 actions" && (await fills(".suggest")).includes("Volume down: Turn down the volume") && (await fills(".suggest")).includes("Play: None"), await fills(".suggest"));
+  check("an existing action can be replaced, and one can be left out", (await text(".suggest .go")) === "Save 3 changes" && (await fills(".suggest")).includes("Volume down: Turn down the volume") && (await fills(".suggest")).includes("Play: None"), await fills(".suggest"));
   await click(".suggest .go", 100);
   sent = await last();
   check("one button saves them, for this activity", sent.type === "qlick/suggestions/apply" && sent.activity_id === "watch_tv" && JSON.stringify(sent.picks) === '{"vol_up":"mp.amp/up","vol_down":"mp.amp/down","stop":"mp.box/stop"}' && (await chips("vol_up")).startsWith("bound:set"), JSON.stringify(sent));
   r = await fills(".suggest");
-  check("a refused one stays, with the reason, and what is saved is now kept", (await text(".suggest .error")).startsWith("Saved 2. 1 could not") && (await text(".suggest .frow .error")) === "not a valid action" && r.includes("Volume up: Keep existing|Volume down: Keep existing") && r.includes("Stop: Stop") && (await text(".suggest .go")) === "Save 1 action", r);
+  check("a refused one stays, with the reason, and what is saved is now kept", (await text(".suggest .error")).startsWith("Saved 2. 1 could not") && (await text(".suggest .frow .error")) === "not a valid action" && r.includes("Volume up: Keep existing|Volume down: Keep existing") && r.includes("Stop: Stop") && (await text(".suggest .go")) === "Save 1 change", r);
   await choose(row("stop"), ""); await choose(row("play"), "mp.box/play"); await click(".suggest .go", 100);
-  check("when all are saved, the box closes and says so", !(await visible(".suggest")) && (await text(".banner.done")) === "Saved 1 action for Watch TV.", await text(".banner"));
+  check("when all are saved, the box closes and says so", !(await visible(".suggest")) && (await text(".banner.done")) === "Saved 1 change for Watch TV.", await text(".banner"));
   await click(".suggestbtn", 100); await choose(group("volch"), "amp"); before = await count(); await click(".suggest .cancel");
   check("Cancel closes it and saves nothing", !(await visible(".suggest")) && (await count()) === before);
+  await click(".suggestbtn", 100); await choose(group("volch"), "amp"); await choose(row("mute"), "@remove"); await click(".suggest .go", 100);
+  sent = await last(); r = await state(`(c) => JSON.stringify(c.r2.mappings.mute)`);
+  check("None removes the activity's own action, and leaves the global one", JSON.stringify(sent.picks) === '{"mute":null}' && r === '{"actions":{"global":[{"action":"g.g"}]}}', JSON.stringify(sent.picks) + r);
+  await click(".suggestbtn", 100); await choose(group("volch"), "amp");
+  check("a global action can't be removed here", !(await q(`!!${root}.querySelector('${row("mute")} option[value="@remove"]')`)));
+  await click(".suggest .cancel"); await pick("vol_up");
+  await fire("actions", [{ action: "s.vol_up", data: {} }]); before = await q(`${root}.querySelector(".editor .savebar button.go, .editor .savebar button:last-child").disabled`);
+  await fire("actions", [{ action: "s.vol_up", data: { x: 1 } }]); r = await q(`${root}.querySelector(".editor .savebar button.go, .editor .savebar button:last-child").disabled`);
+  check("the empty data that Home Assistant's editor adds is not a change, and other data is", before === true && r === false, `${before} ${r}`);
+  await fire("actions", [{ action: "s.vol_up" }]);
   await click(".suggestbtn", 100); await choose(group("volch"), "box"); await choose(group("volch"), "");
-  check("a group can go back to blank", (await fills(".suggest")) === "" && (await text(".suggest .go")) === "Save 0 actions");
+  check("a group can go back to blank", (await fills(".suggest")) === "" && (await text(".suggest .go")) === "Save 0 changes");
   await choose("#scope", "music");
   check("choosing another activity closes it", !(await visible(".suggest")));
   await pick("play"); await fire("actions", [{ action: "u.u" }]);
@@ -598,7 +616,7 @@ const check = (name, cond, extra = "") => {
   await q(`window.__answers.confirm = true`); await click(".suggestbtn", 100);
   await tab("triggers");
   check("leaving the tab closes it", !(await visible(".suggest")));
-  await state(`(c) => { for (const b of ["vol_up", "vol_down", "play", "ch_up"]) delete c.r2.mappings[b]; }`); await remote("r1"); await remote("r2");
+  await state(`(c) => { for (const b of ["vol_up", "vol_down", "play", "ch_up"]) delete c.r2.mappings[b]; c.r2.mappings.mute.actions.watch_tv = [{ action: "w.w" }]; }`); await remote("r1"); await remote("r2");
   await tab("actions"); await choose("#scope", "watch_tv");
 
   // ---- problems ----
@@ -687,18 +705,22 @@ const check = (name, cond, extra = "") => {
   r = await q(`(() => { const box = ${root}.querySelector(".import"); const sel = (b) => box.querySelector('select[data-button="' + b + '"]');
     return { open: !box.hidden, rows: box.querySelectorAll("select[data-button]").length, groups: [...box.querySelectorAll("h4")].map(e => e.textContent).join("|"), kept: sel("num_5").selectedOptions[0].textContent, stray: box.textContent.includes("null"), play: sel("play").value, five: sel("num_5").value, mute: sel("mute").value,
       go: box.querySelector("button.go").textContent, opts: [...sel("mute").options].map(o => o.textContent).join("|") }; })()`);
-  check("it opens with the name matches preselected, except for a button that has a trigger", r.open && r.rows === 40 && r.play === "event.p" && r.five === "" && r.kept === "Keep existing" && r.mute === "" && r.go === "Import 1 trigger", JSON.stringify(r));
+  check("it opens with the name matches preselected, except for a button that has a trigger", r.open && r.rows === 40 && r.play === "event.p" && r.five === "" && r.kept === "Keep existing" && r.mute === "" && r.go === "Import 1 change", JSON.stringify(r));
   check("it has the remote's groups, and no stray text", r.groups.includes("Volume and channel|") && !r.stray, JSON.stringify(r));
   check("each row offers the HAIR remote's triggers", r.opts === "None|Play|Five|Bad", r.opts);
   await choose('.import select[data-button="mute"]', "event.bad"); await choose('.import select[data-button="num_5"]', "event.f");
   await click(".import button.go", 150);
   r = await q(`(() => { const box = ${root}.querySelector(".import"); return { open: !box.hidden, msg: box.querySelector(".error")?.textContent,
     bound: ${root}.querySelectorAll(".item .chip.bound").length, errs: [...box.querySelectorAll(".frow .error")].map(e => e.textContent).join(), go: box.querySelector("button.go").textContent }; })()`);
-  check("a partly refused import keeps the screen open and says which failed", r.open && r.msg.includes("Imported 2") && r.errs === "not a valid trigger" && r.bound === 2 && r.go === "Import 1 trigger", JSON.stringify(r));
+  check("a partly refused import keeps the screen open and says which failed", r.open && r.msg.includes("Imported 2") && r.errs === "not a valid trigger" && r.bound === 2 && r.go === "Import 1 change", JSON.stringify(r));
   await choose('.import select[data-button="mute"]', "");
   check("with nothing picked, Import is disabled", await q(`${root}.querySelector(".import button.go").disabled`));
   await click(".import .cancel");
   check("Cancel closes it", !(await visible(".import")));
+  await click(".bar .importbtn", 150); await choose('.import select[data-button="num_5"]', "@remove");
+  check("None marks a row to remove its trigger", (await changing(".import")) === "5" && (await text(".import button.go")) === "Import 1 change", await changing(".import"));
+  await click(".import button.go", 150); r = await state(`(c) => JSON.stringify(Object.keys(c.r2.bindings))`);
+  check("and removes it", !(await visible(".import")) && r === '["play"]' && (await text(".banner.done")) === "Imported 1 change from HAIR.", r + await text(".banner"));
   await click(".bar .importbtn", 150); await tab("actions");
   check("leaving the tab closes it too", !(await visible(".import")));
 

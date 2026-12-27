@@ -131,6 +131,13 @@ def test_the_proposal_is_by_name():
     assert q.hair_importer.propose(q.remote("r1"), "h1") == {"play": "event.p", "num_5": "event.f"}
 
 
+def test_importing_none_removes_the_triggers_of_a_button():
+    q, _ = make()
+    run(q.hair_importer.apply(q.remote("r1"), "h1", {"play": "event.p", "num_5": "event.f"}))
+    assert run(q.hair_importer.apply(q.remote("r1"), "h1", {"play": None, "num_5": ""})) == {}
+    assert set(q.remote("r1").bindings()) == {"num_5"}
+
+
 def test_importing_saves_ordinary_bindings_and_attaches_them():
     q, adapter = make()
     failed = run(q.hair_importer.apply(q.remote("r1"), "h1", {"play": "event.p", "num_5": "event.f", "mute": ""}))

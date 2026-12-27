@@ -38,6 +38,7 @@ class Offer(NamedTuple):
     entities: frozenset[str]
     players: tuple[Player, ...]
     presses: tuple[Press, ...]
+    integration: str = ""  # its name, to tell devices with the same name apart
 
 
 class Choice(NamedTuple):
@@ -124,6 +125,19 @@ def _press(offer: Offer, names: Iterable[str]) -> str | None:
     return None
 
 
+def _press_with_two_names(offer: Offer, names: Iterable[str]) -> str | None:
+    """The button entity called, say, "Select/OK", if all of its names are among these.
+
+    One such as "Back/Exit" could be for either of two buttons, so it is not guessed.
+    """
+    found = []
+    for press in offer.presses:
+        parts = {normalise(part) for part in press.name.split("/")} - {""}
+        if parts and parts <= set(names):
+            found.append(press)
+    return _press_choice(found[0]).id if len(found) == 1 else None
+
+
 def _play(offer: Offer, keys: Iterable[str], preferred: Iterable[str]) -> str | None:
     """What a media player of the device can do for a button with one of these names.
 
@@ -152,7 +166,10 @@ def suggest(
         keys = sorted(button_keys(button))
         others = [name for key in keys for name in _OTHER_NAMES.get(key, ())]
         choice = (
-            _press(offer, keys) or _play(offer, keys, preferred) or _press(offer, others)
+            _press(offer, keys)
+            or _play(offer, keys, preferred)
+            or _press(offer, others)
+            or _press_with_two_names(offer, [*keys, *others])
         )
         if choice is not None:
             found[button.id] = choice

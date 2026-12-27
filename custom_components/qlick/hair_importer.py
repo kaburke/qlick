@@ -39,9 +39,10 @@ class HairImporter:
         return hair_import.propose(remote.buttons(), self._triggers(hair_id))
 
     async def apply(
-        self, remote: QlickRemote, hair_id: str, picks: dict[str, str]
+        self, remote: QlickRemote, hair_id: str, picks: dict[str, str | None]
     ) -> dict[str, str]:
-        """Bind each picked button to its HAIR trigger. Returns {button: error}.
+        """Bind each picked button to its HAIR trigger. None removes the triggers it has.
+        Returns {button: error}.
 
         Each button is applied on its own, so one refused trigger does not stop
         the others.
@@ -49,14 +50,13 @@ class HairImporter:
         allowed = {t["entity_id"] for t in self._triggers(hair_id)}
         failed: dict[str, str] = {}
         for button, entity_id in picks.items():
-            if not entity_id:
+            if entity_id == "":
                 continue
             try:
-                if entity_id not in allowed:
+                if entity_id is not None and entity_id not in allowed:
                     raise ConfigError("That is not a trigger of this HAIR remote.")
-                await self._configurator.set_binding(
-                    remote, button, [hair_import.trigger_config(entity_id)]
-                )
+                triggers = [] if entity_id is None else [hair_import.trigger_config(entity_id)]
+                await self._configurator.set_binding(remote, button, triggers)
             except ConfigError as err:
                 failed[button] = err.message
         return failed
