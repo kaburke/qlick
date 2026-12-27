@@ -97,10 +97,10 @@ A new activity takes a few choices instead of many edits, and “Help” gets de
 
 | # | Story | Feature List | Status |
 | --- | --- | --- | --- |
-| S57 | Qlick suggests actions for the buttons of an activity. For each group of buttons I choose a device or leave it blank, I untick what I don’t want, and the rest are saved as ordinary actions. | 3.3 | Not started |
 | S58 | I can copy an activity, with its devices and actions, and change what differs. | 3.1 | Not started |
 | S32 | I can reorder activities. | 3.1 | Not started |
 | S33 | A Help button starts the current activity again, to put right what didn’t work. | 3.3, 6 | Not started |
+| S57 | Qlick suggests actions for the buttons of an activity. For each group of buttons I choose a device or leave it blank, I untick what I don’t want, and the rest are saved as ordinary actions. | 3.3 | Not started |
 
 ## Iteration 6: The Harmony One on screen
 
