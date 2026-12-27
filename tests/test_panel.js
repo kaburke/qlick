@@ -390,6 +390,24 @@ const check = (name, cond, extra = "") => {
   check("a narrow one starts with the list and opens an activity in its place", r === "alist" && (await seen()) === "detail,back", r);
   await click(".back");
   check("the way back shows the list again", (await seen()) === "alist");
+
+  // ---- and the list of buttons, or one button ----
+  const parts = () => q(`[".buttons", ".editor", ".editor .back", ".newbutton", "#scope"].filter(c => ${root}.querySelector(c)?.getClientRects().length).join()`);
+  await tab("actions");
+  check("a narrow screen starts with the buttons too", (await parts()) === ".buttons,#scope", await parts());
+  await pick("mute");
+  check("a button opens in place of the list, and the scope can still be changed", (await parts()) === ".editor,.editor .back,#scope", await parts());
+  await fire("actions", [{ action: "u.u" }]);
+  await click(".editor .back");
+  check("going back keeps the edit and marks its button", (await parts()) === ".buttons,#scope" && (await visible('.item[data-button="mute"] .unsaved')) && (await value("actions")).includes("u.u"), await parts());
+  before = await q(`window.__dialogs.length`);
+  await pick("mute");
+  check("choosing it again goes on with it, without asking", (await parts()).startsWith(".editor") && (await value("actions")).includes("u.u") && (await q(`window.__dialogs.length`)) === before);
+  await revert(); await tab("triggers");
+  check("another tab starts with the list", (await parts()) === ".buttons,.newbutton", await parts());
+  await pick("back");
+  check("the tools for the list are hidden while a button is open", (await parts()) === ".editor,.editor .back", await parts());
+  await tab("activities");
   await q(`window.__p.narrow = false`);
   check("but beside its details, the open one does", (await look()) === 2);
 

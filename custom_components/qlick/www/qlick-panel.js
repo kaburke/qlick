@@ -57,13 +57,14 @@ const STYLE = `
   .split { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 16px; align-items: start; }
   .back { display: none; margin-bottom: 12px; }
   :host([narrow]) .split { grid-template-columns: minmax(0, 1fr); }
-  :host([narrow]) .split.open .alist, :host([narrow]) .split:not(.open) .detail { display: none; }
+  /* A narrow screen shows the list, or what was chosen in it. */
+  :host([narrow][detail]) :is(.alist, .buttons, .listonly, .import), :host([narrow]:not([detail])) :is(.detail, .editor) { display: none; }
   :host([narrow]) .back { display: inline-block; }
   button.aitem { display: block; width: 100%; box-sizing: border-box; margin-bottom: 8px; padding: 8px 12px; text-align: start;
     background: none; color: inherit; border: 1px solid var(--divider-color); overflow-wrap: anywhere; }
   button.aitem.sel { border-color: var(--primary-color); background: color-mix(in srgb, var(--primary-color) 12%, transparent); }
   /* The highlight says what is open beside the list. On a narrow screen nothing is. */
-  :host([narrow]) button.aitem.sel { border-color: var(--divider-color); background: none; }
+  :host([narrow]) :is(button.aitem, .item).sel { border-color: var(--divider-color); background: none; }
   .aitem .name { display: block; font-weight: 500; }
   .aitem .note { display: block; }
   .aitem.bad .name { color: var(--error-color, #db4437); }
@@ -97,7 +98,8 @@ const STYLE = `
   .phasebox .row { margin: 8px 0; }
   .card { background: var(--card-background-color); border-radius: 12px; padding: 16px;
           box-shadow: var(--ha-card-box-shadow, none); border: 1px solid var(--divider-color); }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  :host([narrow]) .grid { grid-template-columns: minmax(0, 1fr); }
   section { min-width: 0; }
   .editor { align-self: start; } /* as high as what is in it, so that Save is at its end */
   .item {
@@ -312,8 +314,8 @@ class QlickPanel extends HTMLElement {
       h(
         "div",
         { class: "grid" },
-        h("section", { class: "card" }, e.bhead, e.blist),
-        h("section", { class: "card editor" }, e.ehead, e.etools, e.emsg, e.eform)
+        h("section", { class: "card buttons" }, e.bhead, e.blist),
+        h("section", { class: "card editor" }, this._backButton("All buttons"), e.ehead, e.etools, e.emsg, e.eform)
       )
     );
     this._root.append(
@@ -1038,6 +1040,7 @@ class QlickPanel extends HTMLElement {
     const added = kind === "button" && !id && this._cfg.own_buttons.find((b) => !before.includes(b));
     if (added) {
       this._button = added;
+      this._detail = true;
       this._loadDraft();
     }
     const opened = kind === "activity" && !id && this._activities().find((a) => !activities.includes(a.id));
@@ -1071,6 +1074,7 @@ class QlickPanel extends HTMLElement {
     this._busy = false;
     if (ok) {
       this._button = null;
+      this._detail = false;
       this._loadDraft();
     }
     this._renderAll();
@@ -1110,14 +1114,15 @@ class QlickPanel extends HTMLElement {
 
   // Every change of tab, button, scope or activity comes through here, so an unsaved
   // edit is never dropped without asking.
-  async _goTo({ tab = this._tab, button = this._button, scope = this._scope, activity }) {
+  async _goTo({ tab = this._tab, button: chosen, scope = this._scope, activity }) {
+    const button = chosen === undefined ? this._button : chosen;
     const target = activity === undefined ? this._activityId : activity;
     const moves = tab !== this._tab || button !== this._button || scope !== this._scope || target !== this._activityId;
     if (moves && !this._canLeave()) {
       this._renderBar();
       return false;
     }
-    if (activity !== undefined) this._detail = true;
+    if (activity !== undefined || chosen !== undefined) this._detail = true;
     else if (tab !== this._tab) this._detail = false;
     await this._refreshProblems();
     if (moves) {
@@ -1194,6 +1199,8 @@ class QlickPanel extends HTMLElement {
     if (!this._cfg) return;
     const e = this._els;
     for (const tab of e.tabs.children) tab.setAttribute("aria-selected", String(tab.dataset.tab === this._tab));
+    const opens = this._detail && !this.hasAttribute("detail");
+    this.toggleAttribute("detail", this._detail);
     const onActivities = this._tab === "activities";
     e.acts.hidden = !onActivities;
     e.content.hidden = onActivities;
@@ -1202,12 +1209,23 @@ class QlickPanel extends HTMLElement {
     this._renderBar();
     this._renderButtons();
     this._renderEditorState();
+    if (opens && this._narrow) e.tabs.scrollIntoView(); // the list may have been scrolled far down
+  }
+
+  // On a narrow screen: from what was chosen back to the list, where it was chosen.
+  _backButton(label) {
+    return h("button", { class: "secondary back", onClick: () => {
+      this._detail = false;
+      this._renderAll();
+      this._root.querySelector(this._tab === "activities" ? ".aitem.sel" : ".item.sel")?.scrollIntoView({ block: "center" });
+    } }, `\u2039 ${label}`);
   }
 
   // What the button list and the editor below it are about.
   _renderBar() {
     const bar = this._els.bar;
     bar.hidden = this._tab === "activities";
+    bar.classList.toggle("listonly", this._tab === "triggers"); // the scope is also about the button
     if (this._tab !== "actions") {
       const naming = this._namingOf("button");
       bar.replaceChildren(
@@ -1234,7 +1252,6 @@ class QlickPanel extends HTMLElement {
       naming && !naming.id ? this._nameRow()
         : h("div", { class: "row" }, h("button", { class: "new", onClick: () => this._newActivity() }, "New activity")));
     const box = this._els.acts;
-    box.classList.toggle("open", this._detail);
     if (!box.firstChild) box.append(list, h("section", { class: "card detail" }));
     else box.firstChild.replaceWith(list);
     this._renderDetail(box.lastChild);
@@ -1264,7 +1281,7 @@ class QlickPanel extends HTMLElement {
     const activity = this._activity(this._activityId);
     const target = activity ? activity.id : null;
     const parts = [
-      h("button", { class: "secondary back", onClick: () => { this._detail = false; this._renderAll(); } }, "\u2039 All activities"),
+      this._backButton("All activities"),
       activity && this._namingOf("activity")?.id === target ? this._nameRow() : h("div", { class: "ahead" },
         h("h3", {}, this._targetName(target)), activity ? [
           h("button", { class: "secondary rename", onClick: () => this._startNaming("activity", activity.id, activity.name) }, "Rename"),
@@ -1407,6 +1424,7 @@ class QlickPanel extends HTMLElement {
             "div",
             { class: `item ${this._button === b.id ? "sel" : ""}`, "data-button": b.id, onClick: () => this._pickButton(b.id) },
             h("span", { class: "name" }, b.label),
+            this._button === b.id ? h("span", { class: "note unsaved", hidden: true }, "Unsaved changes") : null,
             chips
           )
         );
@@ -1420,6 +1438,8 @@ class QlickPanel extends HTMLElement {
     const def = this._buttonDef();
     const dirty = this._buttonDirty();
     e.eform.parentElement.classList.toggle("dirty", dirty);
+    const mark = e.blist.querySelector(".unsaved");
+    if (mark) mark.hidden = !dirty;
     e.emsg.hidden = !!def;
     e.eform.hidden = !def;
     const own = !!def && this._tab === "triggers" && (this._cfg.own_buttons || []).includes(def.id);
