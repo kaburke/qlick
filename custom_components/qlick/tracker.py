@@ -53,7 +53,7 @@ class DeviceTracker:
         # interrupted leaves some here, for the next one. Never holds a claimed device.
         self._left: dict[str, tuple[str, ...]] = {}
         # Per remote, everything it let go of in its last switch to somewhere else, also what
-        # is off now, for Help. Never holds a claimed device either: a remote that claims one
+        # is off now, for starting the current activity again. Never holds a claimed device either: a remote that claims one
         # is the next to let go of it.
         self._let_go: dict[str, tuple[str, ...]] = {}
         self._commanded: dict[str, bool] = {}
@@ -81,7 +81,7 @@ class DeviceTracker:
         self._drop_claimed()
 
     def claim_again(self, remote_id: str, devices: Iterable[str]) -> None:
-        """Claim what a remote's current activity needs once more, for Help.
+        """Claim what a remote's current activity needs once more, to start it again.
 
         What the remote let go of last has to be off, so it is looked at again.
         """

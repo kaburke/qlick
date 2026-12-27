@@ -53,23 +53,25 @@ Any other button runs the action set for the current activity, or else its globa
 
 **If you update from 0.3.0**, each remote starts in Off once. A button that switched in only one activity, or that had both a switch and actions, loses what it did, because that is no longer possible. The Home Assistant log names each one.
 
-The last switch wins. If you press Off, or another activity, while a switch is running, what is left of it is skipped and the new one starts. Only the "When it ends" actions of the activity you leave always finish first. Pressing the button of the activity that is already starting changes nothing. Until a switch has finished, the remote's action buttons do nothing.
+The last switch wins. If you press Off, or another activity, while a switch is running, what is left of it is skipped and the new one starts. Only the "When it ends" actions of the activity you leave always finish first. Pressing the button of an activity that is still starting changes nothing. Until a switch has finished, the remote's action buttons do nothing.
 
 Pressing Off again, when the remote is already in Off, turns off any devices that are still on from the last activity.
 
-### Help
+### Starting an activity again, and Help
 
-If something didn't work when an activity started, such as a TV that missed its command, a **Help** button puts it right by starting the current activity again:
+If something didn't work when an activity started, such as a TV that missed its command, press the activity's button again. That starts the activity again:
 
 - Devices the activity needs that aren't on are turned on.
 - Devices that are still on from the last activity are turned off.
 - Qlick waits until the devices are ready, and runs the "When it starts" actions again. The "When it ends" actions don't run.
 
-In Off, Help does the same as pressing Off again. While a switch is running, it does nothing.
+An automation that uses `remote.turn_on` with the current activity does the same. If an automation can run while its activity is already on, and shouldn't start it again, give it a condition on the `current_activity` attribute.
+
+A **Help** button does this for whatever activity is on, so nobody has to remember which one it is. In Off, it does the same as pressing Off again. While a switch is running, it does nothing.
 
 Choose the button in **Help**, below Off in the **Activities** tab. It works in every activity and in Off, and has no actions of its own. No button is chosen for you, not even the one labelled Help.
 
-Help can only see what an entity knows. A device whose entity only assumes its state is taken to be as Qlick last left it, so no command is sent to it. The same goes for any device in the first 30 seconds after Qlick turned it on or off (see [Devices](#devices)). After a restart of Home Assistant, Qlick no longer knows which devices were left over from the last activity, until the next switch.
+Qlick can only see what an entity knows. A device whose entity only assumes its state is taken to be as Qlick last left it, so no command is sent to it. The same goes for any device in the first 30 seconds after Qlick turned it on or off (see [Devices](#devices)). After a restart of Home Assistant, Qlick no longer knows which devices were left over from the last activity, until the next switch.
 
 ### When an activity starts and ends
 

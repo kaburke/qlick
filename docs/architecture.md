@@ -98,7 +98,7 @@ Code that only needs Home Assistant’s published interfaces, such as the config
 2. The Coordinator asks the QlickRemote to resolve the button. The answer is an action list, a switch or nothing.
 3. An action list goes to the Executor. A switch becomes an activity switch.
 
-**Activity switch.** The target of a switch is an activity or Off. A switch to Off is the same flow, with nothing to start. Help is a switch to where the QlickRemote already is: the same flow, without the shutdown actions. It never interrupts a switch.
+**Activity switch.** The target of a switch is an activity or Off. A switch to Off is the same flow, with nothing to start. A switch to where the QlickRemote already is starts it again: the same flow, without the shutdown actions. Help is a switch to wherever that is, and never interrupts another switch.
 
 1. The Coordinator interrupts any earlier switch on the same QlickRemote, but lets the shutdown actions of the earlier switch finish. Then the Coordinator tells the QlickRemote that a switch to the target is in progress, and the QlickRemote publishes the change.
 2. The Coordinator has the Executor run the shutdown actions of the old activity.

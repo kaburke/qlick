@@ -14,7 +14,8 @@ In a switch to an activity, turning devices off is a task of its own, which noth
 for: a device that is still starting can only be turned off later, and the new activity has
 no use for it. A switch to Off is done when they are off, so there it is part of the switch.
 
-Help is a switch to where the remote already is, without the shutdown actions.
+A switch to where the remote already is starts it again, without the shutdown actions. Help
+is a switch to wherever that is.
 
 What is on or ready is for the DeviceTracker to say. The Coordinator never reads an entity.
 """
@@ -51,7 +52,7 @@ class _Switch:
 
     target: str | None
     replaces: _Switch | None
-    again: bool = False  # Help: the target is the current activity
+    again: bool = False  # the target is the current activity
     interrupted: asyncio.Event = field(default_factory=asyncio.Event)
     task: asyncio.Task[None] | None = None
 
@@ -96,26 +97,26 @@ class Coordinator:
         """Switch a remote to an activity, or to None, which is Off.
 
         Returns when the switch has completed, or when a newer one has replaced it. A switch
-        to where the remote already is, or is going, starts nothing. Off in Off is the
-        exception: it turns off what is still on from the last activity. Raises ConfigError
-        if the activity does not exist.
+        to where the remote is already going starts nothing. One to where it already is puts
+        right what is not as it should be: the current activity starts again, and Off turns
+        off what is still on from the last activity. Raises ConfigError if the activity does
+        not exist.
 
-        CURRENT, which is Help, starts the current activity again, and in Off it is Off. It
-        does nothing while a switch is in progress: that is putting things right already.
+        CURRENT, which is Help, is a switch to where the remote already is. It does nothing
+        while a switch is in progress: that is putting things right already.
         """
         work = self._work.setdefault(remote, _Work())
         newest = work.newest
-        again = False
+        current = remote.current_activity
         if target == CURRENT:
             if newest is not None:
                 return
-            current = remote.current_activity
-            target, again = (current.id, True) if current is not None else (None, False)
+            target = current.id if current is not None else None
         remote.check_target(target)
+        again = False
         if newest is None:
-            current, last = remote.current_activity, remote.last_activity
-            if not again and current is not None and target == current.id:
-                return
+            again = current is not None and target == current.id
+            last = remote.last_activity
             if target is None and current is None and (last is None or not last.devices):
                 return
         elif newest.target == target:
@@ -200,8 +201,8 @@ class Coordinator:
         new = remote.begin_switch(switch.target)
         # This switch may need what the last one is about to turn off.
         work.stop_turning_off.set()
-        # Help does not leave the activity. If it is interrupted, the switch that does that
-        # still has to run the shutdown actions.
+        # Starting it again does not leave the activity. If that is interrupted, the switch
+        # that does leave it still has to run the shutdown actions.
         if not switch.again and (old := remote.activity_to_end) is not None:
             if (ending := actions_step(remote.id, old, SHUTDOWN)) is not None:
                 await self._executor.run_step(ending, context)

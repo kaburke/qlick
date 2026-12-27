@@ -107,14 +107,14 @@ def test_a_failing_subscriber_does_not_stop_the_others_or_the_change(caplog):
 # -- switching -----------------------------------------------------------------------------
 
 
-def test_switching_to_what_is_current_does_nothing():
+def test_the_current_activity_starts_again_but_off_in_off_has_nothing_to_do():
     *_, coordinator, _l, _c = build()
     remote = remote_with("TV")
     seen = []
     remote.subscribe(lambda: remote.switching or seen.append(remote.current_activity))
     for target in (None, "tv", "tv", None, None):
         run(coordinator.switch(remote, target))
-    assert [a and a.id for a in seen] == ["tv", None]
+    assert [a and a.id for a in seen] == ["tv", "tv", None]
     with pytest.raises(ConfigError):
         run(coordinator.switch(remote, "nope"))
 
@@ -125,9 +125,8 @@ def test_a_switch_saves_the_current_activity_beside_the_configuration():
     run(coordinator.switch(remote, "tv"))
     assert persistence.get("r1") == remote.to_saved()
     assert persistence.get("r1")["state"] == {"current_activity": "tv", "last_activity": "tv"}
-    saved = len(store.delayed)
-    run(coordinator.switch(remote, "tv"))
-    assert len(store.delayed) == saved
+    run(coordinator.switch(remote, "tv"))  # starting it again changes nothing that is saved
+    assert store.delayed[-1] == store.delayed[0]
 
 
 def test_reloading_a_remote_keeps_its_current_activity():

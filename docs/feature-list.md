@@ -98,9 +98,9 @@ Switching activity turns devices on and off and runs the activities’ shutdown 
 - The last switch wins. A new switch interrupts the one in progress and skips what is left of it, except that shutdown actions always finish first.
 - An interrupted activity’s shutdown actions run only if its startup actions had begun.
 - I can switch at any time, even while a device is still starting. The device ends up on if the new activity needs it, and off if it doesn’t.
-- Selecting the current activity does nothing, and neither does selecting the one that the remote is already switching to. Selecting the activity that the remote is leaving starts it again.
+- Selecting the current activity starts it again, without its shutdown actions: devices that aren’t on are turned on, devices still on from the last activity are turned off, and the startup actions run. Selecting the activity that the remote is already switching to does nothing. Selecting the activity that the remote is leaving switches back to it.
 - Selecting Off again turns off any devices that are still on from the last activity, even one that was interrupted.
-- Help starts the current activity again, without its shutdown actions: devices that aren’t on are turned on, devices still on from the last activity are turned off, and the startup actions run. In Off, it does the same as selecting Off again. During a switch, it does nothing.
+- Help does the same as selecting the current activity again or, in Off, as selecting Off again. During a switch, it does nothing.
 - Switching to Off ends the current activity in the same way, with nothing to start. It affects only its own remote, and there is no switch that ends the activities of several remotes.
 - While a switch runs, the remote shows that it is switching, and the target activity becomes current when the switch ends.
 - A remote shows as on as soon as an activity starts, and off only when the switch to Off has finished.

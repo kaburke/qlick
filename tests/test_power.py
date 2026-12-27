@@ -899,11 +899,12 @@ def seen_at_once(monkeypatch):
     monkeypatch.setattr(tracker_module, "POWER_SETTLE_TIME", 0)
 
 
-def test_help_puts_the_devices_right_and_runs_only_the_startup_again(seen_at_once):
+@pytest.mark.parametrize("target", [CURRENT, "play"])
+def test_help_or_the_same_activity_puts_the_devices_right_and_runs_only_the_startup_again(seen_at_once, target):
     async def go():
         adapter = off()
         q, remote = await with_actions(adapter)
-        remote.set_switch("a", CURRENT)
+        remote.set_switch("a", target)
         await switched(q, remote, "watch")
         await switched(q, remote, "play")
         adapter.power.update({TV: True, BOX: False})  # both missed their command
@@ -915,8 +916,28 @@ def test_help_puts_the_devices_right_and_runs_only_the_startup_again(seen_at_onc
         assert remote.current_activity.id == "play" and not remote.switching
         # Again, although nothing was on the second time: what was let go of is still known.
         adapter.power[TV] = True
-        await switched(q, remote, CURRENT)
+        await switched(q, remote, target)
         assert ran(adapter) == [("off", TV)]
+
+    run(go())
+
+
+def test_choosing_an_activity_twice_quickly_starts_it_once():
+    async def go():
+        adapter = off()
+        adapter.pause = asyncio.Event()
+        q, remote = await with_actions(adapter)
+        await q.configurator.set_activity_actions(remote, "watch", "startup", said("pause"))
+        for expected in (1, 2):  # when it starts, and when it starts again
+            adapter.pause.clear()
+            first = asyncio.create_task(q.coordinator.switch(remote, "watch"))
+            await until(lambda: adapter.done.count("pause") == expected)
+            second = asyncio.create_task(q.coordinator.switch(remote, "watch"))
+            await asyncio.sleep(0.005)
+            adapter.pause.set()
+            await asyncio.gather(first, second)
+            assert adapter.done.count("pause") == expected
+        assert "watch shutdown" not in adapter.done
 
     run(go())
 
