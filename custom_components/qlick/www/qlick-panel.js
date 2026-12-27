@@ -57,6 +57,10 @@ const STYLE = `
   .split { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 16px; align-items: start; }
   .back { display: none; margin-bottom: 12px; }
   :host([narrow]) .split { grid-template-columns: minmax(0, 1fr); }
+  /* A list beside what is open scrolls by itself, so that both stay in view. It ends where the
+     window ends (_fitLists), but is never too low to use. */
+  :host(:not([narrow])) :is(.alist, .buttons) { position: sticky; top: 16px; align-self: start; box-sizing: border-box; overflow-y: auto;
+    max-height: max(240px, calc(100vh - var(--list-top, 0px) - 16px)); }
   /* A narrow screen shows the list, or what was chosen in it. */
   :host([narrow][detail]) :is(.alist, .buttons, .listonly, .import), :host([narrow]:not([detail])) :is(.detail, .editor) { display: none; }
   :host([narrow]) .back { display: inline-block; }
@@ -322,6 +326,8 @@ class QlickPanel extends HTMLElement {
       h("header", {}, e.menuHold, h("h1", {}, "Qlick")),
       h("main", {}, e.banner, e.pick, e.tabs, e.empty, e.problems, e.acts, e.bar, e.imp, e.content)
     );
+    const above = new ResizeObserver(() => this._fitLists());
+    for (const el of [e.banner, e.pick, e.tabs, e.problems, e.bar, e.imp]) above.observe(el);
     this._addMenuButton();
     await this._ensureEditors();
     this._trigSel = this._makeDraftSelector("Trigger", { trigger: {} }, "triggers");
@@ -1049,6 +1055,7 @@ class QlickPanel extends HTMLElement {
       this._detail = true;
     }
     this._renderAll();
+    if (added || opened) this._showChosen();
   }
 
   // The new activity is opened, so what is being edited now has to be saved or dropped.
@@ -1135,7 +1142,21 @@ class QlickPanel extends HTMLElement {
       this._openActivity(target);
     }
     this._renderAll();
+    if (moves) this._showChosen();
     return true;
+  }
+
+  // How far down the lists start, which depends on what is above them.
+  _fitLists() {
+    const box = this._tab === "activities" ? this._els.acts : this._els.content;
+    if (!box.hidden) this.style.setProperty("--list-top", `${Math.round(box.getBoundingClientRect().top - this.getBoundingClientRect().top)}px`);
+  }
+
+  // Beside the list: bring what was just opened into view, in the list and next to it.
+  _showChosen() {
+    if (this._narrow) return;
+    this._root.querySelector(this._tab === "activities" ? ".aitem.sel" : ".item.sel")?.scrollIntoView({ block: "nearest" });
+    if (this._els.tabs.getBoundingClientRect().top < 0) this._els.tabs.scrollIntoView();
   }
 
   _loadDraft() {
@@ -1209,6 +1230,7 @@ class QlickPanel extends HTMLElement {
     this._renderBar();
     this._renderButtons();
     this._renderEditorState();
+    this._fitLists();
     if (opens && this._narrow) e.tabs.scrollIntoView(); // the list may have been scrolled far down
   }
 
@@ -1253,7 +1275,11 @@ class QlickPanel extends HTMLElement {
         : h("div", { class: "row" }, h("button", { class: "new", onClick: () => this._newActivity() }, "New activity")));
     const box = this._els.acts;
     if (!box.firstChild) box.append(list, h("section", { class: "card detail" }));
-    else box.firstChild.replaceWith(list);
+    else {
+      const scrolled = box.firstChild.scrollTop;
+      box.firstChild.replaceWith(list);
+      list.scrollTop = scrolled;
+    }
     this._renderDetail(box.lastChild);
     this._renderSaving();
   }

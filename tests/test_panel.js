@@ -380,6 +380,20 @@ const check = (name, cond, extra = "") => {
   await open("music");
   check("a list with actions starts open, and the dropped device is gone", (await header("startup")) === "2 actions::true" && (await header("shutdown")) === "No actions::false" && !(await devs()).includes("switch.x"), await header("startup"));
 
+  // ---- on a wide screen, the list scrolls and what is open stays in view ----
+  const box = (sel) => q(`(() => { const e = ${root}.querySelector('${sel}'), b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, scrolled: e.scrollTop, more: e.scrollHeight > e.clientHeight }; })()`);
+  const high = await q(`window.innerHeight`);
+  await tab("actions"); await pick("off");
+  r = await box(".buttons");
+  check("the button list ends within the window and scrolls", r.more && r.scrolled === 0 && r.bottom <= high, JSON.stringify(r));
+  await q(`${root}.querySelector('.item[data-button="clear"]').scrollIntoView({ block: "nearest" })`);
+  r = { before: await box(".buttons") }; await pick("clear"); r.after = await box(".buttons"); r.editor = await box(".editor");
+  check("choosing a button far down keeps the list there and its editor in view", r.before.scrolled > 0 && r.after.scrolled === r.before.scrolled && r.editor.top >= 0 && r.editor.top < high / 2, JSON.stringify(r));
+  await pick("off");
+  r = await box('.item[data-button="off"]');
+  check("a button chosen elsewhere is brought into view in the list", r.top >= 0 && r.bottom <= high, JSON.stringify(r));
+  await tab("activities");
+
   // ---- a narrow screen shows the list or one activity ----
   const seen = () => q(`["alist", "detail", "back"].filter(c => ${root}.querySelector("." + c).getClientRects().length).join()`);
   check("a wide screen shows both", (await seen()) === "alist,detail", await seen());
