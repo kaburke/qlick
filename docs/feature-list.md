@@ -95,12 +95,14 @@ Switching activity turns devices on and off and runs the activities’ shutdown 
 - Activities define the desired state. What state the devices were in before doesn’t matter.
 - When an activity starts, every device assigned to it that is not already on is turned on, in the order I listed them; a device already on is not power cycled.
 - Leaving an activity turns off its devices, whoever turned them on, except those that the next activity or another remote’s current activity needs.
-- The last switch wins. A new switch interrupts the start of the one in progress and skips what is left of it. Ending an activity is never interrupted.
+- The last switch wins. A new switch interrupts the one in progress and skips what is left of it, except that shutdown actions always finish first.
 - An interrupted activity’s shutdown actions run only if its startup actions had begun.
-- A device that is still starting keeps its remaining time. An activity that needs it waits for it. If nothing needs it any more, it is turned off when it is ready, without holding up the rest.
-- Selecting the activity that the remote is already in, or already switching to, does nothing. Selecting Off again turns off any of the last activity’s devices that are still on.
+- A device that is still starting keeps its remaining time. An activity that needs it waits for it. If nothing needs it any more, it is turned off when it is ready. The switch doesn’t wait for that.
+- Selecting the current activity does nothing, and neither does selecting the one that the remote is already switching to. Selecting the activity that the remote is leaving starts it again.
+- Selecting Off again turns off any devices that are still on from the last activity, even one that was interrupted.
 - Switching to Off ends the current activity in the same way, with nothing to start. It affects only its own remote, and there is no switch that ends the activities of several remotes.
 - While a switch runs, the remote shows that it is switching, and the target activity becomes current when the switch ends.
+- A remote shows as on as soon as an activity starts, and off as soon as Off is selected.
 - Devices with no state feedback, such as IR-controlled equipment, work too: the plugin goes by the last command it sent. After a restart, those of the current activity are assumed to be on.
 - The plugin observes device states but does not correct changes made outside the plugin, such as a device someone turned on by hand.
 
@@ -137,7 +139,7 @@ Reloading, disabling or deleting the remote in Home Assistant cancels a running 
 ## 9. State and platform
 
 - Each remote is a Home Assistant device. Its current activity is exposed as an entity, so automations and dashboards can read and change it. It is kept through a restart, a crash or a power cut.
-- Turning a remote on without naming an activity starts the last one used, or else the first.
+- Turning a remote on without naming an activity starts the last one used, even if it was interrupted, or else the first.
 - Configuration is done through the Home Assistant UI, with no YAML required.
 - Automations and scripts can press a button on a remote, with the same result as the physical button.
 - Automations can react to a button press or a change of activity on a remote.
