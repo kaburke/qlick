@@ -52,21 +52,41 @@ class DeviceTracker:
         # Per remote, what it let go of and still has to turn off. A switch that is
         # interrupted leaves some here, for the next one. Never holds a claimed device.
         self._left: dict[str, tuple[str, ...]] = {}
+        # Per remote, everything it let go of in its last switch to somewhere else, also what
+        # is off now, for Help. Never holds a claimed device either: a remote that claims one
+        # is the next to let go of it.
+        self._let_go: dict[str, tuple[str, ...]] = {}
         self._commanded: dict[str, bool] = {}
         self._assumed_until: dict[str, float] = {}
         self._ready_at: dict[str, float] = {}
 
     def claim(
-        self, remote_id: str, devices: Iterable[str], also_leaving: Iterable[str] = ()
+        self,
+        remote_id: str,
+        devices: Iterable[str],
+        also_leaving: Iterable[str] = (),
+        continues: bool = False,
     ) -> None:
         """Make these the devices a remote needs, and let go of its others.
 
         `also_leaving` are devices to let go of although the remote has no claim on them.
+        `continues` says that the last claim was for a switch that did not complete, so what
+        the remote let go of then still counts as let go of last.
         """
         left = (*self._left.get(remote_id, ()), *self._claims.get(remote_id, ()), *also_leaving)
         self._left[remote_id] = tuple(dict.fromkeys(left))
+        before = self._let_go.get(remote_id, ()) if continues else ()
+        self._let_go[remote_id] = tuple(dict.fromkeys((*before, *left)))
         self._claims[remote_id] = tuple(devices)
         self._drop_claimed()
+
+    def claim_again(self, remote_id: str, devices: Iterable[str]) -> None:
+        """Claim what a remote's current activity needs once more, for Help.
+
+        What the remote let go of last has to be off, so it is looked at again.
+        """
+        self._left[remote_id] = self._let_go.get(remote_id, ())
+        self.claim(remote_id, devices)
 
     def changes(self, remote_id: str) -> DeviceChanges:
         """What has to change now for a remote. The answer can be another one later."""
@@ -120,12 +140,14 @@ class DeviceTracker:
         """Forget a remote that is no longer running. Its devices stay as they are."""
         self._claims.pop(remote_id, None)
         self._left.pop(remote_id, None)
+        self._let_go.pop(remote_id, None)
 
     def _drop_claimed(self) -> None:
         """What any remote needs is no longer something to turn off."""
         claimed = {device for devices in self._claims.values() for device in devices}
-        for remote_id, left in self._left.items():
-            self._left[remote_id] = tuple(d for d in left if d not in claimed)
+        for lists in (self._left, self._let_go):
+            for remote_id, devices in lists.items():
+                lists[remote_id] = tuple(d for d in devices if d not in claimed)
 
     def _assume(self, device: str, on: bool) -> None:
         self._commanded[device] = on

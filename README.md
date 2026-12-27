@@ -17,7 +17,7 @@ Qlick uses only built-in Home Assistant features. It needs no other custom integ
 
 In the panel, choose a remote. It has three tabs:
 
-- **Activities**: a list of the remote's activities and Off. Open one to set the buttons that switch to it, the devices it turns on, and what it runs when it starts and ends.
+- **Activities**: a list of the remote's activities, Off and Help. Open one to set the buttons that switch to it, the devices it turns on, and what it runs when it starts and ends.
 - **Actions**: what each button runs, for the activity chosen in **Actions for**, or for **Global (except Off)**.
 - **Triggers**: what counts as each button being pressed. It is the same in every activity. This is also where you add buttons of your own.
 
@@ -46,6 +46,20 @@ Any other button runs the action set for the current activity, or else its globa
 The last switch wins. If you press Off, or another activity, while a switch is running, what is left of it is skipped and the new one starts. Only the "When it ends" actions of the activity you leave always finish first. Pressing the button of the activity that is already starting changes nothing. Until a switch has finished, the remote's action buttons do nothing.
 
 Pressing Off again, when the remote is already in Off, turns off any devices that are still on from the last activity.
+
+### Help
+
+If something didn't work when an activity started, such as a TV that missed its command, a **Help** button puts it right by starting the current activity again:
+
+- Devices the activity needs that aren't on are turned on.
+- Devices that are still on from the last activity are turned off.
+- Qlick waits until the devices are ready, and runs the "When it starts" actions again. The "When it ends" actions don't run.
+
+In Off, Help does the same as pressing Off again. While a switch is running, it does nothing.
+
+Choose the button in **Help**, below Off in the **Activities** tab. It works in every activity and in Off, and has no actions of its own. No button is chosen for you, not even the one labelled Help.
+
+Help can only see what an entity knows. A device whose entity only assumes its state is taken to be as Qlick last left it, so no command is sent to it. The same goes for any device in the first 30 seconds after Qlick turned it on or off (see [Devices](#devices)). After a restart of Home Assistant, Qlick no longer knows which devices were left over from the last activity, until the next switch.
 
 ### When an activity starts and ends
 

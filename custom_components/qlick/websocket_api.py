@@ -144,7 +144,7 @@ async def ws_actions_set(hass: HomeAssistant, connection: Any, msg: dict) -> Non
         "type": f"{DOMAIN}/switch/set",
         "remote_id": str,
         "button": str,
-        "target": object,  # an activity id or null for Off; QlickRemote checks it
+        "target": object,  # an activity id, null for Off, or CURRENT; QlickRemote checks it
     }
 )
 @websocket_api.require_admin

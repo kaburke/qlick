@@ -1,7 +1,7 @@
 """Mapping: what one button of a remote does.
 
 An interface with two implementations. A SwitchMapping switches to an activity or to
-Off, whatever the current activity. An ActionMapping runs an action list, one per
+Off, whatever the current activity, or starts the current one again, which is Help. An ActionMapping runs an action list, one per
 activity and a global one, and does nothing in Off. A button has one mapping or none.
 
 A mapping belongs to its QlickRemote, which is the only one that uses this interface.
@@ -9,7 +9,7 @@ A mapping never changes: a method that alters it returns the mapping to use inst
 or None when nothing is left of it. So the QlickRemote can check a change without
 making it. Whether a button or an activity exists is for the QlickRemote to check.
 
-Saved form: {"switch": <activity id, or null for Off>} or
+Saved form: {"switch": <activity id, null for Off, or "@current" for Help>} or
 {"actions": {<"global" or activity id>: [<action>, ...]}}.
 """
 
@@ -26,6 +26,10 @@ from .errors import ConfigError
 
 ActionList = list[dict[str, Any]]
 
+# The target of a Help button: whatever the remote is in when it is pressed. No activity id
+# has an "@".
+CURRENT = "@current"
+
 
 class ResolvedActions(NamedTuple):
     """A press that runs an action list: the scope it came from and the list."""
@@ -35,7 +39,7 @@ class ResolvedActions(NamedTuple):
 
 
 class ResolvedSwitch(NamedTuple):
-    """A press that switches to an activity, or to None, which is Off."""
+    """A press that switches to an activity, to None, which is Off, or to CURRENT."""
 
     target: str | None
 
@@ -136,7 +140,7 @@ def parse_mapping(data: Any, activity_ids: Collection[str]) -> Mapping | None:
         return None
     if "switch" in data:
         target = data["switch"]
-        known = target is None or (isinstance(target, str) and target in activity_ids)
+        known = target in (None, CURRENT) or (isinstance(target, str) and target in activity_ids)
         return SwitchMapping(target) if known else None
     lists = data.get("actions")
     if not isinstance(lists, dict):

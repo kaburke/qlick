@@ -14,6 +14,8 @@ In a switch to an activity, turning devices off is a task of its own, which noth
 for: a device that is still starting can only be turned off later, and the new activity has
 no use for it. A switch to Off is done when they are off, so there it is part of the switch.
 
+Help is a switch to where the remote already is, without the shutdown actions.
+
 What is on or ready is for the DeviceTracker to say. The Coordinator never reads an entity.
 """
 
@@ -29,7 +31,7 @@ from weakref import WeakKeyDictionary
 from .activity import SHUTDOWN, STARTUP, Activity
 from .errors import ConfigError
 from .executor import Executor, owner_for
-from .mapping import ResolvedSwitch
+from .mapping import CURRENT, ResolvedSwitch
 from .persistence import Persistence
 from .qlick_remote import QlickRemote
 from .steps import actions_step, power_step
@@ -49,6 +51,7 @@ class _Switch:
 
     target: str | None
     replaces: _Switch | None
+    again: bool = False  # Help: the target is the current activity
     interrupted: asyncio.Event = field(default_factory=asyncio.Event)
     task: asyncio.Task[None] | None = None
 
@@ -96,13 +99,22 @@ class Coordinator:
         to where the remote already is, or is going, starts nothing. Off in Off is the
         exception: it turns off what is still on from the last activity. Raises ConfigError
         if the activity does not exist.
+
+        CURRENT, which is Help, starts the current activity again, and in Off it is Off. It
+        does nothing while a switch is in progress: that is putting things right already.
         """
-        remote.check_target(target)
         work = self._work.setdefault(remote, _Work())
         newest = work.newest
+        again = False
+        if target == CURRENT:
+            if newest is not None:
+                return
+            current = remote.current_activity
+            target, again = (current.id, True) if current is not None else (None, False)
+        remote.check_target(target)
         if newest is None:
             current, last = remote.current_activity, remote.last_activity
-            if target is not None and current is not None and target == current.id:
+            if not again and current is not None and target == current.id:
                 return
             if target is None and current is None and (last is None or not last.devices):
                 return
@@ -111,7 +123,7 @@ class Coordinator:
             return
         else:
             newest.interrupted.set()
-        switch = _Switch(target, replaces=newest)
+        switch = _Switch(target, replaces=newest, again=again)
         # A task of its own, so the switch completes even if the caller is cancelled,
         # such as an automation that restarts.
         switch.task = work.start(self._take_over(remote, work, switch, context))
@@ -152,13 +164,14 @@ class Coordinator:
         self, remote: QlickRemote, work: _Work, switch: _Switch, context: Any
     ) -> None:
         """Run a switch, once the one it replaces has let go."""
+        continues = switch.replaces is not None
         try:
             if switch.replaces is not None:
                 assert switch.replaces.task is not None
                 await asyncio.wait({switch.replaces.task})
                 switch.replaces = None
             if not switch.interrupted.is_set():
-                await self._run_switch(remote, work, switch, context)
+                await self._run_switch(remote, work, switch, continues, context)
             if not switch.interrupted.is_set():
                 remote.activate(switch.target)
         finally:
@@ -171,15 +184,25 @@ class Coordinator:
         self._persistence.save(remote.id, remote.to_saved())
 
     async def _run_switch(
-        self, remote: QlickRemote, work: _Work, switch: _Switch, context: Any
+        self,
+        remote: QlickRemote,
+        work: _Work,
+        switch: _Switch,
+        continues: bool,
+        context: Any,
     ) -> None:
-        """End the old activity, change the devices, and start the new activity."""
+        """End the old activity, change the devices, and start the new activity.
+
+        `continues` says that this switch replaced one that had not completed.
+        """
         in_off = remote.current_activity is None and switch.target is None
         last = remote.last_activity
         new = remote.begin_switch(switch.target)
         # This switch may need what the last one is about to turn off.
         work.stop_turning_off.set()
-        if (old := remote.activity_to_end) is not None:
+        # Help does not leave the activity. If it is interrupted, the switch that does that
+        # still has to run the shutdown actions.
+        if not switch.again and (old := remote.activity_to_end) is not None:
             if (ending := actions_step(remote.id, old, SHUTDOWN)) is not None:
                 await self._executor.run_step(ending, context)
             remote.note_shutdown_ran()
@@ -188,11 +211,15 @@ class Coordinator:
             await asyncio.wait({work.turning_off})
         if switch.interrupted.is_set():
             return
-        self._devices.claim(
-            remote.id,
-            new.device_ids if new is not None else (),
-            also_leaving=last.device_ids if in_off and last is not None else (),
-        )
+        if switch.again and new is not None:
+            self._devices.claim_again(remote.id, new.device_ids)
+        else:
+            self._devices.claim(
+                remote.id,
+                new.device_ids if new is not None else (),
+                also_leaving=last.device_ids if in_off and last is not None else (),
+                continues=continues,
+            )
         if new is None:
             await self._turn_off(remote, switch.interrupted, context)
             return

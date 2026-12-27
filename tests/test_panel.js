@@ -252,7 +252,7 @@ const check = (name, cond, extra = "") => {
   const title = () => text(".detail h3");
   const typeName = (t) => q(`(() => { const i = ${root}.querySelector(".naming input"); i.value = ${JSON.stringify(t)}; i.dispatchEvent(new Event("input")); })()`);
   const add = async (name) => { await click(".new"); await typeName(name); await click(".naming .ok"); };
-  check("Off is always listed, and cannot be renamed or deleted", (await rows()) === "Off" && (await title()) === "Off" && (await choices(item("off"))) === "", await rows());
+  check("Off and Help are always listed, and Off cannot be renamed or deleted", (await rows()) === "Off|Help" && (await title()) === "Off" && (await choices(item("off"))) === "", await rows());
   check("Off has buttons but no devices or actions", (await visible(".detail select")) && !(await visible(".detail ha-expansion-panel")) && !(await visible(".detail ha-entity-picker")));
   await click(".new"); await typeName(" "); await click(".naming .ok");
   check("a refused name shows why and keeps the field open", (await text(".naming .error")) === "An activity needs a name.");
@@ -260,13 +260,13 @@ const check = (name, cond, extra = "") => {
   await q(`${root}.querySelector(".naming input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }))`); await wait(60);
   check("a new activity is opened", (await title()) === "Watch TV" && (await q(`${root}.querySelectorAll(".aitem.sel").length`)) === 1);
   await add("Music");
-  check("new activities are listed before Off", (await rows()) === "Watch TV|Music|Off", await rows());
+  check("new activities are listed before Off", (await rows()) === "Watch TV|Music|Off|Help", await rows());
   check("each activity has a menu", (await choices(item("music"))) === "Rename,Duplicate,Deletedanger", await choices(item("music")));
   await menu(item("music"), "Rename");
   r = await q(`${root}.querySelector('${item("music")} .naming input').value`);
   await typeName("Radio"); await click(".naming .ok");
   let sent = await last();
-  check("Rename starts from the current name and keeps the id", r === "Music" && sent.activity_id === "music" && sent.name === "Radio" && (await rows()) === "Watch TV|Radio|Off" && (await title()) === "Radio", JSON.stringify([r, sent]));
+  check("Rename starts from the current name and keeps the id", r === "Music" && sent.activity_id === "music" && sent.name === "Radio" && (await rows()) === "Watch TV|Radio|Off|Help" && (await title()) === "Radio", JSON.stringify([r, sent]));
 
   // ---- the devices of an activity ----
   const event = (el, name, detail) => q(`${el}.dispatchEvent(new CustomEvent("${name}", { detail: ${JSON.stringify(detail)}, bubbles: true }))`).then(() => wait(60));
@@ -398,7 +398,7 @@ const check = (name, cond, extra = "") => {
   // ---- the menu of an activity that is not open, and copying ----
   await addDevice("switch.y");
   await menu(item("watch_tv"), "Rename"); await typeName("Television"); await click(".naming .ok");
-  check("renaming another activity keeps the open one and its unsaved changes", (await rows()) === "Television|Radio|Off" && (await title()) === "Radio" && (await devs()).includes("switch.y") && (await canSave()), await rows());
+  check("renaming another activity keeps the open one and its unsaved changes", (await rows()) === "Television|Radio|Off|Help" && (await title()) === "Radio" && (await devs()).includes("switch.y") && (await canSave()), await rows());
   await menu(item("watch_tv"), "Rename"); await typeName("Watch TV"); await click(".naming .ok");
   await q(`window.__answers.confirm = false; window.__dialogs.length = 0`); await menu(item("music"), "Duplicate");
   check("Duplicate asks about unsaved changes first", (await q(`window.__dialogs.length`)) === 1 && !(await visible(".naming")) && (await canSave()));
@@ -409,18 +409,18 @@ const check = (name, cond, extra = "") => {
   check("a name in use shows why and keeps the field open", (await text(".naming .error")).includes("already an activity called Radio"));
   await typeName("Radio two"); await click(".naming .ok");
   sent = await last();
-  check("the copy is saved and opened, with the same devices and actions", sent.type === "qlick/activity/copy" && sent.activity_id === "music" && (await title()) === "Radio two" && (await rows()) === "Watch TV|Radio|Radio two|Off" && (await devs()) === "switch.tv,media_player.amp,media_player.box" && (await phaseValue("startup")) === both, await rows());
+  check("the copy is saved and opened, with the same devices and actions", sent.type === "qlick/activity/copy" && sent.activity_id === "music" && (await title()) === "Radio two" && (await rows()) === "Watch TV|Radio|Radio two|Off|Help" && (await devs()) === "switch.tv,media_player.amp,media_player.box" && (await phaseValue("startup")) === both, await rows());
   await open("music"); await addDevice("switch.y"); await menu(item("radio_two"), "Delete");
-  check("deleting another activity keeps the open one and its unsaved changes", (await rows()) === "Watch TV|Radio|Off" && (await title()) === "Radio" && (await canSave()), await rows());
+  check("deleting another activity keeps the open one and its unsaved changes", (await rows()) === "Watch TV|Radio|Off|Help" && (await title()) === "Radio" && (await canSave()), await rows());
 
   // ---- the order of the activities ----
   const drag = (oldIndex, newIndex) => event(`${root}.querySelector(".alist ha-sortable")`, "item-moved", { oldIndex, newIndex });
   check("activities can be dragged, and Off can't", (await q(`[...${root}.querySelectorAll(".alist ha-sortable .aitem .handle")].length`)) === 2 && !(await visible(`${item("off")} .handle`)) && !(await q(`!!${root}.querySelector('ha-sortable ${item("off")}')`)));
   await drag(1, 0);
   sent = await last();
-  check("dragging saves the order at once, and keeps the open activity's unsaved changes", sent.type === "qlick/activity/move" && sent.activity_id === "music" && sent.position === 0 && (await rows()) === "Radio|Watch TV|Off" && (await title()) === "Radio" && (await canSave()), await rows());
+  check("dragging saves the order at once, and keeps the open activity's unsaved changes", sent.type === "qlick/activity/move" && sent.activity_id === "music" && sent.position === 0 && (await rows()) === "Radio|Watch TV|Off|Help" && (await title()) === "Radio" && (await canSave()), await rows());
   await q(`window.__refuse = true`); await drag(0, 1); await q(`window.__refuse = false`);
-  check("a refused order goes back and says why", (await rows()) === "Radio|Watch TV|Off" && (await text(".banner")).includes("does not exist"), await rows());
+  check("a refused order goes back and says why", (await rows()) === "Radio|Watch TV|Off|Help" && (await text(".banner")).includes("does not exist"), await rows());
   await drag(0, 1);
   await click(".revertactivity");
 
@@ -487,6 +487,15 @@ const check = (name, cond, extra = "") => {
   await saveActivity();
   sent = (await sets()).at(-1);
   check("Off is sent as null", sent.target === null && sent.button === "off" && (await shown("off")) === "off", JSON.stringify(sent));
+  await open("@current");
+  check("Help has only its buttons, an explanation and its own Save", (await title()) === "Help" && (await text(".saveactivity")) === "Save Help" && (await visible(".detail select")) && (await text(".detail")).includes("starts the current activity again") && !(await visible(".detail ha-expansion-panel")) && !(await visible(".detail ha-entity-picker")) && (await choices(item("@current"))) === "" && !(await visible(`${item("@current")} .handle`)));
+  await assign("@current", "help"); await saveActivity();
+  sent = (await sets()).at(-1);
+  check("a Help button is sent as a switch to where the remote is", sent.type === "qlick/switch/set" && sent.target === "@current" && sent.button === "help" && (await shown("@current")) === "help" && (await text(item("@current"))).includes("Button: Help"), JSON.stringify(sent));
+  await tab("actions"); await pick("help");
+  check("the Actions tab says so, and leads there", (await chips("help")) === ":Help|shared:no trigger" && (await text(".switches")).includes("starts the current activity again") && !(await visible(".editor .savebar")), await chips("help"));
+  await click(".switches button");
+  check("the link opens Help", (await visible(".acts")) && (await title()) === "Help");
   check("a button that switches already is not offered again", !(await offered("music")).includes("num_1") && !(await offered("watch_tv")).includes("num_1") && (await offered("music")).includes("num_3"));
   check("a switch button without a trigger is marked", (await shown("watch_tv")) && (await text(".detail .chip")) === "no trigger");
   await open("watch_tv"); await click('.detail [data-switch="num_2"] .remove'); await saveActivity();
@@ -565,7 +574,7 @@ const check = (name, cond, extra = "") => {
   await q(`window.__answers.confirm = false`); await open("watch_tv"); await menu(item("watch_tv"), "Delete");
   r = await rows();
   await q(`window.__answers.confirm = true`); await open("watch_tv"); await menu(item("watch_tv"), "Delete");
-  check("Delete asks first, then removes the activity", r === "Watch TV|Radio|Off" && (await rows()) === "Radio|Off", await rows());
+  check("Delete asks first, then removes the activity", r === "Watch TV|Radio|Off|Help" && (await rows()) === "Radio|Off|Help", await rows());
   await tab("actions");
   r = await q(`${root}.querySelector("#scope").value`);
   check("its scope is gone and its button is an ordinary one again", r === "global" && (await chips("num_1")) === "", await chips("num_1"));

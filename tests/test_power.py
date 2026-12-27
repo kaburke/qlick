@@ -19,6 +19,7 @@ from qlick.activity import Device
 from qlick.errors import ConfigError
 from qlick.executor import Executor, Step
 from qlick.ha.power import HaPower
+from qlick.mapping import CURRENT
 from qlick.persistence import Persistence
 from qlick.remote import QlickRemoteEntity
 from qlick.tracker import DeviceTracker
@@ -676,11 +677,13 @@ def test_after_any_switches_exactly_the_last_activitys_devices_are_on(feedback):
                 await q.configurator.set_activity_actions(remote, name, phase, [
                     {"action": "test.say", "data": {"text": f"{phase} {name}"}}, {"delay": {"milliseconds": 4}}])
         await q.coordinator.switch(other, "idle")
+        target = None
         for _ in range(4):  # each time, a burst of switches and then rest
             tasks = []
             for _ in range(chance.randint(1, 7)):
-                target = chance.choice(["watch", "play", "idle", None])
-                tasks.append(asyncio.create_task(q.coordinator.switch(remote, target)))
+                if (chosen := chance.choice(["watch", "play", "idle", None, CURRENT])) != CURRENT:
+                    target = chosen
+                tasks.append(asyncio.create_task(q.coordinator.switch(remote, chosen)))
                 await asyncio.sleep(chance.choice([0, 0, 0.001, 0.004, 0.01, 0.03]))
             await asyncio.gather(*tasks)
             if target is None:
@@ -692,8 +695,10 @@ def test_after_any_switches_exactly_the_last_activitys_devices_are_on(feedback):
             wanted = remote.activity(target).device_ids if target else ()
             assert {d for d, on in equipment.on.items() if on} == set(wanted)
         assert equipment.ignored == []
-        # Every startup that began is followed by one shutdown, before anything else starts.
-        phases = [d.split() for d in adapter.done if d.startswith(("startup", "shutdown"))]
+        # Every startup that began is followed by one shutdown, before anything else starts,
+        # except that Help runs the same startup again.
+        said = [d for d in adapter.done if d.startswith(("startup", "shutdown"))]
+        phases = [d.split() for d, before in zip(said, [None, *said]) if d != before]
         for begun, ended in zip(phases[::2], phases[1::2]):
             assert (begun[0], ended[0]) == ("startup", "shutdown") and begun[1] == ended[1]
         assert len(phases) % 2 == (target in ("watch", "play"))
@@ -883,6 +888,159 @@ def test_an_entity_that_only_assumes_its_state_cannot_tell():
         "a.on": True, "a.idle": True, "a.off": False, "a.standby": False,
         "a.guess": None, "a.gone": None, "a.new": None, "a.missing": None,
     }
+
+
+# -- Help ----------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def seen_at_once(monkeypatch):
+    """The entities show the truth right after a command."""
+    monkeypatch.setattr(tracker_module, "POWER_SETTLE_TIME", 0)
+
+
+def test_help_puts_the_devices_right_and_runs_only_the_startup_again(seen_at_once):
+    async def go():
+        adapter = off()
+        q, remote = await with_actions(adapter)
+        remote.set_switch("a", CURRENT)
+        await switched(q, remote, "watch")
+        await switched(q, remote, "play")
+        adapter.power.update({TV: True, BOX: False})  # both missed their command
+        ran(adapter), adapter.done.clear()
+        assert await q.coordinator.press(remote, "a") == {"mapped": True}
+        await settled(q, remote)
+        assert sorted(ran(adapter)) == [("off", TV), ("on", BOX)]
+        assert [d for d in adapter.done if not d.startswith(("on ", "off "))] == ["play startup"]
+        assert remote.current_activity.id == "play" and not remote.switching
+        # Again, although nothing was on the second time: what was let go of is still known.
+        adapter.power[TV] = True
+        await switched(q, remote, CURRENT)
+        assert ran(adapter) == [("off", TV)]
+
+    run(go())
+
+
+def test_help_sends_nothing_to_a_device_that_cannot_tell():
+    async def go():
+        adapter = FakeAdapter()
+        q, remote = await home(adapter, "r1")
+        await switched(q, remote, "watch")
+        await switched(q, remote, "play")
+        ran(adapter)
+        await switched(q, remote, CURRENT)
+        assert ran(adapter) == []
+
+    run(go())
+
+
+def test_help_in_off_is_off_again(seen_at_once):
+    async def go():
+        adapter = off()
+        q, remote = await with_actions(adapter)
+        await switched(q, remote, "watch")
+        await switched(q, remote, None)
+        adapter.power[TV] = True
+        ran(adapter), adapter.done.clear()
+        await switched(q, remote, CURRENT)
+        assert ran(adapter) == [("off", TV)] and adapter.done == [f"off {TV}"]
+        assert remote.current_activity is None and not remote.is_on
+
+    run(go())
+
+
+def test_help_before_any_activity_was_used_does_nothing():
+    async def go():
+        adapter = off()
+        q, remote = await home(adapter, "r1")
+        await q.coordinator.switch(remote, CURRENT)
+        assert ran(adapter) == [] and not remote.switching
+
+    run(go())
+
+
+def test_help_does_nothing_during_a_switch_and_can_be_interrupted():
+    async def go():
+        adapter = off()
+        adapter.pause = asyncio.Event()
+        q, remote = await with_actions(adapter)
+        await q.configurator.set_activity_actions(remote, "watch", "startup", said("pause"))
+        task = asyncio.create_task(q.coordinator.switch(remote, "watch"))
+        await until(lambda: "pause" in adapter.done)
+        await q.coordinator.switch(remote, CURRENT)  # returns at once
+        assert not task.done() and adapter.done.count("pause") == 1
+        adapter.pause.set()
+        await task
+        adapter.pause.clear()
+        helping = asyncio.create_task(q.coordinator.switch(remote, CURRENT))
+        await until(lambda: adapter.done.count("pause") == 2)
+        assert remote.switching and remote.is_on
+        await switched(q, remote, "play")
+        await helping
+        assert adapter.done.count("watch shutdown") == 1
+        assert remote.current_activity.id == "play"
+
+    run(go())
+
+
+def test_help_remembers_what_an_interrupted_switch_let_go_of(seen_at_once):
+    async def go():
+        adapter = off()
+        q, remote = await home(adapter, "r1")
+        remote.set_activity_devices("play", [{"entity_id": BOX, "ready": 200}])
+        await switched(q, remote, "watch")
+        task = await started(adapter, q, remote, "play")  # lets go of the TV and the amp
+        await until(lambda: ("off", AMP) in adapter.ran)
+        await asyncio.sleep(0.005)
+        await switched(q, remote, "idle")
+        await task
+        adapter.power.update({TV: True, BOX: True})
+        ran(adapter)
+        await switched(q, remote, CURRENT)
+        assert sorted(ran(adapter)) == [("off", BOX), ("off", TV)]
+        # Only the last switch counts.
+        await switched(q, remote, None)
+        await switched(q, remote, "idle")
+        adapter.power[TV] = True
+        ran(adapter)
+        await switched(q, remote, CURRENT)
+        assert ran(adapter) == []
+
+    run(go())
+
+
+def test_help_leaves_what_another_remote_has_claimed_since(seen_at_once):
+    async def go():
+        adapter = off()
+        q, one, two = await home(adapter, "r1", "r2")
+        await switched(q, one, "watch")
+        await switched(q, one, "idle")
+        await switched(q, two, "watch")
+        await switched(q, one, CURRENT)
+        assert adapter.power[TV]
+        await switched(q, two, None)
+        adapter.power[TV] = True  # the other remote was the last to let go of it
+        ran(adapter)
+        await switched(q, one, CURRENT)
+        assert ran(adapter) == []
+
+    run(go())
+
+
+def test_help_is_not_known_through_a_reload_but_starts_the_activity_again():
+    async def go():
+        adapter = off()
+        q, remote = await home(adapter, "r1")
+        await switched(q, remote, "watch")
+        await switched(q, remote, "play")
+        remote = await q.async_add_remote("r1", "tiny")
+        adapter.power.update({TV: True, BOX: False})
+        q.devices._assumed_until.clear()
+        ran(adapter)
+        await switched(q, remote, CURRENT)
+        assert ran(adapter) == [("on", BOX)]
+
+    run(go())
 
 
 def test_claiming_twice_counts_once():

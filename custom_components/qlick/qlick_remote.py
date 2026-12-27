@@ -51,6 +51,7 @@ from .const import GLOBAL, STORAGE_VERSION
 from .definition import Button, Group, RemoteDefinition
 from .errors import ConfigError
 from .mapping import (
+    CURRENT,
     ActionList,
     ActionMapping,
     Mapping,
@@ -62,7 +63,7 @@ from .mapping import (
 from .names import clean_name, is_id, new_id
 
 # The panel lists these beside the activities, so no activity may be called the same.
-RESERVED_NAMES = ("off", "global")
+RESERVED_NAMES = ("off", "global", "help")
 
 # The heading for the remote's own buttons.
 OWN_GROUP = Group("added", "Added buttons")
@@ -513,11 +514,14 @@ class QlickRemote:
 
     def check_switch(self, button: Any, target: Any) -> None:
         self._check_button(button)
-        if target is not None:
+        if target not in (None, CURRENT):
             self._check_activity(target)
 
     def set_switch(self, button: Any, target: Any) -> None:
-        """Make a button switch to an activity, or to Off (None). Its actions go."""
+        """Make a button switch to an activity, to Off (None), or to CURRENT, which is Help.
+
+        Its actions go.
+        """
         self.check_switch(button, target)
         self._replace(button, SwitchMapping(target))
 

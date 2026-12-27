@@ -9,6 +9,7 @@ from test_wiring import Connection, entry, hass_with
 
 from qlick import websocket_api
 from qlick.errors import ConfigError
+from qlick.mapping import CURRENT
 from qlick.qlick_remote import QlickRemote
 
 
@@ -111,6 +112,20 @@ def test_switches_round_trip():
     remote.set_switch("a", "tv")
     remote.set_switch("b", None)
     assert QlickRemote("r1", tiny(), remote.to_saved()).to_saved() == remote.to_saved()
+
+
+def test_help_is_a_switch_that_no_activity_owns():
+    *_, configurator = build()
+    remote = remote_with("TV")
+    run(configurator.set_actions(remote, "a", GOOD))
+    run(configurator.set_switch(remote, "a", CURRENT))
+    assert remote.mappings() == {"a": {"switch": "@current"}}
+    assert QlickRemote("r1", tiny(), remote.to_saved()).to_saved() == remote.to_saved()
+    run(configurator.copy_activity(remote, "tv", "Films"))
+    run(configurator.delete_activity(remote, "tv"))
+    assert remote.mappings() == {"a": {"switch": "@current"}}
+    with pytest.raises(ConfigError):
+        remote.add_activity("Help")
 
 
 def test_starting_with_a_saved_switch_builds_nothing_and_reports_nothing():
