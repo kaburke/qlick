@@ -86,13 +86,14 @@ def test_each_device_says_when_it_is_ready_in_each_activity():
     assert ready(remote) == {TV: 40_000, AMP: "at_once"}
     remote.set_activity_devices("music", needs(TV))  # starts with a copy
     assert ready(remote, "music") == {TV: 40_000}
-    remote.set_activity_devices("music", [{"entity_id": TV, "ready": "when_on"}])  # not linked
+    remote.set_activity_devices("music", [{"entity_id": TV, "ready": 5000}])  # not linked
     remote.set_activity_devices("tv", needs(AMP, TV))  # another order keeps them
     assert ready(remote) == {AMP: "at_once", TV: 40_000}
+    assert ready(remote, "music") == {TV: 5000}
     assert QlickRemote("r1", tiny(), remote.to_saved()).activities() == remote.activities()
 
 
-@pytest.mark.parametrize("bad", [0, -1, 300_001, 1.5, True, None, "soon", [1]])
+@pytest.mark.parametrize("bad", [0, -1, 300_001, 1.5, True, None, "when_on", [1]])
 def test_a_ready_rule_that_cannot_be_used_is_refused_and_not_loaded(bad):
     remote = remote_with("TV")
     with pytest.raises(ConfigError):

@@ -12,8 +12,8 @@ run queued, so presses of one button run in the order tapped.
 
 A switch is run as a list of steps instead. One that fails, or takes longer than its
 time limit, does not stop the ones after it. Interrupting a switch stops a step only if it
-is interruptible, so a power command is never cut off half way. A step that belongs to an owner, such as an
-activity's startup actions, uses the script kept for it.
+is interruptible, so a power command is never cut off half way. A step that belongs to an
+owner, such as an activity's startup actions, uses the script kept for it.
 
 The adapter does the Home Assistant calls. It is passed in, so this class needs no
 Home Assistant code to be tested.
@@ -131,23 +131,23 @@ class Executor:
 
     async def run_steps(
         self,
-        steps: Iterable[list[Step]],
+        steps: Iterable[Step],
         context: Any = None,
         interrupted: asyncio.Event | None = None,
     ) -> AsyncIterator[tuple[Step, bool]]:
         """Run steps in order, whatever happens to the others, and say which ones worked.
 
-        The steps that are in one list run at the same time. Each list is asked for when
-        the one before it has ended. `interrupted` stops interruptible steps, and then
-        nothing more is run or reported. The caller ends the list of steps itself.
+        Once `interrupted` is set, no other step begins. The one that is running is stopped
+        if it is interruptible, and finishes and is reported if it is not.
         """
-        for together in steps:
-            running = asyncio.gather(*(self.run_step(step, context) for step in together))
-            if interrupted is not None and any(step.interruptible for step in together):
+        for step in steps:
+            if interrupted is not None and interrupted.is_set():
+                return
+            running = asyncio.ensure_future(self.run_step(step, context))
+            if interrupted is not None and step.interruptible:
                 if not await _ended_before(running, interrupted):
                     return
-            for step, worked in zip(together, await running, strict=True):
-                yield step, worked
+            yield step, await running
 
     async def run_step(self, step: Step, context: Any = None) -> bool:
         """Run one step. Returns whether it worked."""

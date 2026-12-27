@@ -50,10 +50,9 @@ Pressing Off again, when the remote is already in Off, turns off any devices tha
 Each activity can have actions of its own for **When it starts** and **When it ends**. A switch always runs in this order:
 
 1. The old activity's "When it ends" actions.
-2. Devices are turned off.
-3. Devices are turned on, in the order you listed them.
-4. Qlick waits until the devices that are still starting are ready.
-5. The new activity's "When it starts" actions.
+2. The devices the new activity needs are turned on, in the order you listed them, and the ones it doesn't need are turned off.
+3. Qlick waits until the devices the new activity needs are ready.
+4. The new activity's "When it starts" actions.
 
 A step that fails is written to the Home Assistant log and the rest still runs. Nothing is undone. These actions can take as long as you like, but the switch only finishes when they do. If you interrupt an activity while it starts, its "When it ends" actions run only if its "When it starts" actions had begun. "When it ends" actions can't be interrupted. If they are stuck, reload the remote in Settings, Devices & services, Qlick: the steps that are left don't run, and the current activity doesn't change.
 
@@ -77,12 +76,13 @@ Give each activity the devices it needs, in the **Activities** tab. A device is 
 For each device, choose when it is **ready** after Qlick turned it on. The "When it starts" actions wait for that:
 
 - **at once**, which is what a device starts with.
-- **when it reports it's on**, according to Home Assistant. Only offered if the entity knows its real state. After 2 minutes Qlick stops waiting, writes it to the log and carries on.
 - **after a delay**, from 1 to 300000 milliseconds.
 
-All devices are waited for at the same time, and a device that was already on and ready isn't waited for. If you switch while a device is still starting, it keeps the time it has left: an activity that needs it waits for that, and otherwise it is turned off once it is ready, because many devices ignore commands while they start. Switching to Off finishes only after that. A device you add to an activity starts with a copy of its setting in another activity of the same remote.
+If a device still isn't on after its delay, Qlick turns it on once more and waits again. If that doesn't help either, Qlick writes it to the log and carries on. This only works if the entity knows the device's real state, and only with a delay longer than 30 seconds, for the reason below.
 
-Many devices report their new state a few seconds late, so for 30 seconds after turning one on or off, Qlick goes by what it did and not by what the entity shows.
+All devices are waited for at the same time, and a device that was already on and ready isn't waited for. If you switch while a device is still starting, it keeps the time it has left: an activity that needs it waits for that, and otherwise it is turned off once it is ready, because many devices ignore commands while they start. Switching to Off finishes only after that, but an activity doesn't wait for devices it doesn't need. A device you add to an activity starts with a copy of its setting in another activity of the same remote.
+
+Many devices report their new state a few seconds late, so for 30 seconds after turning one on or off, Qlick assumes that it worked. After that, it goes by what the entity shows.
 
 If an entity only assumes its state, as most infrared ones do, or is unavailable, Qlick goes by what it last did. If you then use the device's own power button, Qlick doesn't know. That matters most for equipment with one power command for both on and off.
 

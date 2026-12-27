@@ -16,7 +16,7 @@ const TABS = [["activities", "Activities"], ["actions", "Actions"], ["triggers",
 // The kinds of entity an activity can turn on and off.
 const DEVICE_DOMAINS = ["media_player", "remote", "switch", "input_boolean", "light", "fan", "climate", "humidifier"];
 // When a device is ready after Qlick turned it on. A number of milliseconds is "delay".
-const READY = { at_once: "At once", when_on: "When it reports it's on", delay: "After a delay" };
+const READY = { at_once: "At once", delay: "After a delay" };
 // The two action lists of an activity.
 const PHASES = { startup: "When it starts", shutdown: "When it ends" };
 // What one Save covers: the parts of an activity. Off has only its buttons.
@@ -765,7 +765,8 @@ class QlickPanel extends HTMLElement {
     picker.value = id;
     const setReady = (ready, redraw) => this._editPart("devices",
       (devices) => devices.map((d) => (d.entity_id === id ? { entity_id: id, ready } : d)), redraw);
-    const when = this._haSelect("Ready", [], "", (value) => setReady(value === "delay" ? FIRST_DELAY : value, true));
+    const choices = Object.entries(READY).map(([value, label]) => ({ value, label }));
+    const when = this._haSelect("Ready", choices, "", (value) => setReady(value === "delay" ? FIRST_DELAY : value, true));
     const ms = this._makeSelector("Delay", { number: { min: 1, max: 300000, step: 1, mode: "box", unit_of_measurement: "ms" } },
       (value) => { // an empty field is not a delay, so it is refused when saving
         setReady(Number(value) || 0, false);
@@ -781,12 +782,7 @@ class QlickPanel extends HTMLElement {
   }
 
   _showReady(row, ready) {
-    const state = this._state(row.el.dataset.device);
-    const reports = !!state && !state.attributes?.assumed_state;
     const delayed = typeof ready === "number";
-    const options = Object.entries(READY).filter(([value]) => value !== "when_on" || reports || ready === "when_on")
-      .map(([value, label]) => ({ value, label }));
-    if (!same(row.when.options, options)) row.when.options = options;
     row.when.value = delayed ? "delay" : ready;
     row.el.classList.toggle("delayed", delayed);
     row.ms.value = delayed ? ready : undefined;

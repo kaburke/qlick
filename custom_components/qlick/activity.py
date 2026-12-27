@@ -16,7 +16,7 @@ Saved form:
 
     {
       "id": "watch_tv", "name": "Watch TV",
-      "devices": [{"entity_id": "media_player.tv", "ready": "when_on"}, ...],
+      "devices": [{"entity_id": "media_player.tv", "ready": 40000}, ...],
       "startup": [<action>, ...], "shutdown": [<action>, ...]
     }
 """
@@ -31,9 +31,8 @@ from typing import Any
 from .mapping import ActionList, is_step_list
 from .names import clean_name, is_id
 
-# When a device is ready: one of these, or a number of milliseconds.
+# When a device is ready: at once, or a number of milliseconds after it is turned on.
 AT_ONCE = "at_once"
-WHEN_ON = "when_on"  # when its entity reports that it is on
 MAX_READY_DELAY = 300_000
 
 # The two action lists of an activity.
@@ -51,13 +50,18 @@ def is_entity_id(value: Any) -> bool:
 def is_ready_rule(value: Any) -> bool:
     if isinstance(value, int) and not isinstance(value, bool):
         return 1 <= value <= MAX_READY_DELAY
-    return value in (AT_ONCE, WHEN_ON)
+    return value == AT_ONCE
 
 
 @dataclass(frozen=True)
 class Device:
     entity_id: str
     ready: str | int = AT_ONCE
+
+    @property
+    def start_time(self) -> float:
+        """How many seconds after it is turned on the device is ready."""
+        return 0 if self.ready == AT_ONCE else int(self.ready) / 1000
 
     def to_dict(self) -> dict[str, Any]:
         return {"entity_id": self.entity_id, "ready": self.ready}

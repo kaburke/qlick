@@ -9,27 +9,38 @@ A switch turns devices on and off and runs the activities' own actions, which ta
 Each remote runs one at a time, and the last one asked for wins: it interrupts the one in
 progress. Only what must not be cut off half way, shutdown actions and a power command that
 was already sent, finishes first. Different remotes do not wait for each other.
+
+In a switch to an activity, turning devices off is a task of its own, which nothing waits
+for: a device that is still starting can only be turned off later, and the new activity has
+no use for it. A switch to Off is done when they are off, so there it is part of the switch.
+
+What is on or ready is for the DeviceTracker to say. The Coordinator never reads an entity.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Coroutine, Iterator
+from collections.abc import Coroutine, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 from weakref import WeakKeyDictionary
 
-from .activity import SHUTDOWN, STARTUP
+from .activity import SHUTDOWN, STARTUP, Activity
 from .errors import ConfigError
-from .executor import Executor, Step, owner_for
+from .executor import Executor, owner_for
 from .mapping import ResolvedSwitch
 from .persistence import Persistence
 from .qlick_remote import QlickRemote
-from .steps import actions_step, power_step, ready_step, start_time
-from .tracker import DeviceTracker, Starting
+from .steps import actions_step, power_step
+from .tracker import DeviceTracker
 
 _LOGGER = logging.getLogger(__name__)
+
+# How often a switch sends "on" to a device that is not on. A command can get lost, such as
+# one by infrared, so once is too few. If the second has no effect either, the equipment or
+# its entity is the problem, and more would only hold up the switch.
+ON_ATTEMPTS = 2
 
 
 @dataclass(eq=False)
@@ -48,17 +59,25 @@ class _Work:
     def __init__(self) -> None:
         self.newest: _Switch | None = None
         self.tasks: set[asyncio.Task[None]] = set()
-        # The ones that turn off a device once it has started.
-        self.late: set[asyncio.Task[None]] = set()
-        # Held while deciding which devices to change, and while a device that has become
-        # ready is turned off, so that a switch never decides on a state that is changing.
-        self.deciding = asyncio.Lock()
+        # Turning off what the last switch to an activity left, and how to stop that.
+        self.turning_off: asyncio.Task[None] | None = None
+        self.stop_turning_off = asyncio.Event()
 
     def start(self, coro: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
         task = asyncio.create_task(coro)
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
         return task
+
+
+async def _is_set_within(event: asyncio.Event, seconds: float) -> bool:
+    """Wait for an event, but no longer than this. Returns whether it is set."""
+    try:
+        async with asyncio.timeout(seconds):
+            await event.wait()
+    except TimeoutError:
+        pass
+    return event.is_set()
 
 
 class Coordinator:
@@ -158,80 +177,74 @@ class Coordinator:
         in_off = remote.current_activity is None and switch.target is None
         last = remote.last_activity
         new = remote.begin_switch(switch.target)
-        needed = new.devices if new is not None else ()
-        async with work.deciding:
-            if switch.interrupted.is_set():
-                return
-            changes = self._devices.claim(
-                remote.id,
-                [device.entity_id for device in needed],
-                also_leaving=last.device_ids if in_off and last is not None else (),
-            )
-        for entity_id in changes.turn_off_when_ready:
-            late = work.start(self._turn_off_when_ready(work, entity_id, context))
-            work.late.add(late)
-            late.add_done_callback(work.late.discard)
-        turned_off = {power_step(d, on=False): d for d in changes.turn_off}
-        turned_on = {
-            power_step(d.entity_id, on=True): d for d in needed if d.entity_id in changes.turn_on
-        }
-        waits: dict[Step, Starting] = {}
-
-        def plan() -> Iterator[list[Step]]:
-            """The steps, in order. Each is made when the one before it has ended."""
-            old = remote.activity_to_end
-            if old is not None:
-                if (ending := actions_step(remote.id, old, SHUTDOWN)) is not None:
-                    yield [ending]
-                remote.note_shutdown_ran()
-            for step in (*turned_off, *turned_on):
-                if switch.interrupted.is_set():
-                    return
-                yield [step]
-            if switch.interrupted.is_set():
-                return
-            for device in needed:  # also those that were already starting
-                if (starting := self._devices.starting(device.entity_id)) is not None:
-                    waits[ready_step(starting)] = starting
-            yield list(waits)  # all at the same time
-            if switch.interrupted.is_set() or new is None:
-                return
-            remote.note_startup_begins()
-            if (beginning := actions_step(remote.id, new, STARTUP)) is not None:
-                yield [beginning]
-
-        steps = self._executor.run_steps(plan(), context, switch.interrupted)
-        async for step, worked in steps:
-            if step in turned_off:
-                self._devices.record_off(turned_off[step], worked)
-            elif step in turned_on:
-                device = turned_on[step]
-                self._devices.record_on(device, worked, start_time(device))
-            elif step in waits:
-                self._devices.record_ready(waits[step], worked)
+        # This switch may need what the last one is about to turn off.
+        work.stop_turning_off.set()
+        if (old := remote.activity_to_end) is not None:
+            if (ending := actions_step(remote.id, old, SHUTDOWN)) is not None:
+                await self._executor.run_step(ending, context)
+            remote.note_shutdown_ran()
+        if work.turning_off is not None and not work.turning_off.done():
+            # A command that was already sent finishes.
+            await asyncio.wait({work.turning_off})
+        if switch.interrupted.is_set():
+            return
+        self._devices.claim(
+            remote.id,
+            new.device_ids if new is not None else (),
+            also_leaving=last.device_ids if in_off and last is not None else (),
+        )
         if new is None:
-            await self._until_all_are_off(work, switch)
+            await self._turn_off(remote, switch.interrupted, context)
+            return
+        work.stop_turning_off = asyncio.Event()
+        work.turning_off = work.start(self._turn_off(remote, work.stop_turning_off, context))
+        await self._turn_on(remote, new, switch.interrupted, context)
+        if switch.interrupted.is_set():
+            return
+        remote.note_startup_begins()
+        if (beginning := actions_step(remote.id, new, STARTUP)) is not None:
+            async for _ in self._executor.run_steps([beginning], context, switch.interrupted):
+                pass
 
-    async def _until_all_are_off(self, work: _Work, switch: _Switch) -> None:
-        """Wait for the devices that are still starting, also those an earlier switch left."""
-        interrupted = asyncio.ensure_future(switch.interrupted.wait())
-        try:
-            while work.late and not switch.interrupted.is_set():
-                await asyncio.wait(
-                    {*work.late, interrupted}, return_when=asyncio.FIRST_COMPLETED
-                )
-        finally:
-            interrupted.cancel()
+    async def _turn_on(
+        self, remote: QlickRemote, activity: Activity, interrupted: asyncio.Event, context: Any
+    ) -> None:
+        """Turn on what an activity needs, and wait until all of it is ready."""
+        for _ in range(ON_ATTEMPTS):
+            turn_on = self._devices.changes(remote.id).turn_on
+            steps = {
+                power_step(d.entity_id, on=True): d
+                for d in activity.devices
+                if d.entity_id in turn_on
+            }
+            async for step, worked in self._executor.run_steps(steps, context, interrupted):
+                self._devices.record_on(steps[step], worked)
+            # Also what was already starting, for this remote or for another one.
+            await self._until_ready(activity.device_ids, interrupted)
+            if interrupted.is_set():
+                return
+        for entity_id in self._devices.changes(remote.id).turn_on:
+            _LOGGER.warning("%s did not come on, so %s starts without it", entity_id, activity.name)
 
-    async def _turn_off_when_ready(self, work: _Work, entity_id: str, context: Any) -> None:
-        """Turn off a device that is still starting, unless something needs it by then."""
-        while (starting := self._devices.starting(entity_id)) is not None:
-            worked = await self._executor.run_step(ready_step(starting), context)
-            self._devices.record_ready(starting, worked)
-        async with work.deciding:
-            if self._devices.take_off_when_ready(entity_id):
+    async def _until_ready(self, devices: Iterable[str], interrupted: asyncio.Event) -> None:
+        devices = tuple(devices)
+        while seconds := max(map(self._devices.ready_in, devices), default=0):
+            if await _is_set_within(interrupted, seconds):
+                return
+
+    async def _turn_off(self, remote: QlickRemote, stop: asyncio.Event, context: Any) -> None:
+        """Turn off what a remote let go of. What is still starting is turned off when ready."""
+        while not stop.is_set():
+            changes = self._devices.changes(remote.id)
+            if changes.turn_off:
+                entity_id = changes.turn_off[0]
+                self._devices.begin_off(entity_id)
                 worked = await self._executor.run_step(power_step(entity_id, on=False), context)
                 self._devices.record_off(entity_id, worked)
+            elif changes.not_yet:
+                await _is_set_within(stop, min(map(self._devices.ready_in, changes.not_yet)))
+            else:
+                return
 
     async def press(
         self,

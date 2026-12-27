@@ -52,6 +52,17 @@ def ran(adapter):
     return found
 
 
+async def settled(q, remote):
+    """Until nothing is left to turn off. A switch to an activity does not wait for that."""
+    if tasks := q.coordinator._work[remote].tasks:
+        await asyncio.wait(set(tasks))
+
+
+async def switched(q, remote, target):
+    await q.coordinator.switch(remote, target)
+    await settled(q, remote)
+
+
 # -- which devices change --------------------------------------------------------------------
 
 
@@ -62,8 +73,8 @@ def test_a_switch_turns_on_what_is_needed_and_off_what_is_not(feedback):
         q, remote = await home(adapter, "r1")
         await q.coordinator.switch(remote, "watch")
         assert ran(adapter) == [("on", TV), ("on", AMP)]
-        await q.coordinator.switch(remote, "play")
-        assert ran(adapter) == [("off", TV), ("on", BOX)]  # the amp stays on
+        await switched(q, remote, "play")
+        assert sorted(ran(adapter)) == [("off", TV), ("on", BOX)]  # the amp stays on
         await q.coordinator.switch(remote, "play")
         assert ran(adapter) == []
         await q.coordinator.switch(remote, None)
@@ -127,8 +138,8 @@ def test_off_again_turns_off_what_is_still_on():
 @pytest.mark.parametrize(
     ("before", "first", "second", "expected"),
     [
-        (None, "watch", "play", [("on", TV), ("on", AMP), ("off", TV), ("on", BOX)]),
-        ("watch", "play", "watch", [("off", TV), ("on", BOX), ("off", BOX), ("on", TV)]),
+        (None, "watch", "play", [[("on", TV), ("on", AMP)], [("off", TV), ("on", BOX)]]),
+        ("watch", "play", "watch", [[("off", TV), ("on", BOX)], [("off", BOX), ("on", TV)]]),
     ],
 )
 def test_switching_again_before_the_entities_have_caught_up(before, first, second, expected):
@@ -138,9 +149,9 @@ def test_switching_again_before_the_entities_have_caught_up(before, first, secon
         await q.coordinator.switch(remote, before)
         ran(adapter)
         adapter.follow = False  # the entities keep showing the old state
-        await q.coordinator.switch(remote, first)
-        await q.coordinator.switch(remote, second)
-        assert ran(adapter) == expected
+        for target, sent in zip((first, second), expected):
+            await switched(q, remote, target)
+            assert sorted(ran(adapter)) == sorted(sent)
         await q.coordinator.switch(remote, None)
         assert sorted(ran(adapter)) == sorted(("off", d) for d in remote.activity(second).device_ids)
 
@@ -153,11 +164,46 @@ def test_the_entity_counts_again_once_it_has_had_time_to_catch_up(monkeypatch):
     adapter = off()
     tracker = DeviceTracker(adapter)
     tracker.claim("r1", [TV])
-    tracker.record_on(Device(TV), True, 0)  # the command was sent, but the TV never came on
+    tracker.record_on(Device(TV), True)  # the command was sent, but the TV never came on
     now[0] += 29
-    assert tracker.claim("r1", [TV]).turn_on == ()
+    assert tracker.changes("r1").turn_on == ()
     now[0] += 2
-    assert tracker.claim("r1", [TV]).turn_on == (TV,)
+    assert tracker.changes("r1").turn_on == (TV,)
+
+
+def test_a_device_is_not_judged_while_it_starts_and_a_delay_is_not_the_time_to_catch_up(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(tracker_module.time, "monotonic", lambda: now[0])
+    tracker = DeviceTracker(off())
+    tracker.claim("r1", [TV])
+    tracker.record_on(Device(TV, 70_000), True)
+    now[0] += 69
+    assert tracker.changes("r1").turn_on == () and tracker.ready_in(TV) == 1
+    now[0] += 2
+    assert tracker.changes("r1").turn_on == (TV,)  # its entity had 30 seconds long ago
+    tracker.record_on(Device(TV, 70_000), True)
+    tracker.claim("r1", [])
+    assert tracker.changes("r1") == ((), (), (TV,))
+    now[0] += 71
+    assert tracker.changes("r1") == ((), (), ())  # it never came on, so there is nothing to do
+
+
+def test_two_remotes_waiting_to_turn_off_a_device_do_it_once():
+    async def go():
+        adapter = off()
+        q, one, two = await home(adapter, "r1", "r2")
+        for remote in (one, two):
+            remote.set_activity_devices("watch", [{"entity_id": TV, "ready": 150}])
+        await switched(q, one, "watch")
+        await switched(q, one, None)
+        adapter.follow = False
+        ran(adapter)
+        task = await started(adapter, q, two, "watch")
+        await asyncio.sleep(0.005)
+        await asyncio.gather(q.coordinator.switch(two, None), q.coordinator.switch(one, None), task)
+        assert ran(adapter) == [("on", TV), ("off", TV)]
+
+    run(go())
 
 
 def test_a_shared_device_goes_off_with_the_last_remote_that_needs_it():
@@ -169,8 +215,8 @@ def test_a_shared_device_goes_off_with_the_last_remote_that_needs_it():
         assert ran(adapter) == [("on", TV), ("on", AMP)]
         await q.coordinator.switch(one, None)
         assert ran(adapter) == []
-        await q.coordinator.switch(two, "play")
-        assert ran(adapter) == [("off", TV), ("on", BOX)]
+        await switched(q, two, "play")
+        assert sorted(ran(adapter)) == [("off", TV), ("on", BOX)]
 
     run(go())
 
@@ -245,7 +291,9 @@ def test_a_failed_or_endless_step_does_not_stop_the_rest(monkeypatch, caplog):
         remote.set_activity_devices("watch", needs(TV, AMP, BOX))
         adapter.fail, adapter.hang = {TV}, {AMP}
         await q.coordinator.switch(remote, "watch")
-        assert ran(adapter) == [("on", TV), ("on", AMP), ("on", BOX)]
+        # The two that did not work are tried once more.
+        assert ran(adapter) == [("on", TV), ("on", AMP), ("on", BOX), ("on", TV), ("on", AMP)]
+        assert f"{TV} did not come on" in caplog.text and f"{BOX} did not" not in caplog.text
         assert remote.current_activity.id == "watch" and not remote.switching
         assert TV in caplog.text and "did not finish in time" in caplog.text
         assert all(script.unloaded for script in adapter.scripts)
@@ -262,7 +310,7 @@ def test_steps_report_which_worked_and_refused_ones_count():
     steps = [Step("a", [{"action": "bad.x"}]), Step("b", GOOD), Step("c", [{"action": "x.boom"}])]
 
     async def go():
-        found = Executor(adapter).run_steps([[steps[0]], [], steps[1:]], "ctx")
+        found = Executor(adapter).run_steps(steps, "ctx")
         return [(step.name, worked) async for step, worked in found]
 
     assert run(go()) == [("a", False), ("b", True), ("c", False)]
@@ -295,11 +343,13 @@ def test_the_order_of_a_switch():
     async def go():
         adapter = off()
         q, remote = await with_actions(adapter)
-        remote.set_activity_devices("play", [{"entity_id": AMP}, {"entity_id": BOX, "ready": 1500}])
+        remote.set_activity_devices("play", [{"entity_id": AMP}, {"entity_id": BOX, "ready": 20}])
         await q.coordinator.switch(remote, "watch")
         assert order(adapter) == [f"on {TV}", f"on {AMP}", "watch startup"]
-        await q.coordinator.switch(remote, "play")
-        assert order(adapter) == ["watch shutdown", f"off {TV}", f"on {BOX}", "delay 1500", "play startup"]
+        await switched(q, remote, "play")
+        found = order(adapter)
+        assert (found[0], found[-1]) == ("watch shutdown", "play startup")
+        assert sorted(found[1:-1]) == [f"off {TV}", f"on {BOX}"]
         await q.coordinator.switch(remote, None)
         assert order(adapter) == ["play shutdown", f"off {AMP}", f"off {BOX}"]
 
@@ -315,62 +365,80 @@ def test_failing_actions_do_not_stop_the_switch(caplog):
         await q.coordinator.switch(remote, "watch")
         assert remote.current_activity.id == "watch" and "The startup of Watch failed" in caplog.text
         order(adapter)
-        await q.coordinator.switch(remote, "play")
+        await switched(q, remote, "play")
         assert remote.current_activity.id == "play" and "The shutdown of Watch failed" in caplog.text
-        assert order(adapter) == [f"off {TV}", f"on {BOX}", "play startup"]
+        assert sorted(order(adapter)) == [f"off {TV}", f"on {BOX}", "play startup"]
 
     run(go())
 
 
-def test_only_devices_just_turned_on_are_waited_for():
+async def seconds(coro):
+    began = asyncio.get_running_loop().time()
+    await coro
+    return asyncio.get_running_loop().time() - began
+
+
+def test_devices_are_waited_for_together_and_only_if_just_turned_on():
     async def go():
         adapter = off()
         adapter.power[AMP] = True
-        q, remote = await home(adapter, "r1")
-        remote.set_activity_devices("watch", [{"entity_id": TV, "ready": 5000}, {"entity_id": AMP, "ready": 7000}])
-        await q.coordinator.switch(remote, "watch")
-        assert order(adapter) == [f"on {TV}", "delay 5000"]
+        q, one, two = await home(adapter, "r1", "r2")
+        ready = [{"entity_id": TV, "ready": 300}, {"entity_id": BOX, "ready": 250}, {"entity_id": AMP, "ready": 9000}]
+        for remote in (one, two):
+            remote.set_activity_devices("watch", ready)
+        first = asyncio.create_task(seconds(q.coordinator.switch(one, "watch")))
+        await asyncio.sleep(0.1)
+        # Another remote waits only for what is left.
+        assert 0.05 < await seconds(q.coordinator.switch(two, "watch")) < 0.27
+        assert 0.27 < await first < 0.5
+        assert ran(adapter) == [("on", TV), ("on", BOX)]
 
     run(go())
 
 
-def test_devices_are_waited_for_together_and_one_that_never_comes_on_is_given_up(monkeypatch, caplog):
-    monkeypatch.setattr(steps_module, "READY_TIME_LIMIT", 0.1)
+@pytest.mark.parametrize("lost", [1, 2])
+def test_a_device_that_did_not_come_on_is_turned_on_once_more(monkeypatch, caplog, lost):
+    monkeypatch.setattr(tracker_module, "POWER_SETTLE_TIME", 0.01)
 
     async def go():
         adapter = off()
-        adapter.waits_forever = {TV}
-        q, remote = await home(adapter, "r1")
-        remote.set_activity_devices(
-            "watch", [{"entity_id": TV, "ready": "when_on"}, {"entity_id": AMP, "ready": "when_on"},
-                      {"entity_id": BOX, "ready": 5000}])
-        await q.configurator.set_activity_actions(remote, "watch", "startup", said("hello"))
-        await q.coordinator.switch(remote, "watch")
-        assert order(adapter)[3:] == [f"wait {AMP}", "delay 5000", "hello"]
-        assert f"Waiting for {TV} did not finish in time" in caplog.text
+        send, left = adapter._power, [lost]
+
+        async def loses(action):  # the first commands have no effect, and nobody is told
+            adapter.follow = left[0] <= 0
+            if action.get("target", {}).get("entity_id") == TV:
+                left[0] -= 1
+            await send(action)
+
+        adapter._power = loses
+        q, remote = await with_actions(adapter)
+        remote.set_activity_devices("watch", [{"entity_id": TV, "ready": 40}])
+        assert await seconds(q.coordinator.switch(remote, "watch")) > 0.06  # waited for twice
+        assert order(adapter) == [f"on {TV}", f"on {TV}", "watch startup"]
         assert remote.current_activity.id == "watch"
 
     run(go())
+    assert ("did not come on" in caplog.text) is (lost == 2)
 
 
-def test_the_time_an_entity_has_to_catch_up_starts_again_when_the_device_is_ready(monkeypatch):
-    async def go(ready, fails):
-        now = [100.0]
-        monkeypatch.setattr(tracker_module.time, "monotonic", lambda: now[0])
+def test_turning_off_does_not_hold_up_an_activity_but_does_hold_up_off():
+    async def go():
         adapter = off()
-        adapter.follow = False
-        adapter.fail = {TV} if fails else set()
-        adapter.on_wait = lambda: now.__setitem__(0, now[0] + 40)
-        q, remote = await home(adapter, "r1")
-        remote.set_activity_devices("watch", [{"entity_id": TV, "ready": ready}])
+        q, remote = await with_actions(adapter)
         await q.coordinator.switch(remote, "watch")
-        ran(adapter)
-        await q.coordinator.switch(remote, None)
-        return ran(adapter)
+        order(adapter)
+        adapter.hang = {TV}
+        await q.coordinator.switch(remote, "play")
+        assert remote.current_activity.id == "play" and order(adapter)[-1] == "play startup"
+        await q.coordinator.cancel(remote)
+        adapter.hang = {AMP}
+        task = asyncio.create_task(q.coordinator.switch(remote, None))
+        await asyncio.sleep(0.02)
+        assert not task.done() and remote.is_on and remote.switching
+        await q.coordinator.cancel(remote)
+        await task
 
-    assert run(go(40_000, False)) == [("off", TV)]
-    assert run(go(40_000, True)) == []
-    assert run(go("when_on", True)) == [("off", TV)]  # it reported that it is on
+    run(go())
 
 
 # -- a switch is atomic -----------------------------------------------------------------------------
@@ -415,9 +483,9 @@ def test_the_last_switch_wins():
         assert ran(adapter) == [("on", AMP), ("on", BOX)]  # the first ones had not begun
         assert remote.current_activity.id == "play"
         task = await started(adapter, q, remote, "watch")
-        assert ran(adapter) == [("off", BOX)]
+        assert sorted(ran(adapter)) == [("off", BOX), ("on", TV)]
         await q.coordinator.press(remote, "c")
-        assert ran(adapter) == [("off", AMP)]  # the TV was never turned on
+        assert sorted(ran(adapter)) == [("off", TV), ("off", AMP)]
         await task  # whoever asked for the switch that was replaced gets no error
         assert remote.current_activity is None and not remote.switching
 
@@ -471,40 +539,37 @@ def test_shutdown_actions_finish_and_run_once_however_often_the_switch_is_replac
 def test_a_device_that_is_starting_is_waited_for_or_turned_off_when_ready():
     async def go(then):
         adapter = off()
-        adapter.real_time = True
         q, remote = await with_actions(adapter)
         for activity in ("watch", "play"):
-            remote.set_activity_devices(activity, [{"entity_id": AMP, "ready": 60}])
+            remote.set_activity_devices(activity, [{"entity_id": AMP, "ready": 300}])
         task = asyncio.create_task(q.coordinator.switch(remote, "watch"))
-        await until(lambda: any(d.startswith("delay") for d in adapter.done))
-        await asyncio.sleep(0.02)
+        await asyncio.sleep(0.1)
         order(adapter)
-        await q.coordinator.switch(remote, then)
+        took = await seconds(q.coordinator.switch(remote, then))
+        assert 0.05 < took < 0.27  # only what was left of it
         at_once = order(adapter)
         if then is None:
             assert remote.current_activity is None and not remote.switching
-        await asyncio.sleep(0.12)
+        await asyncio.sleep(0.05)
         await task
         return at_once, order(adapter)
 
     at_once, later = run(go("play"))
-    assert at_once[1:] == ["play startup"] and later == []
-    assert 0 < int(at_once[0].removeprefix("delay ")) <= 40
+    assert at_once == ["play startup"] and later == []
     at_once, later = run(go(None))
-    assert at_once[-1] == f"off {AMP}" and later == []
+    assert at_once == [f"off {AMP}"] and later == []
 
 
 def test_a_device_needed_again_before_it_was_ready_stays_on():
     async def go():
         adapter = off()
-        adapter.real_time = True
         q, remote = await home(adapter, "r1")
-        remote.set_activity_devices("watch", [{"entity_id": TV, "ready": 60}])
+        remote.set_activity_devices("watch", [{"entity_id": TV, "ready": 300}])
         for target in ("watch", None, "watch", None, "watch"):
             last = asyncio.create_task(q.coordinator.switch(remote, target))
             await asyncio.sleep(0.005)
         await last
-        await asyncio.sleep(0.1)
+        await asyncio.sleep(0.35)
         assert ran(adapter) == [("on", TV)] and remote.current_activity.id == "watch"
 
     run(go())
@@ -546,9 +611,8 @@ def test_on_shows_at_once_and_off_only_when_it_is_done():
 def test_off_is_done_when_a_device_an_earlier_switch_left_is_off_too():
     async def go(interrupt):
         adapter = off()
-        adapter.real_time = True
         q, remote = await home(adapter, "r1")
-        remote.set_activity_devices("watch", [{"entity_id": TV, "ready": 60}])
+        remote.set_activity_devices("watch", [{"entity_id": TV, "ready": 300}])
         task = await started(adapter, q, remote, "watch")
         await asyncio.sleep(0.005)
         await q.coordinator.switch(remote, "idle")  # does not wait for the TV
@@ -560,7 +624,7 @@ def test_off_is_done_when_a_device_an_earlier_switch_left_is_off_too():
         if interrupt:
             await q.coordinator.switch(remote, "idle")
             assert remote.current_activity.id == "idle" and adapter.power[TV]
-            await asyncio.sleep(0.08)
+            await settled(q, remote)
         await ending
         assert remote.is_on is interrupt and not adapter.power[TV]
         assert ran(adapter) == [("on", TV), ("off", TV)]
@@ -603,7 +667,6 @@ def test_after_any_switches_exactly_the_last_activitys_devices_are_on(feedback):
     async def go(seed):
         chance = random.Random(seed)
         adapter = FakeAdapter()
-        adapter.real_time = True
         q, remote, other = await home(adapter, "r1", "r2")
         equipment = Equipment(adapter, {TV: 0.02, AMP: 0, BOX: 0.008}, feedback)
         ready = {TV: 25, BOX: 12, AMP: "at_once"}
@@ -622,7 +685,7 @@ def test_after_any_switches_exactly_the_last_activitys_devices_are_on(feedback):
             await asyncio.gather(*tasks)
             if target is None:
                 assert not remote.is_on and not any(equipment.on.values())
-            await asyncio.sleep(0.06)
+            await settled(q, remote)
             assert remote.is_on is (target is not None)
             assert (remote.current_activity and remote.current_activity.id) == target
             assert not remote.switching
@@ -663,16 +726,15 @@ def test_saving_actions_does_not_stop_the_ones_that_are_running():
 def test_removing_a_remote_stops_replaced_actions_and_late_turn_offs():
     async def go():
         adapter = off()
-        adapter.real_time = True
         q, remote = await home(adapter, "r1")
-        remote.set_activity_devices("watch", [{"entity_id": TV, "ready": 30}])
+        remote.set_activity_devices("watch", [{"entity_id": TV, "ready": 200}])
         task = await started(adapter, q, remote, "watch")
         await asyncio.sleep(0.005)
         ending = asyncio.create_task(q.coordinator.switch(remote, None))
         await asyncio.sleep(0.005)
         await q.async_remove_remote("r1")
         await asyncio.gather(task, ending)
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(0.25)
         assert ran(adapter) == [("on", TV)]
         assert all(script.unloaded for script in adapter.scripts)
 
@@ -715,10 +777,16 @@ def test_an_unexpected_error_leaves_the_old_activity_and_working_buttons(monkeyp
         def breaks(*_args):
             raise RuntimeError("broken")
 
-        monkeypatch.setattr(q.executor, "run_steps", breaks)
-        with pytest.raises(RuntimeError):
-            await q.coordinator.switch(remote, "watch")
+        with monkeypatch.context() as patch:
+            patch.setattr(q.executor, "run_steps", breaks)
+            with pytest.raises(RuntimeError):
+                await q.coordinator.switch(remote, "watch")
         assert remote.current_activity is None and not remote.switching
+        await q.coordinator.switch(remote, "watch")
+        monkeypatch.setattr(q.executor, "run_step", breaks)
+        with pytest.raises(RuntimeError):  # Off fails if turning off does
+            await q.coordinator.switch(remote, None)
+        assert remote.current_activity.id == "watch" and not remote.switching
 
     run(go())
 
@@ -750,8 +818,8 @@ def test_a_reloaded_remote_knows_which_devices_were_turned_off():
         await q.coordinator.switch(remote, "watch")
         adapter.hang = {BOX}
         task = asyncio.create_task(q.coordinator.switch(remote, "play"))
-        while ("on", BOX) not in adapter.ran:
-            await asyncio.sleep(0)
+        await until(lambda: ("on", BOX) in adapter.ran and ("off", TV) in adapter.ran)
+        await asyncio.sleep(0.005)
         remote = await q.async_add_remote("r1", "tiny")  # reloads it
         await task
         assert remote.current_activity.id == "watch"
@@ -822,5 +890,6 @@ def test_claiming_twice_counts_once():
     tracker = DeviceTracker(adapter)
     for _ in range(2):
         tracker.claim("r1", [TV])
-    tracker.record_on(Device(TV), True, 0)
-    assert tracker.claim("r1", []).turn_off == (TV,)
+    tracker.record_on(Device(TV), True)
+    tracker.claim("r1", [])
+    assert tracker.changes("r1").turn_off == (TV,)

@@ -280,7 +280,7 @@ const check = (name, cond, extra = "") => {
   const options = (id) => q(`${when(id)}.options.map(o => o.value).join()`);
   const delayed = (id) => q(`${dev(id)}.classList.contains("delayed")`);
   check("a device is ready at once by default", (await q(`${when("media_player.amp")}.value`)) === "at_once" && !(await delayed("media_player.amp")));
-  check("waiting for its state is only offered if the entity knows it", (await options("media_player.amp")) === "at_once,when_on,delay" && (await options("switch.tv")) === "at_once,delay");
+  check("a device is ready at once or after a delay", (await options("media_player.amp")) === "at_once,delay");
   before = await count();
   await event(when("switch.tv"), "selected", { value: "delay" });
   check("choosing a delay fills in one to start from", (await delayed("switch.tv")) && (await q(`${ms}.value`)) === 5000);
@@ -351,7 +351,7 @@ const check = (name, cond, extra = "") => {
   check("and so does no name", (await names()) === "none", await names());
   await editPhase("startup", [{ action: "x.y" }, step]);
   await editPhase("shutdown", [{ action: "z.z" }]);
-  await event(when("media_player.amp"), "selected", { value: "when_on" });
+  await event(when("media_player.amp"), "selected", { value: "delay" });
   check("changing something else keeps both lists and the editor", (await phaseValue("startup")) === both && (await phaseValue("shutdown")).includes("z.z") && await q(`window.__sel === ${panel("startup")}.querySelector("ha-selector") && window.__sel.isConnected`));
   await editPhase("shutdown", [{ action: "bad" }]);
   await saveActivity();

@@ -65,9 +65,6 @@ class FakeAdapter:
         self.ran = []  # ("on" or "off", device), in order
         self.hang = set()  # devices whose commands never finish
         self.fail = set()  # devices whose commands fail
-        self.waits_forever = set()  # devices that never report that they are on
-        self.on_wait = lambda: None
-        self.real_time = False  # whether a delay takes as long as it says
         self.pause = None  # an Event that the text "pause" waits for
         self.done = []  # everything that ran, as text
 
@@ -125,19 +122,7 @@ class FakeAdapter:
 
     async def _wait(self, action):
         if "delay" in action:
-            delay = action["delay"]["milliseconds"]
-            # Without real time, what the test itself took is rounded away.
-            self.done.append(f"delay {delay if self.real_time else round(delay, -2)}")
-            if self.real_time:
-                await asyncio.sleep(delay / 1000)
-        elif "wait_template" in action:
-            device = action["wait_template"].split("'")[1]
-            if device in self.waits_forever:
-                await asyncio.Event().wait()
-            self.done.append(f"wait {device}")
-        else:
-            return
-        self.on_wait()
+            await asyncio.sleep(action["delay"]["milliseconds"] / 1000)
 
     async def unload_script(self, script):
         script.unloaded = True
