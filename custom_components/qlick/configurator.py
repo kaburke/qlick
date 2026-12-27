@@ -197,6 +197,10 @@ class Configurator:
         remote.rename_activity(activity_id, name)
         self._persistence.save(remote.id, remote.to_saved())
 
+    async def move_activity(self, remote: QlickRemote, activity_id: str, position: int) -> None:
+        remote.move_activity(activity_id, position)
+        self._persistence.save(remote.id, remote.to_saved())
+
     async def set_activity_devices(
         self, remote: QlickRemote, activity_id: str, devices: list[dict[str, Any]]
     ) -> None:

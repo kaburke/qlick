@@ -64,8 +64,8 @@ const STYLE = `
   :host([narrow]) .back { display: inline-block; }
   .aitem { display: flex; align-items: center; margin-bottom: 8px; border: 1px solid var(--divider-color); border-radius: 8px; }
   .aitem .open { flex: 1; min-width: 0; padding: 8px 12px; text-align: start; background: none; color: inherit; overflow-wrap: anywhere; }
-  .aitem .naming { flex: 1; min-width: 0; padding: 8px 12px; }
-  .alist > .naming { margin-bottom: 8px; }
+  .aitem .naming { flex: 1; min-width: 0; margin: 0; padding: 8px 12px; }
+  .alist .naming { margin-bottom: 8px; }
   .item .more { margin: -4px 0; } /* as high as the buttons without a menu */
   .more { flex: none; --ha-icon-button-size: 36px; color: var(--secondary-text-color); }
   .aitem.sel { border-color: var(--primary-color); background: color-mix(in srgb, var(--primary-color) 12%, transparent); }
@@ -82,7 +82,9 @@ const STYLE = `
   .part .step { margin: 12px 0 8px; }
   .sw { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
   .dev { display: grid; grid-template-columns: 24px minmax(0, 1fr) 200px 136px 56px; gap: 8px; align-items: start; margin-bottom: 8px; }
-  .dev .handle { margin-top: 16px; cursor: grab; color: var(--secondary-text-color); }
+  .handle { cursor: grab; color: var(--secondary-text-color); }
+  .dev .handle { margin-top: 16px; }
+  .aitem .handle { flex: none; margin-inline: 8px -4px; }
   .dev .seconds { margin-top: 19px; overflow-wrap: anywhere; }
   .dev:not(.delayed) .ms, .dev:not(.delayed) .seconds { visibility: hidden; }
   :host([narrow]) .dev { grid-template-columns: 24px 140px minmax(0, 1fr); margin-bottom: 16px; }
@@ -161,6 +163,11 @@ const h = (tag, props = {}, ...kids) => {
 };
 
 const same = (a, b) => JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
+const moved = (list, from, to) => {
+  const out = [...list];
+  out.splice(to, 0, ...out.splice(from, 1));
+  return out;
+};
 const copy = (v) => JSON.parse(JSON.stringify(v ?? []));
 
 const remember = (id) => {
@@ -679,19 +686,10 @@ class QlickPanel extends HTMLElement {
   // The parts that are kept while the tab is drawn again, so that they don't lose their
   // place: the list that is dragged, and the editors of the two action lists.
   _makeActivityEditors() {
+    this._actList = h("div");
+    this._actSortable = this._makeSortable(this._actList, (from, to) => this._moveActivity(from, to));
     this._devList = h("div", { class: "devlist" });
-    this._sortable = document.createElement("ha-sortable");
-    this._sortable.handleSelector = ".handle";
-    this._sortable.append(this._devList);
-    this._sortable.addEventListener("item-moved", (ev) => {
-      ev.stopPropagation();
-      const { oldIndex, newIndex } = ev.detail;
-      this._editPart("devices", (devices) => {
-        const moved = [...devices];
-        moved.splice(newIndex, 0, ...moved.splice(oldIndex, 1));
-        return moved;
-      });
-    });
+    this._sortable = this._makeSortable(this._devList, (from, to) => this._editPart("devices", (devices) => moved(devices, from, to)));
     this._addDevice = this._entityPicker((id) => {
       this._addDevice.value = "";
       if (id) this._editPart("devices", (devices) => [...devices, this._newDevice(id)]);
@@ -719,6 +717,22 @@ class QlickPanel extends HTMLElement {
       this._makeSelector("", { select: { mode: "dropdown", options: [] } }, () => {}));
     for (const el of this._loader.children) el.value = undefined;
     this._root.append(this._loader);
+  }
+
+  // Home Assistant's own way to change the order of a list, by the handle of each entry.
+  _makeSortable(list, onMove) {
+    const el = document.createElement("ha-sortable");
+    el.handleSelector = ".handle";
+    el.append(list);
+    el.addEventListener("item-moved", (ev) => {
+      ev.stopPropagation();
+      onMove(ev.detail.oldIndex, ev.detail.newIndex);
+    });
+    return el;
+  }
+
+  _handle() {
+    return h("ha-icon", { class: "handle", icon: "mdi:drag-horizontal-variant", title: "Drag to change the order" });
   }
 
   _entityPicker(onPick) {
@@ -786,7 +800,7 @@ class QlickPanel extends HTMLElement {
     when.className = "when";
     ms.className = "ms";
     row.el = h("div", { class: "dev", "data-device": id },
-      h("ha-icon", { class: "handle", icon: "mdi:drag-horizontal-variant", title: "Drag to change the order" }), picker, when, ms, row.seconds);
+      this._handle(), picker, when, ms, row.seconds);
     return row;
   }
 
@@ -1093,6 +1107,21 @@ class QlickPanel extends HTMLElement {
     this._renderAll();
   }
 
+  // Saved at once. The new order is shown before the answer, so that nothing jumps back.
+  async _moveActivity(from, to) {
+    if (this._busy) {
+      this._renderAll();
+      return;
+    }
+    this._busy = true;
+    const before = this._cfg;
+    this._cfg = { ...before, activities: moved(before.activities, from, to) };
+    this._renderAll();
+    if (!(await this._call({ type: "qlick/activity/move", activity_id: before.activities[from].id, position: to }))) this._cfg = before;
+    this._busy = false;
+    this._renderAll();
+  }
+
   async _deleteActivity(activity) {
     if (this._busy) return;
     if (!window.confirm(`Delete the activity "${activity.name}", its actions and the switches to it?`)) return;
@@ -1273,9 +1302,11 @@ class QlickPanel extends HTMLElement {
   // The activities and Off on the left, and the open one on the right.
   _renderActivities() {
     if (!this._edit || (this._activityId !== null && !this._activity(this._activityId))) this._openActivity(this._activities()[0]?.id ?? null);
+    // Off stays last, so it is not in the part that can be dragged.
+    this._actList.replaceChildren(...this._activities().map((a) => h("div", {}, this._activityItem(a))));
     const list = h("section", { class: "card alist" },
       h("h3", {}, `Activities on ${this._cfg.name}`),
-      [...this._activities(), null].flatMap((a) => this._activityItem(a)),
+      this._actSortable, this._activityItem(null),
       this._isNaming("activity") ? this._nameRow()
         : h("div", { class: "row" }, h("button", { class: "new", onClick: () => this._newActivity() }, "New activity")));
     const box = this._els.acts;
@@ -1316,6 +1347,7 @@ class QlickPanel extends HTMLElement {
       box.append(this._nameRow());
       return box;
     }
+    if (activity && this._activities().length > 1) box.append(this._handle());
     box.append(h("button", { class: "open", "aria-current": String(target === this._activityId), onClick: () => this._goTo({ activity: target }) },
       h("span", { class: "name" }, this._targetName(target)),
       h("span", { class: "note" }, buttons.length ? `Button${buttons.length === 1 ? "" : "s"}: ${buttons.join(", ")}` : "No button"),

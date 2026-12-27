@@ -377,6 +377,15 @@ class QlickRemote:
         self._replace_activity(self.check_rename_activity(activity_id, name))
         self._publish()
 
+    def move_activity(self, activity_id: Any, position: Any) -> None:
+        """Put an activity at this place in the list, counted from 0 without it."""
+        activity = self._check_activity(activity_id)
+        others = [a for a in self._activities if a.id != activity.id]
+        if type(position) is not int or not 0 <= position <= len(others):
+            raise ConfigError("There is no such place in the list of activities.")
+        self._activities = [*others[:position], activity, *others[position:]]
+        self._publish()
+
     def _replace_activity(self, changed: Activity) -> None:
         self._activities = [changed if a.id == changed.id else a for a in self._activities]
 

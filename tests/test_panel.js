@@ -69,6 +69,12 @@ const check = (name, cond, extra = "") => {
             c.activities.push({ ...JSON.parse(JSON.stringify(c.activities.find((a) => a.id === msg.activity_id))), id, name: msg.name });
             return out();
           }
+          case "qlick/activity/move": {
+            if (window.__refuse) fail("That activity does not exist.");
+            const list = cfgs[msg.remote_id].activities;
+            list.splice(msg.position, 0, ...list.splice(list.findIndex((a) => a.id === msg.activity_id), 1));
+            return out();
+          }
           case "qlick/activity/rename":
             cfgs[msg.remote_id].activities.find((a) => a.id === msg.activity_id).name = msg.name;
             return out();
@@ -304,7 +310,7 @@ const check = (name, cond, extra = "") => {
   await event(ms, "value-changed", { value: 40250 });
   r = await text('.dev[data-device="switch.tv"] .seconds');
   check("typing shows the seconds and keeps the row", r === "= 40.25 s" && await q(`window.__row === ${dev("switch.tv")} && window.__row.isConnected`), r);
-  await event(`${root}.querySelector("ha-sortable")`, "item-moved", { oldIndex: 1, newIndex: 0 });
+  await event(`${root}.querySelector(".detail ha-sortable")`, "item-moved", { oldIndex: 1, newIndex: 0 });
   check("dragging changes the order, still unsaved", (await devs()) === "switch.tv,media_player.amp" && (await count()) === before);
   await saveActivity();
   sent = await last();
@@ -406,6 +412,16 @@ const check = (name, cond, extra = "") => {
   check("the copy is saved and opened, with the same devices and actions", sent.type === "qlick/activity/copy" && sent.activity_id === "music" && (await title()) === "Radio two" && (await rows()) === "Watch TV|Radio|Radio two|Off" && (await devs()) === "switch.tv,media_player.amp,media_player.box" && (await phaseValue("startup")) === both, await rows());
   await open("music"); await addDevice("switch.y"); await menu(item("radio_two"), "Delete");
   check("deleting another activity keeps the open one and its unsaved changes", (await rows()) === "Watch TV|Radio|Off" && (await title()) === "Radio" && (await canSave()), await rows());
+
+  // ---- the order of the activities ----
+  const drag = (oldIndex, newIndex) => event(`${root}.querySelector(".alist ha-sortable")`, "item-moved", { oldIndex, newIndex });
+  check("activities can be dragged, and Off can't", (await q(`[...${root}.querySelectorAll(".alist ha-sortable .aitem .handle")].length`)) === 2 && !(await visible(`${item("off")} .handle`)) && !(await q(`!!${root}.querySelector('ha-sortable ${item("off")}')`)));
+  await drag(1, 0);
+  sent = await last();
+  check("dragging saves the order at once, and keeps the open activity's unsaved changes", sent.type === "qlick/activity/move" && sent.activity_id === "music" && sent.position === 0 && (await rows()) === "Radio|Watch TV|Off" && (await title()) === "Radio" && (await canSave()), await rows());
+  await q(`window.__refuse = true`); await drag(0, 1); await q(`window.__refuse = false`);
+  check("a refused order goes back and says why", (await rows()) === "Radio|Watch TV|Off" && (await text(".banner")).includes("does not exist"), await rows());
+  await drag(0, 1);
   await click(".revertactivity");
 
   // ---- on a wide screen, the list scrolls and what is open stays in view ----

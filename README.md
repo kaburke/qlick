@@ -21,7 +21,7 @@ In the panel, choose a remote. It has three tabs:
 - **Actions**: what each button runs, for the activity chosen in **Actions for**, or for **Global (except Off)**.
 - **Triggers**: what counts as each button being pressed. It is the same in every activity. This is also where you add buttons of your own.
 
-What you edit is not saved until you press Save. In the **Activities** tab, one Save covers everything about the open activity: its buttons, devices and actions. The activity is outlined while it has unsaved changes. Adding, copying, renaming and deleting an activity or button happens at once. Whatever Home Assistant or Qlick refuses is reported next to it and stays unsaved. If a saved trigger or action stops being valid later (for example a deleted entity), the panel flags it (see "Problems shown in the panel") and the rest keeps working.
+What you edit is not saved until you press Save. In the **Activities** tab, one Save covers everything about the open activity: its buttons, devices and actions. The activity is outlined while it has unsaved changes. Adding, renaming, duplicating, reordering or deleting an activity happens at once, and so does adding, renaming or deleting a button. Whatever Home Assistant or Qlick refuses is reported next to it and stays unsaved. If a saved trigger or action stops being valid later (for example a deleted entity), the panel flags it (see "Problems shown in the panel") and the rest keeps working.
 
 Actions run with these variables: `trigger` (from the trigger that fired), `qlick_remote`, `qlick_button`, `qlick_source`.
 
@@ -33,7 +33,7 @@ If your remote has buttons that Qlick doesn't list, such as the soft buttons on 
 
 Create activities in the **Activities** tab, and choose the buttons that start each one. A switch button does the same in every activity and in Off, and runs no actions. Making a button a switch button deletes its actions, so the panel asks first.
 
-Each activity in the list has a **⋮** menu to rename, duplicate or delete it. A duplicate has the same devices, "When it starts" and "When it ends" actions, and button actions, and you can change it without changing the original. No button switches to it until you choose one.
+Each activity in the list has a **⋮** menu to rename, duplicate or delete it. A duplicate has the same devices, "When it starts" and "When it ends" actions, and button actions, and you can change it without changing the original. No button switches to it until you choose one. Drag an activity by its handle to change the order.
 
 Any other button runs the action set for the current activity, or else its global one.
 

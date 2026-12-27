@@ -109,6 +109,20 @@ def test_a_copy_needs_an_activity_and_a_name_of_its_own():
     assert remote.to_saved() == remote_with(config=FULL).to_saved()
 
 
+def test_moving_changes_the_order_and_which_activity_is_the_default():
+    remote = remote_with("TV", "Music", "Games")
+    seen = []
+    remote.subscribe(lambda: seen.append(names(remote)))
+    remote.move_activity("games", 0)
+    remote.move_activity("tv", 2)
+    assert seen == [["Games", "TV", "Music"], ["Games", "Music", "TV"]]
+    assert remote.default_activity.id == "games"
+    for bad in (("nope", 0), ("tv", -1), ("tv", 3), ("tv", "1"), ("tv", True), ("tv", None)):
+        with pytest.raises(ConfigError):
+            remote.move_activity(*bad)
+    assert names(remote) == ["Games", "Music", "TV"]
+
+
 def test_an_old_id_cannot_be_taken_as_another_activitys_name():
     remote = remote_with("Watch TV")
     remote.rename_activity("watch_tv", "Television")
@@ -283,6 +297,9 @@ def test_the_commands_add_rename_and_delete():
     assert conn.errors[-1][1] == "invalid_config"
     send(websocket_api.ws_activity_copy, activity_id="tv", name="Movies")
     assert [a["id"] for a in conn.results[-1][1]["activities"]] == ["tv", "movies"]
+    send(websocket_api.ws_activity_move, activity_id="movies", position=0)
+    assert [a["id"] for a in conn.results[-1][1]["activities"]] == ["movies", "tv"]
+    assert [a["id"] for a in q.persistence.get("r1")["activities"]] == ["movies", "tv"]
     send(websocket_api.ws_activity_delete, activity_id="movies")
     send(websocket_api.ws_activity_delete, activity_id="tv")
     assert conn.results[-1][1]["activities"] == []
