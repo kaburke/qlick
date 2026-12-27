@@ -54,7 +54,7 @@ A data structure holds values and has no behavior of its own. An object encapsul
 | RemoteDefinition | data structure | The buttons, image and hotspot positions of one remote model. Immutable, and shared by every QlickRemote of that model. |
 | QlickRemote | object, aggregate root | The domain model of one remote: its own buttons, trigger bindings, activities, mappings, current and last used activity, and the switch in progress with its target. These change only through it, and it enforces the invariants across them. Resolves what a press means. Publishes its changes (Observer) and is decoupled from its subscribers. Does no I/O. |
 | Activity | data structure, part of the QlickRemote aggregate | Declares the desired state: an ordered list of devices, each with the delay before it is ready, and the startup and shutdown actions. Has no dependency on buttons. |
-| Mapping | object, part of the QlickRemote aggregate | What one button does. An interface with two implementations: **SwitchMapping**, which has a target, and **ActionMapping**, which has action lists by scope. Callers depend on the interface. No reference to a mapping leaves the aggregate. Referential integrity is the QlickRemote’s job. |
+| Mapping | object, part of the QlickRemote aggregate | What one button does. An interface with two implementations: **SwitchMapping**, which has a target: an activity, Off or, for Help, the current activity, and **ActionMapping**, which has action lists by scope. Callers depend on the interface. No reference to a mapping leaves the aggregate. Referential integrity is the QlickRemote’s job. |
 | DeviceTracker | object | Reference counting for devices, shared across QlickRemotes: which QlickRemotes claim a device, its believed power state, and whether it is still starting. Nothing else determines whether a device is on or ready. Decides what a switch must turn on and off. Never acts on a device itself, and never corrects drift. |
 
 **Application**
@@ -98,7 +98,7 @@ Code that only needs Home Assistant’s published interfaces, such as the config
 2. The Coordinator asks the QlickRemote to resolve the button. The answer is an action list, a switch or nothing.
 3. An action list goes to the Executor. A switch becomes an activity switch.
 
-**Activity switch.** The target of a switch is an activity or Off. A switch to Off is the same flow, with nothing to start.
+**Activity switch.** The target of a switch is an activity or Off. A switch to Off is the same flow, with nothing to start. Help is a switch to where the QlickRemote already is: the same flow, without the shutdown actions. It never interrupts a switch.
 
 1. The Coordinator interrupts any earlier switch on the same QlickRemote, but lets the shutdown actions of the earlier switch finish. Then the Coordinator tells the QlickRemote that a switch to the target is in progress, and the QlickRemote publishes the change.
 2. The Coordinator has the Executor run the shutdown actions of the old activity.
@@ -144,6 +144,7 @@ Deleting the current activity, or the one being started, takes a switch to Off f
 | Switches on different QlickRemotes are not serialized against each other. | One remote never waits for another. If two switch at the same moment and share a device, it can end up in the wrong power state, which is accepted as rare. |
 | An activity has a list of devices and two optional action lists, in a fixed order around the power steps. | The power steps depend on what is on and on what other activities and QlickRemotes need, so Qlick works them out. |
 | “Select input” is a Home Assistant action, not a feature of the action lists. | The user chooses it, so nothing is hidden, and the action lists stay in Home Assistant’s format. |
+| Help is a switch, not an action. | It changes devices, so it goes through the Coordinator, and it also works in Off. As an action, it would make the Executor depend on the Coordinator. |
 | The current activity is saved by Qlick, at the end of each switch, with the configuration but separate from it. | There is one saved copy, it is up to date after a crash, and it doesn’t depend on the entity, which the user can disable. |
 | One Home Assistant config entry per QlickRemote, holding only its model and name. | Each one can be reloaded, disabled or removed on its own. |
 | Remotes are added in Home Assistant’s device settings, and configured in Qlick’s own panel. | Adding fits Home Assistant’s own pattern. The panel is one place to configure every remote. |

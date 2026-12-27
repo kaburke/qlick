@@ -101,7 +101,7 @@ A new activity takes a few choices instead of many edits, and “Help” gets de
 | S58 | I can copy an activity, with its devices and actions, and change what differs. | 3.1 | Not started |
 | S30 | A test button runs an action from the mapping editor. | 3.3 | Not started |
 | S32 | I can reorder activities and give them icons. | 3.1 | Not started |
-| S33 | A “help” action troubleshoots devices that aren’t in the right state. | 11 | Not started |
+| S33 | A Help button starts the current activity again, to put right what didn’t work. | 3.3, 6 | Not started |
 
 ## Iteration 6: The Harmony One on screen
 

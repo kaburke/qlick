@@ -45,7 +45,7 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 - Choose the **action** the button performs. An action can be a sequence of several actions with delays, a macro (section 7).
 - Choose the action’s **scope**: one activity, or global.
 - The same button can have a different action in each activity, and a global fallback.
-- Any button can be made a switch button, which switches to an activity or to Off instead of running actions. It does the same in every activity and in Off. Several buttons can switch to the same activity.
+- Any button can be made a switch button, which switches to an activity or to Off, or is a Help button, instead of running actions. It does the same in every activity and in Off. Several buttons can switch to the same activity.
 - Making a button a switch button removes its actions in every activity.
 - Have the plugin suggest actions for an activity’s buttons: for each group of buttons, I choose a Home Assistant device or none, and take the suggestions I want. It is a one-time fill, not a link, and only for buttons that do nothing in that activity.
 - Buttons that already have a mapping are visibly marked on the image.
@@ -101,6 +101,7 @@ Switching activity turns devices on and off and runs the activities’ shutdown 
 - I can switch at any time, even while a device is still starting. The device ends up on if the new activity needs it, and off if it doesn’t.
 - Selecting the current activity does nothing, and neither does selecting the one that the remote is already switching to. Selecting the activity that the remote is leaving starts it again.
 - Selecting Off again turns off any devices that are still on from the last activity, even one that was interrupted.
+- Help starts the current activity again, without its shutdown actions: devices that aren’t on are turned on, devices still on from the last activity are turned off, and the startup actions run. In Off, it does the same as selecting Off again. During a switch, it does nothing.
 - Switching to Off ends the current activity in the same way, with nothing to start. It affects only its own remote, and there is no switch that ends the activities of several remotes.
 - While a switch runs, the remote shows that it is switching, and the target activity becomes current when the switch ends.
 - A remote shows as on as soon as an activity starts, and off only when the switch to Off has finished.
@@ -158,7 +159,6 @@ Reloading, disabling or deleting the remote in Home Assistant cancels a running 
 
 ## 11. Future features
 
-- A “help” action that troubleshoots when devices are not in the correct state.
 - Define a remote once: create a remote’s button list and trigger bindings from an existing Home Assistant device, such as a remote defined in HAIR, so it doesn’t have to be defined twice.
 - Create a remote’s own buttons from HAIR triggers that match none of its buttons.
 - **(proposed)** Copy a remote’s setup to another remote of the same model.
