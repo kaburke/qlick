@@ -61,7 +61,7 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 
 - Assign devices to an activity, from those already in Home Assistant.
 - Put the devices in the order they are turned on.
-- For each device in an activity, choose when it is ready after the plugin turned it on: at once, when Home Assistant reports that it is on, or after a delay.
+- For each device in an activity, set how long it needs to get ready after the plugin turned it on.
 - Changing the devices of the current activity turns nothing on or off until the next switch.
 - Give the activity startup and shutdown actions. Both are optional.
 - Set the input of one of the activity’s devices as a startup action, by choosing from the inputs it has (“Select input”, section 7).
@@ -104,17 +104,15 @@ Switching activity turns devices on and off and runs the activities’ shutdown 
 - While a switch runs, the remote shows that it is switching, and the target activity becomes current when the switch ends.
 - A remote shows as on as soon as an activity starts, and off only when the switch to Off has finished.
 - Devices with no state feedback, such as IR-controlled equipment, work too: the plugin goes by the last command it sent. After a restart, those of the current activity are assumed to be on.
-- The plugin observes device states but does not correct changes made outside the plugin, such as a device someone turned on by hand.
 
 ### 6.1 Order of changes
 
 Shutdown actions run when an activity is exited, and startup actions when one is entered. Switching from activity A to B runs these steps in order:
 
 1. A’s shutdown actions.
-2. Devices that B doesn’t need are turned off.
-3. Devices that B needs are turned on.
-4. The devices that B needs become ready.
-5. B’s startup actions, so they can set inputs or volume on devices that are ready.
+2. Devices that B needs are turned on, and devices that B doesn’t need are turned off.
+3. The devices that B needs become ready.
+4. B’s startup actions, so they can set inputs or volume on devices that are ready.
 
 If a step fails, the switch continues with the remaining steps. Nothing is rolled back, and the failure is reported. A device that doesn’t respond can’t hold up a switch forever. Startup and shutdown actions are the user’s own and can take as long as they like.
 

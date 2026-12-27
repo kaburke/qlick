@@ -53,9 +53,9 @@ A data structure holds values and has no behavior of its own. An object encapsul
 | --- | --- | --- |
 | RemoteDefinition | data structure | The buttons, image and hotspot positions of one remote model. Immutable, and shared by every QlickRemote of that model. |
 | QlickRemote | object, aggregate root | The domain model of one remote: its own buttons, trigger bindings, activities, mappings, current and last used activity, and the switch in progress with its target. These change only through it, and it enforces the invariants across them. Resolves what a press means. Publishes its changes (Observer) and is decoupled from its subscribers. Does no I/O. |
-| Activity | data structure, part of the QlickRemote aggregate | Declares the desired state: an ordered list of devices, each with a rule for when it is ready, and the startup and shutdown actions. Has no dependency on buttons. |
+| Activity | data structure, part of the QlickRemote aggregate | Declares the desired state: an ordered list of devices, each with the delay before it is ready, and the startup and shutdown actions. Has no dependency on buttons. |
 | Mapping | object, part of the QlickRemote aggregate | What one button does. An interface with two implementations: **SwitchMapping**, which has a target, and **ActionMapping**, which has action lists by scope. Callers depend on the interface. No reference to a mapping leaves the aggregate. Referential integrity is the QlickRemote’s job. |
-| DeviceTracker | object | Reference counting for devices, shared across QlickRemotes: which QlickRemotes claim a device, its believed power state, and whether it is still starting. Decides what a switch must turn on and off. Never acts on a device itself, and never corrects drift. |
+| DeviceTracker | object | Reference counting for devices, shared across QlickRemotes: which QlickRemotes claim a device, its believed power state, and whether it is still starting. Nothing else determines whether a device is on or ready. Decides what a switch must turn on and off. Never acts on a device itself, and never corrects drift. |
 
 **Application**
 
@@ -100,12 +100,13 @@ Code that only needs Home Assistant’s published interfaces, such as the config
 **Activity switch.** The target of a switch is an activity or Off. A switch to Off is the same flow, with nothing to start.
 
 1. The Coordinator interrupts any earlier switch on the same QlickRemote, but lets the shutdown actions of the earlier switch finish. Then the Coordinator tells the QlickRemote that a switch to the target is in progress, and the QlickRemote publishes the change.
-2. The DeviceTracker claims the target’s devices, releases the old activity’s, and returns the changes needed.
-3. The Coordinator builds the ordered steps, and the Executor runs them.
-4. In a switch to Off, the Coordinator turns off each device that was still starting, as soon as the device is ready.
-5. The Coordinator records the results in the DeviceTracker, and activates the target on the QlickRemote, which ends the switch and publishes the change.
-6. The Coordinator saves through Persistence.
-7. In a switch to an activity, the Coordinator turns off each device that was still starting and that no QlickRemote claims, as soon as the device is ready.
+2. The Coordinator has the Executor run the shutdown actions of the old activity.
+3. The DeviceTracker claims the target’s devices, releases the old activity’s devices, and returns the changes needed.
+4. The Coordinator has the Executor turn the devices on and off, and records the results in the DeviceTracker.
+5. In a switch to an activity, the Coordinator waits until the target’s devices are ready, and then has the Executor run the startup actions.
+6. In a switch to Off, the Coordinator waits until the released devices that no QlickRemote claims are off.
+7. The Coordinator activates the target on the QlickRemote, and the QlickRemote ends the switch and publishes the change.
+8. The Coordinator saves through Persistence.
 
 **Configuration change.**
 

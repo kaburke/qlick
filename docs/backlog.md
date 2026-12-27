@@ -86,6 +86,8 @@ Switching activities can run your own actions before and after the device change
 | S48 | Reloading, disabling or deleting a remote cancels a running switch instead of waiting for it. | 6.1 | Needs testing |
 | S51 | A new switch interrupts the one in progress. | 6 | Needs testing |
 | S52 | Leaving an activity turns off all its devices that nothing else needs, whoever turned them on. | 6 | Needs testing |
+| S53 | For each device in an activity, I only set a delay. This replaces the choices in S50. | 3.5 | Not started |
+| S54 | A device that didn’t come on is turned on once more before the startup actions run. | 6.1 | Not started |
 
 ## Iteration 5: The Harmony One on screen
 
