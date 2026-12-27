@@ -55,13 +55,13 @@ A data structure holds values and has no behavior of its own. An object encapsul
 | QlickRemote | object, aggregate root | The domain model of one remote: its own buttons, trigger bindings, activities, mappings, current and last used activity, and the switch in progress. These change only through it, and it enforces the invariants across them. Resolves what a press means. Publishes its changes (Observer) and is decoupled from its subscribers. Does no I/O. |
 | Activity | data structure, part of the QlickRemote aggregate | Declares the desired state: an ordered list of devices, each with a rule for when it is ready, and the startup and shutdown actions. Has no dependency on buttons. |
 | Mapping | object, part of the QlickRemote aggregate | What one button does. An interface with two implementations: **SwitchMapping**, which has a target, and **ActionMapping**, which has action lists by scope. Callers depend on the interface. No reference to a mapping leaves the aggregate. Referential integrity is the QlickRemote’s job. |
-| DeviceTracker | object | Reference counting for devices, shared across QlickRemotes: which QlickRemotes claim a device, whether Qlick turned it on, and its believed power state. Decides what a switch must turn on and off. Never acts on a device itself, and never corrects drift. |
+| DeviceTracker | object | Reference counting for devices, shared across QlickRemotes: which QlickRemotes claim a device, its believed power state, and whether it is still starting. Decides what a switch must turn on and off. Never acts on a device itself, and never corrects drift. |
 
 **Application**
 
 | Name | Kind | Responsible for, and not responsible for |
 | --- | --- | --- |
-| Coordinator | object | An application service, and the single entry point for run-time requests: a press and a switch. Orchestrates the other objects and serializes the switches of each QlickRemote. Holds no domain state and no domain rules. |
+| Coordinator | object | An application service, and the single entry point for run-time requests: a press and a switch. Orchestrates the other objects, runs one switch at a time for each QlickRemote, and interrupts it for a newer one. Holds no domain state and no domain rules. |
 | Configurator | object | An application service, and the single entry point for configuration changes. Applies each change atomically, and makes a QlickRemote’s saved configuration live at startup. |
 | Listener | object | Translates Home Assistant’s trigger events into presses, and filters out what is not a press. Home Assistant does the matching. |
 | Executor | object | The only object that runs action lists. Builds, caches and runs them, and runs the steps of a switch in order. Has no dependency on the Coordinator. |
@@ -99,7 +99,7 @@ Code that only needs Home Assistant’s published interfaces, such as the config
 
 **Activity switch.** A switch to Off is the same flow, with nothing to start.
 
-1. The Coordinator waits for any earlier switch on the same QlickRemote, then tells the QlickRemote that a switch is in progress, which it publishes.
+1. The Coordinator interrupts any earlier switch on the same QlickRemote, once it has finished ending the old activity. Then it tells the QlickRemote that a switch is in progress, which it publishes.
 2. The DeviceTracker claims the target’s devices, releases the old activity’s, and returns the changes needed.
 3. The Coordinator builds the ordered steps, and the Executor runs them. A failed step does not stop the others.
 4. The Coordinator records the results in the DeviceTracker, and activates the target on the QlickRemote, which ends the switch and publishes the change.
@@ -134,8 +134,9 @@ Deleting the current activity takes a switch to Off first, so that its shutdown 
 | Deleting an activity or a button also deletes what refers to it. | Referential integrity. |
 | A device is a Home Assistant entity that can be turned on and off. | An entity id identifies a device across activities and QlickRemotes. Equipment without one gets it from Home Assistant’s Template switch helper, defined once. |
 | The DeviceTracker is shared across QlickRemotes. | Devices can be shared, and no QlickRemote needs to know about the others. |
-| The DeviceTracker’s records are not saved. After a restart, the current activity’s devices are taken to be on and turned on by Qlick. | The next switch turns off the right devices. The cost is that it can also turn off one the user had turned on before the activity started. |
-| Switches are serialized per QlickRemote, and commit the current activity last. | Isolation: switches on one QlickRemote never interleave, and no intermediate state is visible as the current activity. It is not all-or-nothing: there is no rollback or compensation. |
+| Who turned a device on is not tracked. | The outcome depends only on the activity, so a missed command is corrected the next time the activity is left. |
+| The DeviceTracker’s records are not saved. After a restart, devices of the current activity that can’t report their state are taken to be on. | The others are read from their entities. |
+| Switches on one QlickRemote never overlap. A newer one interrupts the start of the one in progress, and the current activity is committed last. | The user’s last choice is what counts. Ending isn’t interrupted, so shutdown actions run once and completely. No intermediate state is visible as the current activity. There is no rollback or compensation. |
 | Switches on different QlickRemotes are not serialized against each other. | One remote never waits for another. If two switch at the same moment and share a device, it can end up in the wrong power state, which is accepted as rare. |
 | An activity has a list of devices and two optional action lists, in a fixed order around the power steps. | The power steps depend on what is on and on what other activities and QlickRemotes need, so Qlick works them out. |
 | “Select input” is a Home Assistant action, not a feature of the action lists. | The user chooses it, so nothing is hidden, and the action lists stay in Home Assistant’s format. |

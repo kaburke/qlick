@@ -84,6 +84,8 @@ Switching activities can run your own actions before and after the device change
 | S28 | Switching runs shutdown actions, then power off, then power on, then startup actions, and continues if one fails. Nothing is rolled back, and the failure is reported. | 6.1 | Needs testing |
 | S49 | A “Select input” action does nothing if the media player already reports that input. When I set up an activity, I can choose from its devices and their inputs. | 3.5, 7 | Needs testing |
 | S48 | Reloading, disabling or deleting a remote cancels a running switch instead of waiting for it. | 6.1 | Needs testing |
+| S51 | A new switch interrupts the start of the one in progress. | 6 | Not started |
+| S52 | Leaving an activity turns off all its devices that nothing else needs, whoever turned them on. | 6 | Not started |
 
 ## Iteration 5: The Harmony One on screen
 

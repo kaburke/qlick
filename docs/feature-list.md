@@ -92,16 +92,16 @@ A restart or reload of Home Assistant or the plugin never counts as a press, so 
 
 Switching activity turns devices on and off and runs the activities’ shutdown and startup actions.
 
-- Activities define the desired state. When an activity starts, every device assigned to it that is not already on is turned on; a device already on is left alone.
-- When switching activities, a device that the previous activity turned on and the new activity doesn’t need is turned off.
-- A device that both activities use stays on, with no off and on cycle.
-- The plugin records which devices it turned on, and only turns those off. A device that was already on before the activity started is never turned off by the plugin. After a restart of Home Assistant, the current activity’s devices are assumed to be on and turned on by the plugin.
-- Re-selecting the current activity does nothing.
-- Devices with no state feedback, such as IR-controlled equipment, work too: if the plugin turned one on, it is assumed to be on.
-- Devices are turned on in the order I listed them, for example TV first, then receiver.
-- Switching to Off ends the current activity: its shutdown actions run, and the devices the plugin turned on are turned off. It affects only its own remote, and there is no switch that ends the activities of several remotes.
-- Several remotes can use the same device. A device is turned off only when no remote’s current activity needs it.
-- Switches on one remote run one at a time. While a switch runs, the remote shows that it is switching, and the target activity becomes current when the sequence ends.
+- Activities define the desired state. What state the devices were in before doesn’t matter.
+- When an activity starts, every device assigned to it that is not already on is turned on, in the order I listed them; a device already on is not power cycled.
+- Leaving an activity turns off its devices, whoever turned them on, except those that the next activity or another remote’s current activity needs.
+- The last switch wins. A new switch interrupts the start of the one in progress and skips what is left of it. Ending an activity is never interrupted.
+- An interrupted activity’s shutdown actions run only if its startup actions had begun.
+- A device that is still starting keeps its remaining time. An activity that needs it waits for it. If nothing needs it any more, it is turned off when it is ready, without holding up the rest.
+- Selecting the activity that the remote is already in, or already switching to, does nothing. Selecting Off again turns off any of the last activity’s devices that are still on.
+- Switching to Off ends the current activity in the same way, with nothing to start. It affects only its own remote, and there is no switch that ends the activities of several remotes.
+- While a switch runs, the remote shows that it is switching, and the target activity becomes current when the switch ends.
+- Devices with no state feedback, such as IR-controlled equipment, work too: the plugin goes by the last command it sent. After a restart, those of the current activity are assumed to be on.
 - The plugin observes device states but does not correct changes made outside the plugin, such as a device someone turned on by hand.
 
 ### 6.1 Order of changes
@@ -109,7 +109,7 @@ Switching activity turns devices on and off and runs the activities’ shutdown 
 Shutdown actions run when an activity is exited, and startup actions when one is entered. Switching from activity A to B runs these steps in order:
 
 1. A’s shutdown actions.
-2. Devices that only A needed are turned off.
+2. Devices that B doesn’t need are turned off.
 3. Devices that B needs are turned on.
 4. The devices just turned on become ready.
 5. B’s startup actions, so they can set inputs or volume on devices that are ready.
