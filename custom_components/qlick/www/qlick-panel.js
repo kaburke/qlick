@@ -6,7 +6,8 @@
  * counts as a press, which is the same in every activity, and the buttons you add to
  * the remote yourself. The trigger and action editors are Home Assistant's own
  * (ha-selector). What you edit is a draft until you press Save. In the Activities tab,
- * one Save covers everything about the open activity.
+ * one Save covers everything about the open activity. In the others, it covers the open
+ * button's triggers or its actions. The bar around Save says which.
  */
 
 const TAG = "qlick-panel";
@@ -85,11 +86,11 @@ const STYLE = `
   .inputform { margin-top: 8px; padding: 12px; border: 1px solid var(--divider-color); border-radius: 8px; }
   .inputform ha-select { flex: 1; min-width: 140px; max-width: 260px; }
   .addinput { margin-top: 8px; }
-  .detail.dirty { border-color: var(--primary-color); box-shadow: 0 0 0 1px var(--primary-color); }
+  .card.dirty { border-color: var(--primary-color); box-shadow: 0 0 0 1px var(--primary-color); }
   .savebar { position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
     margin: 20px -16px -16px; padding: 12px 16px; border-top: 1px solid var(--divider-color); border-radius: 0 0 11px 11px;
     background: var(--card-background-color); }
-  .detail.dirty .savebar { border-top-color: var(--primary-color); background: color-mix(in srgb, var(--primary-color) 12%, var(--card-background-color)); }
+  .card.dirty .savebar { border-top-color: var(--primary-color); background: color-mix(in srgb, var(--primary-color) 12%, var(--card-background-color)); }
   .savebar .what { flex: 1; min-width: 140px; overflow-wrap: anywhere; }
   :host([narrow]) .savebar .what { flex-basis: 100%; }
   .phasebox { padding-bottom: 8px; }
@@ -98,6 +99,7 @@ const STYLE = `
           box-shadow: var(--ha-card-box-shadow, none); border: 1px solid var(--divider-color); }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
   section { min-width: 0; }
+  .editor { align-self: start; } /* as high as what is in it, so that Save is at its end */
   .item {
     display: flex; align-items: center; gap: 6px; padding: 4px 8px; margin-bottom: 4px;
     border: 1px solid var(--divider-color); border-radius: 8px; cursor: pointer;
@@ -282,12 +284,9 @@ class QlickPanel extends HTMLElement {
       trigBox: h("div"),
       actBox: h("div"),
       switchNote: h("div", { class: "switches" }),
-      saveRow: h("div", { class: "row" }),
       actHold: h("div"),
       actErr: h("div", { class: "error" }),
-      save: h("button", { onClick: () => this._save() }, "Save"),
-      revert: h("button", { class: "secondary", onClick: () => this._revert() }, "Revert"),
-      status: h("span", { class: "note" }),
+      saveBar: this._makeSaveBar("button", () => this._save(), () => this._revert()),
     };
     const e = this._els;
     e.empty.append(
@@ -308,14 +307,13 @@ class QlickPanel extends HTMLElement {
       e.trigErr
     );
     e.actBox.append(e.actHead, e.actNote, e.actHold, e.actErr);
-    e.saveRow.append(e.save, e.revert, e.status);
-    e.eform.append(e.trigBox, e.actBox, e.switchNote, e.saveRow);
+    e.eform.append(e.trigBox, e.actBox, e.switchNote, e.saveBar);
     e.content.append(
       h(
         "div",
         { class: "grid" },
         h("section", { class: "card" }, e.bhead, e.blist),
-        h("section", { class: "card" }, e.ehead, e.etools, e.emsg, e.eform)
+        h("section", { class: "card editor" }, e.ehead, e.etools, e.emsg, e.eform)
       )
     );
     this._root.append(
@@ -411,6 +409,7 @@ class QlickPanel extends HTMLElement {
   _makeDraftSelector(label, selector, key) {
     return this._makeSelector(label, selector, (value) => {
       this._draft[key] = value;
+      this._errors[key === "triggers" ? "trigger" : "action"] = "";
       this._status = "";
       this._renderEditorState();
     });
@@ -896,13 +895,23 @@ class QlickPanel extends HTMLElement {
     if (mark) mark.hidden = !dirty;
     const state = this._busy ? "Saving..." : Object.values(errors).some(Boolean) ? "Not everything could be saved. See above."
       : dirty ? "Unsaved changes" : status;
-    this._saveBar ||= h("div", { class: "savebar" }, h("span", { class: "what" }, h("b"), h("span", { class: "note" })),
-      h("button", { class: "secondary revertactivity", onClick: () => { this._openActivity(this._activityId); this._renderAll(); } }, "Revert"),
-      h("button", { class: "saveactivity", onClick: () => this._saveActivity() }));
-    const [what, revert, save] = this._saveBar.children;
+    this._saveBar ||= this._makeSaveBar("activity", () => this._saveActivity(),
+      () => { this._openActivity(this._activityId); this._renderAll(); });
+    this._showSaveBar(this._saveBar, name, state, this._activityId === null ? "Save Off" : "Save activity", dirty);
+  }
+
+  // What Save covers, whether that is saved, and Save itself. The same in every tab.
+  _makeSaveBar(kind, onSave, onRevert) {
+    return h("div", { class: "savebar" }, h("span", { class: "what" }, h("b"), h("span", { class: "note" })),
+      h("button", { class: `secondary revert${kind}`, onClick: onRevert }, "Revert"),
+      h("button", { class: `save${kind}`, onClick: onSave }));
+  }
+
+  _showSaveBar(bar, name, state, label, dirty) {
+    const [what, revert, save] = bar.children;
     what.firstChild.textContent = name;
     what.lastChild.textContent = state ? ` \u2013 ${state}` : "";
-    save.textContent = this._activityId === null ? "Save Off" : "Save activity";
+    save.textContent = label;
     save.disabled = revert.disabled = !dirty || this._busy;
   }
 
@@ -1409,6 +1418,8 @@ class QlickPanel extends HTMLElement {
   _renderEditorState() {
     const e = this._els;
     const def = this._buttonDef();
+    const dirty = this._buttonDirty();
+    e.eform.parentElement.classList.toggle("dirty", dirty);
     e.emsg.hidden = !!def;
     e.eform.hidden = !def;
     const own = !!def && this._tab === "triggers" && (this._cfg.own_buttons || []).includes(def.id);
@@ -1426,7 +1437,7 @@ class QlickPanel extends HTMLElement {
     const isSwitch = !onTriggers && this._isSwitch(this._button);
     e.trigBox.hidden = !onTriggers;
     e.actBox.hidden = onTriggers || isSwitch;
-    e.saveRow.hidden = isSwitch;
+    e.saveBar.hidden = isSwitch;
     e.switchNote.hidden = !isSwitch;
     e.switchNote.replaceChildren(...(isSwitch ? [
       h("p", {}, `Switches to ${this._targetName(this._targetOf(this._button))}, from any state. It runs no actions.`),
@@ -1434,16 +1445,17 @@ class QlickPanel extends HTMLElement {
     ] : []));
     const inActivity = this._scope !== GLOBAL;
     const hasGlobal = !!this._actionsOf(this._button, GLOBAL)?.length;
-    e.actHead.textContent = `Action in ${inActivity ? this._activityName(this._scope) : GLOBAL_NAME}`;
+    const where = inActivity ? this._activityName(this._scope) : GLOBAL_NAME;
+    e.actHead.textContent = `Action in ${where}`;
     e.actNote.textContent = !inActivity
       ? "Runs in any activity that has no action of its own for this button."
       : hasGlobal && !this._draft.actions.length ? "Nothing is set here, so the global action runs." : "";
     e.trigErr.textContent = this._errors.trigger;
     e.actErr.textContent = this._errors.action;
-    const dirty = this._buttonDirty();
-    e.save.disabled = !dirty || this._busy;
-    e.revert.disabled = !dirty || this._busy;
-    e.status.textContent = this._busy ? "Saving..." : dirty ? "Unsaved changes." : this._status;
+    const state = this._busy ? "Saving..." : this._errors.trigger || this._errors.action ? "This could not be saved. See above."
+      : dirty ? "Unsaved changes" : this._status;
+    this._showSaveBar(e.saveBar, `${def.label}: ${onTriggers ? "triggers" : `actions in ${where}`}`, state,
+      onTriggers ? "Save triggers" : "Save actions", dirty);
   }
 }
 

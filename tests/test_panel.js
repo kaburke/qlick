@@ -19,7 +19,7 @@ const check = (name, cond, extra = "") => {
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  await page.setContent("<html><body></body></html>");
+  await page.setContent("<html><body style='--primary-color: #0099cc; --divider-color: #cccccc'></body></html>");
 
   await page.evaluate((model) => {
     customElements.define("ha-selector", class extends HTMLElement {});
@@ -156,9 +156,10 @@ const check = (name, cond, extra = "") => {
   const editor = { triggers: 0, actions: 1 };
   const fire = (which, value) => q(`${root}.querySelectorAll(".grid section ha-selector")[${editor[which]}].dispatchEvent(new CustomEvent("value-changed", { detail: { value: ${JSON.stringify(value)} }, bubbles: true }))`);
   const value = (which) => q(`JSON.stringify(${root}.querySelectorAll(".grid section ha-selector")[${editor[which]}].value)`);
-  const editorButton = (text) => `[...${root}.querySelectorAll(".grid section .row button")].find(b => b.textContent === "${text}")`;
-  const save = async () => { await q(`${editorButton("Save")}.click()`); await wait(80); };
-  const revert = () => q(`${editorButton("Revert")}.click()`);
+  const save = () => click(".savebutton", 80);
+  const revert = () => click(".revertbutton");
+  const canSaveButton = () => q(`!${root}.querySelector(".savebutton").disabled`);
+  const marked = () => q(`${root}.querySelector(".editor").classList.contains("dirty")`);
   const tab = (id) => click(`[data-tab="${id}"]`);
   const pick = (button) => click(`.item[data-button="${button}"]`);
   const chips = (b) => q(`[...${root}.querySelectorAll('.item[data-button="${b}"] .chip')].map(c => c.className.replace("chip", "").trim() + ":" + c.textContent).join("|")`);
@@ -169,7 +170,7 @@ const check = (name, cond, extra = "") => {
   const sets = async () => (await calls()).filter((c) => /set$/.test(c.type));
   const state = (fn) => q(`(${fn})(window.__cfgs)`);
   const remote = async (id) => { await choose("#remote", id); };
-  const status = () => q(`${root}.querySelector(".grid section .row .note").textContent`);
+  const status = () => text(".editor .savebar .what");
   let r;
 
   // ---- the page and its tabs ----
@@ -185,21 +186,27 @@ const check = (name, cond, extra = "") => {
   await tab("triggers");
   check("the Triggers tab has no scope choice and only the trigger editor", !(await visible("#scope")) && (await q(`[...${root}.querySelectorAll(".grid section ha-selector")].map(s => !s.closest("[hidden]")).join()`)) === "true,false");
   check("the button stays selected across tabs, with its trigger loaded", (await text(".grid section:nth-of-type(2) h3")) === "Volume up on Lounge" && (await value("triggers")).includes("button.pressed"));
+  check("the Save bar names the button and its triggers", (await status()) === "Volume up: triggers" && (await text(".savebutton")) === "Save triggers" && !(await marked()), await status());
+  await tab("actions");
+  check("or its actions", (await status()) === "Volume up: actions in Global (except Off)" && (await text(".savebutton")) === "Save actions", await status());
   check("the panel asks Home Assistant to load the editors' text", await q(`window.__loaded.join()`).then((t) => t.includes("fragment:config") && t.includes("backend:triggers")));
 
   // ---- editing actions ----
   await tab("actions");
   check("a button loads its saved action", (await value("actions")).includes("volume_up"));
   await fire("actions", [{ action: "media_player.volume_down" }]);
-  r = { back: await value("actions"), off: await q(`${editorButton("Save")}.disabled`), status: await status(), sets: (await sets()).length };
-  check("editing hands the value back, enables Save and does not save", r.back.includes("volume_down") && !r.off && r.status === "Unsaved changes." && r.sets === 0, JSON.stringify(r));
+  r = { back: await value("actions"), off: !(await canSaveButton()), marked: await marked(), status: await status(), sets: (await sets()).length };
+  check("editing hands the value back, enables Save and does not save", r.back.includes("volume_down") && !r.off && r.marked && r.status === "Volume up: actions in Global (except Off) \u2013 Unsaved changes" && r.sets === 0, JSON.stringify(r));
   await save();
   r = await sets();
   check("Save sends the action with the remote, button and scope", r.length === 1 && r[0].type === "qlick/actions/set" && r[0].remote_id === "r1" && r[0].button === "vol_up" && r[0].scope === "global", JSON.stringify(r));
-  check("status says Saved", (await status()) === "Saved.", await status());
+  check("the bar says Saved and the highlight goes", (await status()) === "Volume up: actions in Global (except Off) \u2013 Saved." && !(await marked()) && !(await canSaveButton()), await status());
   await fire("actions", [{ bad: 1 }]); await save();
   r = await q(`[...${root}.querySelectorAll(".grid section .error")].map(e => e.textContent).join("")`);
-  check("a refused action shows its message and stays unsaved", r.includes("not a valid action") && !(await q(`${editorButton("Save")}.disabled`)), r);
+  check("a refused action shows its message and stays unsaved", r.includes("not a valid action") && (await canSaveButton()) && (await marked()) && (await status()).includes("could not be saved"), r);
+  await fire("actions", [{ bad: 2 }]);
+  check("editing it again clears the message", (await status()).endsWith("Unsaved changes") && (await q(`[...${root}.querySelectorAll(".grid section .error")].map(e => e.textContent).join("")`)) === "", await status());
+  await fire("actions", [{ bad: 1 }]); await save();
   await revert();
   r = await q(`[...${root}.querySelectorAll(".grid section .error")].map(e => e.textContent).join("")`);
   check("Revert restores the saved action and clears the error", (await value("actions")).includes("volume_down") && r === "", r);
@@ -377,11 +384,14 @@ const check = (name, cond, extra = "") => {
   const seen = () => q(`["alist", "detail", "back"].filter(c => ${root}.querySelector("." + c).getClientRects().length).join()`);
   check("a wide screen shows both", (await seen()) === "alist,detail", await seen());
   await q(`window.__p.narrow = true`); await tab("actions"); await tab("activities");
+  const look = () => q(`(() => { const s = [...${root}.querySelectorAll(".aitem")].map(e => getComputedStyle(e)); return new Set(s.map(x => x.backgroundColor + x.borderTopColor)).size; })()`);
+  check("no activity in the list of a narrow screen looks chosen", (await look()) === 1);
   r = await seen(); await open("music");
   check("a narrow one starts with the list and opens an activity in its place", r === "alist" && (await seen()) === "detail,back", r);
   await click(".back");
   check("the way back shows the list again", (await seen()) === "alist");
   await q(`window.__p.narrow = false`);
+  check("but beside its details, the open one does", (await look()) === 2);
 
   // ---- switch buttons ----
   const chooser = ".detail .sw select";
@@ -422,9 +432,9 @@ const check = (name, cond, extra = "") => {
   check("taking it away again leaves nothing to save", !(await canSave()));
   await tab("actions"); await pick("num_1");
   check("the button list says what a switch button does, in any scope", (await chips("num_1")) === ":switches to Watch TV|shared:no trigger", await chips("num_1"));
-  check("its editor explains it and offers no action editor", (await text(".switches")).includes("Switches to Watch TV, from any state") && !(await visible(".grid section .row")) && (await q(`[...${root}.querySelectorAll(".grid section ha-selector")].every(s => s.closest("[hidden]"))`)));
+  check("its editor explains it and offers no action editor", (await text(".switches")).includes("Switches to Watch TV, from any state") && !(await visible(".editor .savebar")) && (await q(`[...${root}.querySelectorAll(".grid section ha-selector")].every(s => s.closest("[hidden]"))`)));
   await tab("triggers");
-  check("its trigger can still be edited", await visible(".grid section .row"));
+  check("its trigger can still be edited", await visible(".editor .savebar"));
   await tab("actions"); await click(".switches button");
   check("the link opens the activity it switches to", (await visible(".acts")) && (await title()) === "Watch TV");
 
@@ -516,7 +526,7 @@ const check = (name, cond, extra = "") => {
   await q(`window.__answers.confirm = false; window.__dialogs.length = 0`); await click(".etools .delete");
   r = { asked: await q(`window.__dialogs.join()`), still: await visible('.item[data-button="netflix"]') };
   await q(`window.__answers.confirm = true`); await click(".etools .delete");
-  check("Delete asks first, then removes the button", r.asked.includes("Films") && r.still && !(await visible('.item[data-button="netflix"]')) && !(await visible(".grid section .row")), JSON.stringify(r));
+  check("Delete asks first, then removes the button", r.asked.includes("Films") && r.still && !(await visible('.item[data-button="netflix"]')) && !(await visible(".editor .savebar")), JSON.stringify(r));
   await tab("actions");
 
   // ---- HAIR import ----
