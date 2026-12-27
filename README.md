@@ -59,7 +59,7 @@ A step that fails is written to the Home Assistant log and the rest still runs. 
 
 ### Setting an input
 
-Below the "When it starts" actions, **Add input change** adds a **Select input** step: choose one of the activity's media players and one of the inputs it lists. Some media players only list them while they are on.
+Below the "When it starts" actions, **Add input change** adds a **Select input** step: choose one of the activity's media players and one of the inputs it lists. The step is named after them, such as "Set Amplifier to CD", and the name follows your changes unless you type your own. Some media players only list them while they are on.
 
 Select input does nothing if the media player reports that it is already on that input. If the input isn't known, or the media player only assumes its state, the command is sent. It is an ordinary Home Assistant action (`qlick.select_input`), so you can use it for buttons, and in automations and scripts, too.
 

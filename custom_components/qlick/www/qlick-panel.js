@@ -692,7 +692,8 @@ class QlickPanel extends HTMLElement {
     this._phaseSels = {};
     this._panels = {};
     for (const phase of Object.keys(PHASES)) {
-      this._phaseSels[phase] = this._makeSelector("", { action: {} }, (value) => {
+      this._phaseSels[phase] = this._makeSelector("", { action: {} }, (edited) => {
+        const value = this._renameInputSteps(edited, this._edit.draft[phase]);
         this._phaseSels[phase].value = value;
         this._editPart(phase, () => value, false);
       });
@@ -935,6 +936,7 @@ class QlickPanel extends HTMLElement {
     const names = (id) => this._state(id)?.attributes?.source_list || [];
     const add = h("button", { class: "secondary doaddinput", onClick: () => {
       const step = { action: "qlick.select_input", data: { entity_id: form.player, input: form.name } };
+      step.alias = this._inputStepName(step);
       this._input = null;
       this._editPart("startup", (actions) => [...actions, step]);
       this._phaseSels.startup.value = this._edit.draft.startup;
@@ -955,6 +957,33 @@ class QlickPanel extends HTMLElement {
     return h("div", { class: "inputform" }, h("div", {}, "Switch a device to an input"),
       h("div", { class: "row" }, player, input), none,
       h("div", { class: "row" }, add, h("button", { class: "secondary canceladdinput", onClick: () => show(null) }, "Cancel")));
+  }
+
+  // Home Assistant's action editor shows a step's name in its row, and otherwise only the
+  // action's own name, never which device and input were chosen.
+  _inputStepName(step) {
+    const { entity_id: player, input } = step.data || {};
+    return `Set ${player ? this._entityName(player) : "\u2026"} to ${input || "\u2026"}`;
+  }
+
+  // After an edit, bring the names that Qlick gave up to date. A name is Qlick's if it is
+  // what the step would have been called before the edit, so one the user typed stays.
+  _renameInputSteps(edited, before) {
+    const isInput = (step) => step?.action === "qlick.select_input";
+    const ours = new Set();
+    const collect = (node) => {
+      if (!node || typeof node !== "object") return;
+      if (isInput(node) && node.alias === this._inputStepName(node)) ours.add(node.alias);
+      Object.values(node).forEach(collect);
+    };
+    const rename = (node) => {
+      if (!node || typeof node !== "object") return node;
+      if (Array.isArray(node)) return node.map(rename);
+      if (isInput(node)) return ours.has(node.alias) ? { ...node, alias: this._inputStepName(node) } : node;
+      return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, rename(value)]));
+    };
+    collect(before);
+    return ours.size ? rename(edited) : edited;
   }
 
   // Start naming a new activity or button (no id), or renaming an existing one.
