@@ -13,6 +13,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+      # HACS downloads hacs.json from this address, and calls the file invalid if GitHub
+      # answers with any error. That has happened only right after a push, probably because
+      # the new commit was not being served yet. So wait until it is, twice as long each
+      # time, and print the answers. HACS then has the last word.
+      - name: Wait until GitHub serves the pushed files
+        if: github.event_name == 'push'
+        run: |
+          url="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/${GITHUB_REF#refs/tags/}/hacs.json"
+          for delay in 5 10 20 40 80 0; do
+            answer=$(curl -s -o /dev/null -m 20 -w '%{http_code}' "$url" || true)
+            echo "$(date -u +%T) $answer $url"
+            if [ "$answer" = 200 ]; then exit 0; fi
+            sleep "$delay"
+          done
+          echo "::warning::GitHub still does not serve hacs.json, so the HACS check may fail."
       - uses: hacs/action@main
         with:
           category: integration
