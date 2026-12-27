@@ -88,7 +88,7 @@ Switching activities can run your own actions before and after the device change
 | S52 | Leaving an activity turns off all its devices that nothing else needs, whoever turned them on. | 6 | Done |
 | S53 | For each device in an activity, I only set a delay. This replaces the choices in S50. | 3.5 | Done |
 | S54 | A device that didn’t come on is turned on once more before the startup actions run. | 6.1 | Done |
-| S55 | In the Triggers and Actions tabs, I can always see what Save covers and whether anything is unsaved, the same way as in the Activities tab. | 3.2, 3.3 | Needs testing |
+| S55 | In the Triggers and Actions tabs, I can always see what Save covers and whether anything is unsaved, the same way as in the Activities tab. | 3.2, 3.3 | Done |
 
 ## Iteration 5: The Harmony One on screen
 
