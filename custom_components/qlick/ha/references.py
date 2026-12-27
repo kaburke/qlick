@@ -1,7 +1,7 @@
 """Finding what triggers and scripts refer to that is not there.
 
 What they refer to comes from Home Assistant's own extraction, not from reading the
-configuration ourselves.
+configuration ourselves. Whether a service exists is not checked: that is too brittle.
 """
 
 from __future__ import annotations

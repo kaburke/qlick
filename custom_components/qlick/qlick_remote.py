@@ -200,7 +200,10 @@ class QlickRemote:
         return self.last_activity or next(iter(self._activities), None)
 
     def find_activity(self, name_or_id: str) -> Activity | None:
-        """The activity with this id or, if there is none, with this name."""
+        """The activity with this id or, if there is none, with this name.
+
+        An automation that uses the id still works after the activity is renamed.
+        """
         return self.activity(name_or_id) or next(
             (a for a in self._activities if a.name == name_or_id), None
         )

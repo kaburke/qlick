@@ -7,7 +7,10 @@ QlickRemote.
 
 A device is a Home Assistant entity that can be turned on and off, kept by its entity id.
 Each one says when it is ready after Qlick has turned it on, because some equipment
-ignores commands while it starts.
+ignores commands while it starts. That only counts when Qlick has just turned it on, which
+a delay in the startup actions could not know. It is set for each activity, because whether
+to wait depends on what the activity does next. One setting for all of them would let a
+change in one activity silently change the others.
 
 Saved form:
 

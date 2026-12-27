@@ -92,7 +92,11 @@ class QlickRemoteEntity(RemoteEntity):
     # -- what it does ----------------------------------------------------------------
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        """Start an activity, given by name or id. With none given, the default one."""
+        """Start an activity, given by name or id. With none given, the default one.
+
+        A dashboard toggle gives none. Home Assistant's Harmony integration works the
+        same way, apart from its configurable default.
+        """
         if wanted := kwargs.get(ATTR_ACTIVITY):
             activity = self._remote.find_activity(wanted)
             if activity is None:

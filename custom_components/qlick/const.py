@@ -18,6 +18,8 @@ PANEL_ICON_FALLBACK = "mdi:remote"
 
 STORAGE_KEY = DOMAIN
 STORAGE_VERSION = 5
+# Until a switch ends, the remote's action buttons do nothing. So the steps that are
+# Qlick's own have a limit. The user's own actions have none: they may contain any delay.
 POWER_TIME_LIMIT = 10  # seconds; a power command that takes longer has failed
 READY_TIME_LIMIT = 120  # seconds; how long to wait for a device to report that it is on
 POWER_SETTLE_TIME = 30  # seconds; how late an entity may report what Qlick just did

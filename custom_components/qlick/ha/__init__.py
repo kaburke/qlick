@@ -8,6 +8,8 @@ package is the place to fix it. Each module covers one of them:
     triggers    validating triggers and attaching them
     references  finding what triggers and scripts refer to that is not there
     hair        reading HAIR's remotes from the registries
+    power       reading whether a device is on
+    media       reading and selecting the input of a media player
     storage     the Store that keeps the configuration
     devices     showing a remote as a device
     frontend    the panel, its files and the sidebar icon
