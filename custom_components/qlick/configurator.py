@@ -22,6 +22,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from .activity import Activity
 from .const import GLOBAL
 from .errors import ConfigError
 from .executor import Executor, owner_for, phase_owner_for
@@ -60,11 +61,16 @@ class Configurator:
                 owner = owner_for(remote.id, scope, button)
                 await self._build(owner, actions, f"mappings.{scope}.{button}", problems)
         for activity in remote.activities():
-            for phase, actions in activity.action_lists().items():
-                owner = phase_owner_for(remote.id, activity.id, phase)
-                await self._build(owner, actions, f"activities.{activity.id}.{phase}", problems)
+            await self._build_phases(remote, activity, problems)
         problems.update(await self._listener.register(remote))
         self._problems[remote.id] = problems
+
+    async def _build_phases(
+        self, remote: QlickRemote, activity: Activity, problems: dict[str, dict[str, str]]
+    ) -> None:
+        for phase, actions in activity.action_lists().items():
+            owner = phase_owner_for(remote.id, activity.id, phase)
+            await self._build(owner, actions, f"activities.{activity.id}.{phase}", problems)
 
     async def _build(
         self,
@@ -167,6 +173,25 @@ class Configurator:
     async def add_activity(self, remote: QlickRemote, name: str) -> None:
         remote.add_activity(name)
         self._persistence.save(remote.id, remote.to_saved())
+
+    async def copy_activity(self, remote: QlickRemote, activity_id: str, name: str) -> None:
+        """Add a copy of an activity. What Home Assistant refuses in it was already a
+        problem in the original, so it is reported for the copy too, and refuses nothing."""
+        new = remote.check_copy_activity(activity_id, name)
+        problems: dict[str, dict[str, str]] = {}
+        for button, lists in remote.action_lists().items():
+            if activity_id in lists and remote.has_button(button):
+                owner = owner_for(remote.id, new.id, button)
+                where = f"mappings.{new.id}.{button}"
+                await self._build(owner, lists[activity_id], where, problems)
+        await self._build_phases(remote, new, problems)
+        try:
+            remote.copy_activity(activity_id, name)
+        except ConfigError:  # the activities changed in the meantime
+            await self._executor.discard_scope(remote.id, new.id)
+            raise
+        self._persistence.save(remote.id, remote.to_saved())
+        self._problems.setdefault(remote.id, {}).update(problems)
 
     async def rename_activity(self, remote: QlickRemote, activity_id: str, name: str) -> None:
         remote.rename_activity(activity_id, name)

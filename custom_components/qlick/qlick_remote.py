@@ -350,6 +350,24 @@ class QlickRemote:
         self._publish()
         return activity
 
+    def check_copy_activity(self, activity_id: Any, name: Any) -> Activity:
+        """The activity that copying this one under a new name would create."""
+        source, new = self._check_activity(activity_id), self.check_add_activity(name)
+        return replace(copy.deepcopy(source), id=new.id, name=new.name)
+
+    def copy_activity(self, activity_id: Any, name: Any) -> Activity:
+        """Add an activity with the devices and actions of another one, also of its buttons.
+
+        The switches to it are not copied, because a button switches to one activity only.
+        """
+        activity = self.check_copy_activity(activity_id, name)
+        self._activities.append(activity)
+        for button, mapping in list(self._mappings.items()):
+            if self.has_button(button) and (actions := mapping.action_lists().get(activity_id)):
+                self._replace(button, mapping.with_actions(activity.id, actions))
+        self._publish()
+        return activity
+
     def check_rename_activity(self, activity_id: Any, name: Any) -> Activity:
         """The activity as it would be after the rename. Its id stays the same."""
         activity = self._check_activity(activity_id)

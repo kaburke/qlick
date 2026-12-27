@@ -253,6 +253,24 @@ async def ws_activity_add(hass: HomeAssistant, connection: Any, msg: dict) -> No
 
 
 @websocket_api.websocket_command(
+    {"type": f"{DOMAIN}/activity/copy", "remote_id": str, "activity_id": str, "name": str}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_activity_copy(hass: HomeAssistant, connection: Any, msg: dict) -> None:
+    if (found := _find(hass, connection, msg)) is not None:
+        qlick, remote, name = found
+        await _change(
+            qlick,
+            remote,
+            name,
+            connection,
+            msg,
+            lambda: qlick.configurator.copy_activity(remote, msg["activity_id"], msg["name"]),
+        )
+
+
+@websocket_api.websocket_command(
     {"type": f"{DOMAIN}/activity/rename", "remote_id": str, "activity_id": str, "name": str}
 )
 @websocket_api.require_admin
@@ -414,6 +432,7 @@ COMMANDS = (
     ws_button_rename,
     ws_button_delete,
     ws_activity_add,
+    ws_activity_copy,
     ws_activity_rename,
     ws_activity_delete,
     ws_devices_set,

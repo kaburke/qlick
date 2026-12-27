@@ -21,17 +21,19 @@ In the panel, choose a remote. It has three tabs:
 - **Actions**: what each button runs, for the activity chosen in **Actions for**, or for **Global (except Off)**.
 - **Triggers**: what counts as each button being pressed. It is the same in every activity. This is also where you add buttons of your own.
 
-What you edit is not saved until you press Save. In the **Activities** tab, one Save covers everything about the open activity: its buttons, devices and actions. The activity is outlined while it has unsaved changes. Adding, renaming and deleting an activity or button happens at once. Whatever Home Assistant or Qlick refuses is reported next to it and stays unsaved. If a saved trigger or action stops being valid later (for example a deleted entity), the panel flags it (see "Problems shown in the panel") and the rest keeps working.
+What you edit is not saved until you press Save. In the **Activities** tab, one Save covers everything about the open activity: its buttons, devices and actions. The activity is outlined while it has unsaved changes. Adding, copying, renaming and deleting an activity or button happens at once. Whatever Home Assistant or Qlick refuses is reported next to it and stays unsaved. If a saved trigger or action stops being valid later (for example a deleted entity), the panel flags it (see "Problems shown in the panel") and the rest keeps working.
 
 Actions run with these variables: `trigger` (from the trigger that fired), `qlick_remote`, `qlick_button`, `qlick_source`.
 
 ## Your own buttons
 
-If your remote has buttons that Qlick doesn't list, such as the soft buttons on a touchscreen, add them with **New button** in the **Triggers** tab. They are listed under **Added buttons** and work like any other button. Each name can be used once per remote. You can rename or delete the buttons you added, but not the ones that come with the remote model. Deleting a button deletes its triggers and what it does.
+If your remote has buttons that Qlick doesn't list, such as the soft buttons on a touchscreen, add them with **New button** in the **Triggers** tab. They are listed under **Added buttons** and work like any other button. Each name can be used once per remote. You can rename or delete the buttons you added, with the **⋮** menu beside each one, but not the ones that come with the remote model. Deleting a button deletes its triggers and what it does.
 
 ## Activities
 
 Create activities in the **Activities** tab, and choose the buttons that start each one. A switch button does the same in every activity and in Off, and runs no actions. Making a button a switch button deletes its actions, so the panel asks first.
+
+Each activity in the list has a **⋮** menu to rename, duplicate or delete it. A duplicate has the same devices, "When it starts" and "When it ends" actions, and button actions, and you can change it without changing the original. No button switches to it until you choose one.
 
 Any other button runs the action set for the current activity, or else its global one.
 

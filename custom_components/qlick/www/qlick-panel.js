@@ -49,8 +49,6 @@ const STYLE = `
   .tabs button { background: none; color: var(--secondary-text-color); border-radius: 0; padding: 8px 16px;
     border-bottom: 2px solid transparent; margin-bottom: -1px; }
   .tabs button[aria-selected="true"] { color: var(--primary-color); border-bottom-color: var(--primary-color); font-weight: 500; }
-  .etools { margin-bottom: 8px; }
-  .etools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .swbtn { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 8px;
     background: color-mix(in srgb, var(--primary-color) 20%, transparent); }
   .swbtn .remove { background: none; color: inherit; padding: 0 6px; font-size: 1.1em; line-height: 1.2; }
@@ -64,16 +62,19 @@ const STYLE = `
   /* A narrow screen shows the list, or what was chosen in it. */
   :host([narrow][detail]) :is(.alist, .buttons, .listonly, .import), :host([narrow]:not([detail])) :is(.detail, .editor) { display: none; }
   :host([narrow]) .back { display: inline-block; }
-  button.aitem { display: block; width: 100%; box-sizing: border-box; margin-bottom: 8px; padding: 8px 12px; text-align: start;
-    background: none; color: inherit; border: 1px solid var(--divider-color); overflow-wrap: anywhere; }
-  button.aitem.sel { border-color: var(--primary-color); background: color-mix(in srgb, var(--primary-color) 12%, transparent); }
+  .aitem { display: flex; align-items: center; margin-bottom: 8px; border: 1px solid var(--divider-color); border-radius: 8px; }
+  .aitem .open { flex: 1; min-width: 0; padding: 8px 12px; text-align: start; background: none; color: inherit; overflow-wrap: anywhere; }
+  .aitem .naming { flex: 1; min-width: 0; padding: 8px 12px; }
+  .alist > .naming { margin-bottom: 8px; }
+  .item .more { margin: -4px 0; } /* as high as the buttons without a menu */
+  .more { flex: none; --ha-icon-button-size: 36px; color: var(--secondary-text-color); }
+  .aitem.sel { border-color: var(--primary-color); background: color-mix(in srgb, var(--primary-color) 12%, transparent); }
   /* The highlight says what is open beside the list. On a narrow screen nothing is. */
-  :host([narrow]) :is(button.aitem, .item).sel { border-color: var(--divider-color); background: none; }
+  :host([narrow]) :is(.aitem, .item).sel { border-color: var(--divider-color); background: none; }
   .aitem .name { display: block; font-weight: 500; }
   .aitem .note { display: block; }
   .aitem.bad .name { color: var(--error-color, #db4437); }
-  .ahead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .ahead h3 { margin: 0; flex: 1; min-width: 140px; font-size: 1.25em; overflow-wrap: anywhere; }
+  .detail > h3 { margin: 0; font-size: 1.25em; overflow-wrap: anywhere; }
   .naming { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .naming input { flex: 1; min-width: 120px; }
   .part { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--divider-color); }
@@ -280,7 +281,6 @@ class QlickPanel extends HTMLElement {
       bhead: h("h3", {}, "Buttons"),
       blist: h("div"),
       ehead: h("h3", {}, "Editor"),
-      etools: h("div", { class: "etools", hidden: true }),
       emsg: h("div", { class: "note" }, "Choose a button to set what it does."),
       eform: h("div", { hidden: true }),
       trigHold: h("div"),
@@ -319,7 +319,7 @@ class QlickPanel extends HTMLElement {
         "div",
         { class: "grid" },
         h("section", { class: "card buttons" }, e.bhead, e.blist),
-        h("section", { class: "card editor" }, this._backButton("All buttons"), e.ehead, e.etools, e.emsg, e.eform)
+        h("section", { class: "card editor" }, this._backButton("All buttons"), e.ehead, e.emsg, e.eform)
       )
     );
     this._root.append(
@@ -1001,10 +1001,12 @@ class QlickPanel extends HTMLElement {
     return ours.size ? rename(edited) : edited;
   }
 
-  // Start naming a new activity or button (no id), or renaming an existing one.
-  _startNaming(kind, id = null, value = "") {
-    this._naming = { kind, id, value, error: "" };
+  // Start naming an activity or button: a new one (add), a new name for the one with this
+  // id (rename), or the copy of it (copy).
+  _startNaming(kind, does = "add", id = null, value = "") {
+    this._naming = { kind, does, id, value, error: "" };
     this._renderNaming();
+    if (does === "copy") this._root.querySelector(".naming input")?.select();
   }
 
   _stopNaming() {
@@ -1015,25 +1017,26 @@ class QlickPanel extends HTMLElement {
   _renderNaming() {
     this._renderActivities();
     this._renderBar();
+    this._renderButtons();
     this._renderEditorState();
     this._root.querySelector(".naming input")?.focus();
   }
 
-  // What is being named, if it is of this kind.
-  _namingOf(kind) {
-    return this._naming?.kind === kind ? this._naming : null;
+  // Whether this activity or button is being renamed or copied, or a new one is being added
+  // (no id). The field for its name is there.
+  _isNaming(kind, id = null) {
+    return this._naming?.kind === kind && this._naming.id === id;
   }
 
   async _saveName() {
     const naming = this._naming;
     if (!naming || this._busy) return;
     this._busy = true;
-    const { kind, id, value: name } = naming;
+    const { kind, does, id, value: name } = naming;
     const before = this._cfg.own_buttons || [];
     const activities = this._activities().map((a) => a.id);
-    const ok = await this._call(id
-      ? { type: `qlick/${kind}/rename`, [kind === "button" ? "button" : "activity_id"]: id, name }
-      : { type: `qlick/${kind}/add`, name });
+    const about = id ? { [kind === "button" ? "button" : "activity_id"]: id } : {};
+    const ok = await this._call({ type: `qlick/${kind}/${does}`, ...about, name });
     this._busy = false;
     if (!ok) {
       naming.error = this._errors.general;
@@ -1043,13 +1046,13 @@ class QlickPanel extends HTMLElement {
     }
     this._naming = null;
     // Open a new button, so its trigger can be set next.
-    const added = kind === "button" && !id && this._cfg.own_buttons.find((b) => !before.includes(b));
+    const added = kind === "button" && does === "add" && this._cfg.own_buttons.find((b) => !before.includes(b));
     if (added) {
       this._button = added;
       this._detail = true;
       this._loadDraft();
     }
-    const opened = kind === "activity" && !id && this._activities().find((a) => !activities.includes(a.id));
+    const opened = kind === "activity" && does !== "rename" && this._activities().find((a) => !activities.includes(a.id));
     if (opened) {
       this._openActivity(opened.id);
       this._detail = true;
@@ -1058,12 +1061,14 @@ class QlickPanel extends HTMLElement {
     if (added || opened) this._showChosen();
   }
 
-  // The new activity is opened, so what is being edited now has to be saved or dropped.
-  _newActivity() {
+  // The new activity, or the copy of this one, is opened. So what is being edited now has to
+  // be saved or dropped first.
+  _newActivity(source) {
     if (!this._canLeave()) return;
     this._openActivity(this._activityId);
     this._renderAll();
-    this._startNaming("activity");
+    if (source) this._startNaming("activity", "copy", source.id, `${source.name} (Duplicate)`);
+    else this._startNaming("activity");
   }
 
   _newButton() {
@@ -1079,7 +1084,8 @@ class QlickPanel extends HTMLElement {
     this._busy = true;
     const ok = await this._call({ type: "qlick/button/delete", button: button.id });
     this._busy = false;
-    if (ok) {
+    if (ok) this._naming = null;
+    if (ok && this._button === button.id) {
       this._button = null;
       this._detail = false;
       this._loadDraft();
@@ -1094,7 +1100,8 @@ class QlickPanel extends HTMLElement {
     const ok = await this._call({ type: "qlick/activity/delete", activity_id: activity.id });
     this._busy = false;
     if (ok && this._scope === activity.id) this._scope = GLOBAL;
-    if (ok) {
+    if (ok) this._naming = null;
+    if (ok && this._activityId === activity.id) {
       this._openActivity(this._activities()[0]?.id ?? null);
       this._detail = false;
     }
@@ -1249,9 +1256,8 @@ class QlickPanel extends HTMLElement {
     bar.hidden = this._tab === "activities";
     bar.classList.toggle("listonly", this._tab === "triggers"); // the scope is also about the button
     if (this._tab !== "actions") {
-      const naming = this._namingOf("button");
       bar.replaceChildren(
-        naming && !naming.id
+        this._isNaming("button")
           ? this._nameRow()
           : h("button", { class: "secondary newbutton", onClick: () => this._newButton() }, "New button"),
         this._els.importBtn);
@@ -1267,11 +1273,10 @@ class QlickPanel extends HTMLElement {
   // The activities and Off on the left, and the open one on the right.
   _renderActivities() {
     if (!this._edit || (this._activityId !== null && !this._activity(this._activityId))) this._openActivity(this._activities()[0]?.id ?? null);
-    const naming = this._namingOf("activity");
     const list = h("section", { class: "card alist" },
       h("h3", {}, `Activities on ${this._cfg.name}`),
-      [...this._activities(), null].map((a) => this._activityItem(a)),
-      naming && !naming.id ? this._nameRow()
+      [...this._activities(), null].flatMap((a) => this._activityItem(a)),
+      this._isNaming("activity") ? this._nameRow()
         : h("div", { class: "row" }, h("button", { class: "new", onClick: () => this._newActivity() }, "New activity")));
     const box = this._els.acts;
     if (!box.firstChild) box.append(list, h("section", { class: "card detail" }));
@@ -1288,18 +1293,41 @@ class QlickPanel extends HTMLElement {
     return this._cfg.remote.buttons.filter((b) => this._isSwitch(b.id) && this._targetOf(b.id) === target);
   }
 
+  // The menu of one entry in a list, as in Home Assistant's own lists.
+  _moreMenu(name, choices) {
+    const button = h("ha-icon-button", { slot: "trigger" }, h("ha-icon", { icon: "mdi:dots-vertical" }));
+    button.label = `More for ${name}`;
+    return h("ha-dropdown", { class: "more", placement: "bottom-end",
+      onClick: (ev) => ev.stopPropagation(), // in a list of buttons, a click opens the button
+      "onWa-select": (ev) => choices[ev.detail.item.value].run() },
+    button, Object.entries(choices).map(([value, { icon, danger }]) =>
+      h("ha-dropdown-item", { value, variant: danger ? "danger" : null }, h("ha-icon", { slot: "icon", icon }), value)));
+  }
+
   // One activity, or Off (null), at a glance.
   _activityItem(activity) {
     const target = activity ? activity.id : null;
     const buttons = this._switchButtons(target).map((b) => b.label);
     const devices = activity?.devices?.length || 0;
     const bad = !!activity && Object.keys(PHASES).some((phase) => this._phaseProblems(target, phase).length);
-    return h("button", { class: `aitem ${target === this._activityId ? "sel" : ""} ${bad ? "bad" : ""}`.trim(), "data-target": target ?? "off",
-      "aria-current": String(target === this._activityId), onClick: () => this._goTo({ activity: target }) },
+    const box = h("div", { class: `aitem ${target === this._activityId ? "sel" : ""} ${bad ? "bad" : ""}`.trim(), "data-target": target ?? "off" });
+    const renaming = !!activity && this._isNaming("activity", target) && this._naming.does === "rename";
+    if (renaming) {
+      box.append(this._nameRow());
+      return box;
+    }
+    box.append(h("button", { class: "open", "aria-current": String(target === this._activityId), onClick: () => this._goTo({ activity: target }) },
       h("span", { class: "name" }, this._targetName(target)),
       h("span", { class: "note" }, buttons.length ? `Button${buttons.length === 1 ? "" : "s"}: ${buttons.join(", ")}` : "No button"),
       activity ? h("span", { class: "note" }, `${devices || "No"} device${devices === 1 ? "" : "s"}`) : null,
-      target === this._activityId ? h("span", { class: "note unsaved", hidden: true }, "Unsaved changes") : null);
+      target === this._activityId ? h("span", { class: "note unsaved", hidden: true }, "Unsaved changes") : null));
+    if (!activity) return box;
+    box.append(this._moreMenu(activity.name, {
+      Rename: { icon: "mdi:rename-box", run: () => this._startNaming("activity", "rename", target, activity.name) },
+      Duplicate: { icon: "mdi:content-duplicate", run: () => this._newActivity(activity) },
+      Delete: { icon: "mdi:delete", danger: true, run: () => this._deleteActivity(activity) },
+    }));
+    return this._isNaming("activity", target) ? [box, this._nameRow()] : box; // its copy is being named
   }
 
   // Everything about the open activity, in the order it happens. Off has only its buttons.
@@ -1308,11 +1336,7 @@ class QlickPanel extends HTMLElement {
     const target = activity ? activity.id : null;
     const parts = [
       this._backButton("All activities"),
-      activity && this._namingOf("activity")?.id === target ? this._nameRow() : h("div", { class: "ahead" },
-        h("h3", {}, this._targetName(target)), activity ? [
-          h("button", { class: "secondary rename", onClick: () => this._startNaming("activity", activity.id, activity.name) }, "Rename"),
-          h("button", { class: "secondary delete", onClick: () => this._deleteActivity(activity) }, "Delete"),
-        ] : []),
+      h("h3", {}, this._targetName(target)),
       h("div", { class: "part" },
         h("h4", {}, activity ? "Buttons that start this activity" : "Buttons that switch to Off"),
         h("div", { class: "note" }, "They work whatever the remote is doing, and run no actions."),
@@ -1364,7 +1388,7 @@ class QlickPanel extends HTMLElement {
   }
 
   _nameRow() {
-    const { kind, id, value, error } = this._naming;
+    const { kind, does, value, error } = this._naming;
     const button = kind === "button";
     return h("div", { class: "naming" },
       h("input", { value, "aria-label": button ? "Button name" : "Activity name", placeholder: button ? "Netflix" : "Watch TV", maxlength: 60,
@@ -1373,7 +1397,7 @@ class QlickPanel extends HTMLElement {
           if (ev.key === "Enter") this._saveName();
           else if (ev.key === "Escape") this._stopNaming();
         } }),
-      h("button", { class: "ok", onClick: () => this._saveName() }, id ? "Rename" : "Add"),
+      h("button", { class: "ok", onClick: () => this._saveName() }, { add: "Add", rename: "Rename", copy: "Duplicate" }[does]),
       h("button", { class: "secondary cancel", onClick: () => this._stopNaming() }, "Cancel"),
       error ? h("span", { class: "error" }, error) : null);
   }
@@ -1445,13 +1469,22 @@ class QlickPanel extends HTMLElement {
           else chips.push(pill("set", has, bad(`mappings.${this._scope}`), "bound", "An action is set"));
           if ((isSwitch || has || falls) && !bound) chips.push(this._noTrigger());
         }
+        if (this._isNaming("button", b.id)) {
+          out.push(h("div", { class: "item", "data-button": b.id }, this._nameRow()));
+          continue;
+        }
+        const own = this._tab === "triggers" && (this._cfg.own_buttons || []).includes(b.id);
         out.push(
           h(
             "div",
             { class: `item ${this._button === b.id ? "sel" : ""}`, "data-button": b.id, onClick: () => this._pickButton(b.id) },
             h("span", { class: "name" }, b.label),
             this._button === b.id ? h("span", { class: "note unsaved", hidden: true }, "Unsaved changes") : null,
-            chips
+            chips,
+            own ? this._moreMenu(b.label, {
+              Rename: { icon: "mdi:rename-box", run: () => this._startNaming("button", "rename", b.id, b.label) },
+              Delete: { icon: "mdi:delete", danger: true, run: () => this._deleteButton(b) },
+            }) : null
           )
         );
       }
@@ -1468,12 +1501,6 @@ class QlickPanel extends HTMLElement {
     if (mark) mark.hidden = !dirty;
     e.emsg.hidden = !!def;
     e.eform.hidden = !def;
-    const own = !!def && this._tab === "triggers" && (this._cfg.own_buttons || []).includes(def.id);
-    e.etools.hidden = !own;
-    e.etools.replaceChildren(...(!own ? [] : this._namingOf("button")?.id === def.id ? [this._nameRow()] : [
-      h("button", { class: "secondary rename", onClick: () => this._startNaming("button", def.id, def.label) }, "Rename"),
-      h("button", { class: "secondary delete", onClick: () => this._deleteButton(def) }, "Delete"),
-    ]));
     if (!def) {
       e.ehead.textContent = "Editor";
       return;

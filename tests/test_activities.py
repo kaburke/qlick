@@ -67,6 +67,48 @@ def test_renaming_keeps_the_id_and_can_change_only_the_case():
     assert names(remote) == ["Television", "Music"]
 
 
+FULL = {
+    "activities": [
+        {"id": "tv", "name": "TV", "devices": [{"entity_id": "switch.tv", "ready": 5000}, {"entity_id": "switch.amp"}],
+         "startup": GOOD, "shutdown": [{"action": "bad.y"}]},
+        {"id": "music", "name": "Music"},
+    ],
+    "mappings": {
+        "a": {"actions": {"global": GOOD, "tv": GOOD}}, "b": {"actions": {"tv": [{"action": "bad.x"}]}},
+        "c": {"actions": {"music": GOOD}}, "d": {"switch": "tv"}, "ghost": {"actions": {"tv": GOOD}},
+    },
+}
+
+
+def test_a_copy_has_the_devices_and_actions_but_not_the_switches():
+    remote = remote_with(config=FULL)
+    before = remote.mappings()
+    assert remote.copy_activity("tv", " Movies ").id == "movies"
+    tv, _music, movies = (a.to_dict() for a in remote.activities())
+    assert movies == {**tv, "id": "movies", "name": "Movies"}
+    after = remote.mappings()
+    assert after["a"]["actions"] == {"global": GOOD, "tv": GOOD, "movies": GOOD}
+    assert after["b"]["actions"]["movies"] == [{"action": "bad.x"}]
+    assert all(after[button] == before[button] for button in ("c", "d", "ghost"))
+
+
+def test_a_copy_and_the_original_are_independent():
+    remote = remote_with(config=FULL)
+    remote.copy_activity("tv", "Movies")
+    remote.set_activity_devices("movies", [])
+    remote.set_actions("a", [], "movies")
+    remote.delete_activity("movies")
+    assert remote.to_saved() == remote_with(config=FULL).to_saved()
+
+
+def test_a_copy_needs_an_activity_and_a_name_of_its_own():
+    remote = remote_with(config=FULL)
+    for args in (("nope", "Movies"), (None, "Movies"), ("tv", "tv"), ("tv", "Music"), ("tv", " "), ("tv", "Off")):
+        with pytest.raises(ConfigError):
+            remote.copy_activity(*args)
+    assert remote.to_saved() == remote_with(config=FULL).to_saved()
+
+
 def test_an_old_id_cannot_be_taken_as_another_activitys_name():
     remote = remote_with("Watch TV")
     remote.rename_activity("watch_tv", "Television")
@@ -191,6 +233,38 @@ def test_deleting_drops_that_activitys_scripts_and_problems():
     assert persistence.get("r1")["mappings"] == {"a": {"actions": {"global": GOOD}}}
 
 
+def test_copying_makes_the_scripts_and_reports_the_same_problems():
+    adapter, store, persistence, executor, _co, _l, configurator = build()
+    remote = remote_with(config=FULL)
+    run(configurator.activate(remote))
+    run(configurator.copy_activity(remote, "tv", "Movies"))
+    assert persistence.get("r1") == remote.to_saved()
+    assert {s.name for s in adapter.scripts if "movies" in s.name} == {"Qlick r1/movies/a", "Qlick r1/movies/@startup"}
+    where = {p["where"] for p in configurator.problems("r1")}
+    assert {"mappings.movies.b", "activities.movies.shutdown", "mappings.tv.b", "activities.tv.shutdown"} <= where
+    saved = len(store.delayed)
+    with pytest.raises(ConfigError):
+        run(configurator.copy_activity(remote, "tv", "Music"))
+    assert len(store.delayed) == saved
+
+
+def test_a_copy_of_an_activity_that_is_deleted_meanwhile_leaves_nothing():
+    adapter, *_, configurator = build()
+    remote = remote_with(config=FULL)
+    validate = adapter.validate_actions
+
+    async def slow(actions):
+        if remote.activity("tv"):
+            remote.delete_activity("tv")
+        return await validate(actions)
+
+    adapter.validate_actions = slow
+    with pytest.raises(ConfigError):
+        run(configurator.copy_activity(remote, "tv", "Movies"))
+    assert names(remote) == ["Music"]
+    assert all(s.unloaded for s in adapter.scripts)
+
+
 # -- the panel's commands -------------------------------------------------------------------------
 
 
@@ -207,5 +281,8 @@ def test_the_commands_add_rename_and_delete():
     assert conn.results[-1][1]["activities"] == [{"id": "tv", "name": "Telly", "devices": [], "startup": [], "shutdown": []}]
     send(websocket_api.ws_activity_add, name="Telly")
     assert conn.errors[-1][1] == "invalid_config"
+    send(websocket_api.ws_activity_copy, activity_id="tv", name="Movies")
+    assert [a["id"] for a in conn.results[-1][1]["activities"]] == ["tv", "movies"]
+    send(websocket_api.ws_activity_delete, activity_id="movies")
     send(websocket_api.ws_activity_delete, activity_id="tv")
     assert conn.results[-1][1]["activities"] == []
