@@ -20,6 +20,7 @@ from .errors import ConfigError
 from .ha import devices, frontend, storage
 from .ha.hair import HaHair
 from .ha.media import HaMedia
+from .ha.offers import HaOffers
 from .ha.power import HaPower
 from .ha.references import HaReferences
 from .ha.scripts import HaScripts
@@ -47,6 +48,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         triggers=HaTriggers(hass),
         references=HaReferences(hass),
         hair=HaHair(hass),
+        offers=HaOffers(hass),
         power=HaPower(hass),
         media=HaMedia(hass),
         persistence=Persistence(storage.make_store(hass)),

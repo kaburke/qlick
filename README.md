@@ -25,6 +25,16 @@ What you edit is not saved until you press Save. In the **Activities** tab, one 
 
 Actions run with these variables: `trigger` (from the trigger that fired), `qlick_remote`, `qlick_button`, `qlick_source`.
 
+## Suggested actions
+
+To fill in an activity's buttons quickly, choose the activity in **Actions for** in the **Actions** tab, and press **Suggest actions**. For each group of buttons, such as Navigation or Playback, choose the Home Assistant device it controls, or leave it at None. Qlick lists what each button would do, such as "Volume up: turn up the volume of Onkyo". Untick what you don't want, and save.
+
+- The devices listed for a group are those with something for at least one of its buttons: a media player that supports it, or a button entity with a matching name. The activity's own devices come first.
+- Only buttons that do nothing in this activity are filled in: no switch buttons, and none with an action for this activity or a global one.
+- They become ordinary actions, for this activity only. You can change or delete them like any other, and nothing links them to the device afterwards.
+
+Check what you get: a button entity called "Play-Pause" is suggested for both Play and Pause, for example.
+
 ## Your own buttons
 
 If your remote has buttons that Qlick doesn't list, such as the soft buttons on a touchscreen, add them with **New button** in the **Triggers** tab. They are listed under **Added buttons** and work like any other button. Each name can be used once per remote. You can rename or delete the buttons you added, with the **⋮** menu beside each one, but not the ones that come with the remote model. Deleting a button deletes its triggers and what it does.

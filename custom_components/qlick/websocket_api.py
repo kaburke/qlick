@@ -438,7 +438,50 @@ async def ws_hair_import(hass: HomeAssistant, connection: Any, msg: dict) -> Non
     )
 
 
+@websocket_api.websocket_command(
+    {"type": f"{DOMAIN}/suggestions/propose", "remote_id": str, "activity_id": str}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_suggestions_propose(hass: HomeAssistant, connection: Any, msg: dict) -> None:
+    if (found := _find(hass, connection, msg)) is None:
+        return
+    qlick, remote, _name = found
+    try:
+        groups = qlick.action_suggester.propose(remote, msg["activity_id"])
+    except ConfigError as err:
+        connection.send_error(msg["id"], "invalid_config", str(err))
+        return
+    connection.send_result(msg["id"], {"groups": groups})
+
+
+@websocket_api.websocket_command(
+    {
+        "type": f"{DOMAIN}/suggestions/apply",
+        "remote_id": str,
+        "activity_id": str,
+        "picks": dict,  # {button: device id}
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_suggestions_apply(hass: HomeAssistant, connection: Any, msg: dict) -> None:
+    if (found := _find(hass, connection, msg)) is None:
+        return
+    qlick, remote, name = found
+    try:
+        failed = await qlick.action_suggester.apply(remote, msg["activity_id"], msg["picks"])
+    except ConfigError as err:
+        connection.send_error(msg["id"], "invalid_config", str(err))
+        return
+    connection.send_result(
+        msg["id"], {**payload(qlick, remote, name), "failed": failed}
+    )
+
+
 COMMANDS = (
+    ws_suggestions_propose,
+    ws_suggestions_apply,
     ws_hair_remotes,
     ws_hair_propose,
     ws_hair_import,

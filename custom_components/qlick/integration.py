@@ -11,6 +11,7 @@ Plain Python: nothing here imports Home Assistant. The Home Assistant side
 
 from __future__ import annotations
 
+from .action_suggester import ActionSuggester, OfferAdapter
 from .configurator import Configurator
 from .coordinator import Coordinator
 from .definition import RemoteDefinition
@@ -33,6 +34,7 @@ class Qlick:
         triggers: TriggerAdapter,
         references: ReferenceAdapter,
         hair: HairAdapter,
+        offers: OfferAdapter,
         power: PowerAdapter,
         media: MediaAdapter,
         persistence: Persistence,
@@ -46,6 +48,7 @@ class Qlick:
         self.listener = Listener(triggers, self.coordinator)
         self.configurator = Configurator(self.listener, self.executor, persistence)
         self.hair_importer = HairImporter(hair, self.configurator)
+        self.action_suggester = ActionSuggester(offers, self.configurator)
         self.health_check = QlickRemoteHealthCheck(
             references, self.listener, self.executor, self.configurator
         )

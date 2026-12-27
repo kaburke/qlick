@@ -60,6 +60,7 @@ class FakeAdapter:
         self.scripts = []
         self.registrations = []
         self.hair = []
+        self.offered = []
         self.power = {}  # what the entities say; one that is not here cannot tell
         self.follow = True  # whether the entities in `power` change when turned on or off
         self.ran = []  # ("on" or "off", device), in order
@@ -73,6 +74,9 @@ class FakeAdapter:
 
     def hair_remotes(self):
         return self.hair
+
+    def offers(self):
+        return self.offered
 
     def missing_in_triggers(self, validated):
         return []
@@ -150,6 +154,7 @@ def qlick_from(adapter, persistence, definitions):
         triggers=adapter,
         references=adapter,
         hair=adapter,
+        offers=adapter,
         power=adapter,
         media=adapter,
         persistence=persistence,

@@ -139,6 +139,7 @@ const STYLE = `
   .banner.link:hover, .banner.link:focus-visible { background: var(--secondary-background-color); outline: none; }
   .banner { margin-bottom: 12px; padding: 8px 12px; border-radius: 8px;
     border: 1px solid var(--error-color, #db4437); font-size: 0.9em; overflow-wrap: anywhere; }
+  .banner.done { border-color: var(--primary-color); }
   .empty { padding: 24px 0; }
   a { color: var(--primary-color); }
   .import { margin-bottom: 16px; }
@@ -147,6 +148,10 @@ const STYLE = `
   .import .irow:last-child { border-bottom: none; }
   .import .irow .lbl { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .import .irow select { min-width: 160px; flex: 0 0 auto; }
+  .import input[type="checkbox"] { min-width: 0; margin: 0; }
+  .import .sgroup { margin-top: 12px; }
+  .import .sgroup .glabel { min-width: 160px; }
+  .import .srow { display: flex; align-items: baseline; gap: 8px; padding: 4px 8px; overflow-wrap: anywhere; }
   .import .irow.setalready .lbl::after { content: " (already set)"; color: var(--secondary-text-color); font-size: 0.85em; }
   [hidden] { display: none !important; }
 `;
@@ -205,6 +210,7 @@ class QlickPanel extends HTMLElement {
     this._narrow = false;
     this._hair = [];
     this._imp = null;
+    this._sug = null; // the suggested actions, while their box is shown: see _toggleSuggest
     this._tab = "activities";
     this._scope = GLOBAL;
     this._naming = null;
@@ -285,6 +291,7 @@ class QlickPanel extends HTMLElement {
       empty: h("div", { class: "empty", hidden: true }),
       importBtn: h("button", { class: "secondary importbtn", hidden: true, onClick: () => this._toggleImport() }, "Import triggers from HAIR"),
       imp: h("div", { class: "card import", hidden: true }),
+      sug: h("div", { class: "card import suggest", hidden: true }),
       banner: h("div", { class: "banner", hidden: true }),
       problems: h("div"),
       content: h("div", { hidden: true }),
@@ -334,10 +341,10 @@ class QlickPanel extends HTMLElement {
     );
     this._root.append(
       h("header", {}, e.menuHold, h("h1", {}, "Qlick")),
-      h("main", {}, e.banner, e.pick, e.tabs, e.empty, e.problems, e.acts, e.bar, e.imp, e.content)
+      h("main", {}, e.banner, e.pick, e.tabs, e.empty, e.problems, e.acts, e.bar, e.imp, e.sug, e.content)
     );
     const above = new ResizeObserver(() => this._fitLists());
-    for (const el of [e.banner, e.pick, e.tabs, e.problems, e.bar, e.imp]) above.observe(el);
+    for (const el of [e.banner, e.pick, e.tabs, e.problems, e.bar, e.imp, e.sug]) above.observe(el);
     this._addMenuButton();
     await this._ensureEditors();
     this._trigSel = this._makeDraftSelector("Trigger", { trigger: {} }, "triggers");
@@ -467,6 +474,7 @@ class QlickPanel extends HTMLElement {
     }
     this._remoteId = id;
     this._closeImport();
+    this._closeSuggest();
     remember(id);
     this._button = null;
     this._scope = GLOBAL;
@@ -503,10 +511,15 @@ class QlickPanel extends HTMLElement {
 
   _setGeneral(text) {
     this._errors.general = text;
-    if (this._els) {
-      this._els.banner.textContent = text;
-      this._els.banner.hidden = !text;
-    }
+    this._showBanner(text);
+  }
+
+  // Above everything: an error, or that something is done.
+  _showBanner(text, done = false) {
+    if (!this._els) return;
+    this._els.banner.textContent = text;
+    this._els.banner.hidden = !text;
+    this._els.banner.classList.toggle("done", done);
   }
 
   // -- importing triggers from HAIR ---------------------------------------------------
@@ -630,8 +643,7 @@ class QlickPanel extends HTMLElement {
       this._status = `Imported ${done} trigger${done === 1 ? "" : "s"} from HAIR.`;
       this._renderEditorState();
       this._setGeneral("");
-      this._els.banner.textContent = this._status;
-      this._els.banner.hidden = false;
+      this._showBanner(this._status, true);
     } catch (err) {
       imp.message = this._errorText(err);
       this._busy = false;
@@ -639,6 +651,121 @@ class QlickPanel extends HTMLElement {
       return;
     }
     this._busy = false;
+  }
+
+  // -- suggesting actions for the buttons of an activity ------------------------------
+
+  _closeSuggest() {
+    this._sug = null;
+    if (this._els) this._els.sug.hidden = true;
+  }
+
+  async _toggleSuggest() {
+    if (this._sug) {
+      this._closeSuggest();
+      return;
+    }
+    if (!this._canLeave()) return;
+    this._loadDraft();
+    this._renderEditorState();
+    const scope = this._scope;
+    this._setGeneral("");
+    try {
+      const { groups } = await this._hass.callWS({ type: "qlick/suggestions/propose", remote_id: this._remoteId, activity_id: scope });
+      if (this._scope !== scope || this._tab !== "actions") return;
+      // Every group starts blank: nothing is suggested until a device is chosen for it.
+      this._sug = { groups, devices: {}, skip: new Set(), message: "", failed: {} };
+      this._renderSuggest();
+    } catch (err) {
+      this._setGeneral(this._errorText(err));
+    }
+  }
+
+  // What is suggested in one group, for the device chosen there: [button, text] pairs.
+  _suggested(group) {
+    const device = group.devices.find((d) => d.id === this._sug.devices[group.id]);
+    return this._inOrder(Object.keys(device?.suggestions || {})).map((b) => [b, device.suggestions[b]]);
+  }
+
+  // The suggestions that are not unticked: {button: device id}.
+  _suggestPicks() {
+    const { groups, devices, skip } = this._sug;
+    return Object.fromEntries(groups.flatMap((g) => this._suggested(g).filter(([b]) => !skip.has(b)).map(([b]) => [b, devices[g.id]])));
+  }
+
+  _renderSuggest() {
+    const { groups, devices, skip, message, failed } = this._sug;
+    const box = this._els.sug;
+    const groupBox = (group) => {
+      const select = h("select", { "data-group": group.id, "aria-label": group.label, onChange: (ev) => {
+        devices[group.id] = ev.target.value;
+        this._renderSuggest();
+      } }, h("option", { value: "" }, "None"), group.devices.map((d) => h("option", { value: d.id }, d.name)));
+      select.value = devices[group.id] || "";
+      return h("div", { class: "sgroup" },
+        h("div", { class: "row" }, h("span", { class: "glabel" }, group.label), group.devices.length ? select : h("span", { class: "note" }, "No matching device")),
+        this._suggested(group).map(([button, text]) => {
+          const tick = h("input", { type: "checkbox", "data-button": button, onChange: (ev) => {
+            if (ev.target.checked) skip.delete(button);
+            else skip.add(button);
+            this._renderSuggestCount();
+          } });
+          tick.checked = !skip.has(button);
+          return h("label", { class: "srow" }, tick, h("span", {}, `${this._label(button)}: ${text}`),
+            failed[button] ? h("span", { class: "error" }, failed[button]) : null);
+        }));
+    };
+    this._els.sugGo = h("button", { class: "go", onClick: () => this._runSuggest() });
+    box.replaceChildren(
+      h("h3", {}, `Suggest actions for ${this._activityName(this._scope)}`),
+      h("div", { class: "note" }, groups.length
+        ? "Choose a device for a group of buttons, and Qlick suggests what they do. Untick what you don't want. Only buttons that do nothing in this activity are included. Nothing changes until you press Save."
+        : "Every button already does something in this activity."),
+      message ? h("div", { class: "error" }, message) : "",
+      ...groups.map(groupBox),
+      h("div", { class: "row" }, groups.length ? this._els.sugGo : "",
+        h("button", { class: "secondary cancelsuggest", onClick: () => this._closeSuggest() }, groups.length ? "Cancel" : "Close")),
+    );
+    box.hidden = false;
+    this._renderSuggestCount();
+  }
+
+  _renderSuggestCount() {
+    const n = Object.keys(this._suggestPicks()).length;
+    this._els.sugGo.textContent = n === 1 ? "Save 1 action" : `Save ${n} actions`;
+    this._els.sugGo.disabled = n === 0 || this._busy;
+  }
+
+  async _runSuggest() {
+    const sug = this._sug;
+    if (!sug || this._busy || !this._canLeave()) return;
+    const picks = this._suggestPicks();
+    this._busy = true;
+    this._renderSuggestCount();
+    let done = 0;
+    try {
+      const { failed, ...cfg } = await this._hass.callWS({
+        type: "qlick/suggestions/apply", remote_id: this._remoteId, activity_id: this._scope, picks });
+      this._cfg = cfg;
+      sug.failed = failed;
+      done = Object.keys(picks).length - Object.keys(failed).length;
+      sug.message = Object.keys(failed).length ? `Saved ${done}. ${Object.keys(failed).length} could not be saved; see below.` : "";
+      // Leave what is saved out of the box, and what was unticked in it.
+      for (const group of sug.groups) for (const device of group.devices) {
+        for (const button of Object.keys(picks)) if (!failed[button]) delete device.suggestions[button];
+      }
+      this._loadDraft();
+      if (!sug.message) this._closeSuggest();
+    } catch (err) {
+      sug.message = this._errorText(err);
+    }
+    this._busy = false;
+    this._renderAll();
+    if (this._sug) this._renderSuggest();
+    else {
+      this._setGeneral("");
+      this._showBanner(`Saved ${done} action${done === 1 ? "" : "s"} for ${this._activityName(this._scope)}.`, true);
+    }
   }
 
   // -- activities ------------------------------------------------------------------
@@ -1174,6 +1301,7 @@ class QlickPanel extends HTMLElement {
     await this._refreshProblems();
     if (moves) {
       if (tab !== this._tab) this._closeImport();
+      if (tab !== this._tab || scope !== this._scope) this._closeSuggest();
       this._naming = null;
       this._tab = tab;
       this._button = button;
@@ -1300,7 +1428,8 @@ class QlickPanel extends HTMLElement {
       h("option", { value: GLOBAL }, GLOBAL_NAME),
       ...this._activities().map((a) => h("option", { value: a.id }, a.name)));
     select.value = this._scope;
-    bar.replaceChildren(h("label", { for: "scope" }, "Actions for"), select);
+    bar.replaceChildren(h("label", { for: "scope" }, "Actions for"), select, ...(this._scope === GLOBAL ? [] : [
+      h("button", { class: "secondary suggestbtn listonly", onClick: () => this._toggleSuggest() }, "Suggest actions")]));
   }
 
   // The activities, Off and Help on the left, and the open one on the right.

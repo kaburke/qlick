@@ -10,19 +10,13 @@ registry reading is in `ha/hair.py`, and `hair_importer.py` applies the matches.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable
 from typing import Any
 
 from .definition import Button
+from .names import button_keys, normalise
 
 SUFFIX = " - Signal"
-
-_DIGIT_WORDS = {
-    "zero": "0", "one": "1", "two": "2", "three": "3", "four": "4",
-    "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9",
-}  # fmt: skip
-
 
 def trigger_name(entity_name: str, device_name: str = "") -> str | None:
     """The HAIR trigger name in an entity's name, or None if it is not a signal entity.
@@ -36,20 +30,6 @@ def trigger_name(entity_name: str, device_name: str = "") -> str | None:
     if device_name and name.startswith(device_name + " "):
         name = name[len(device_name) :].strip()
     return name or None
-
-
-def normalise(text: str) -> str:
-    """Compare names loosely: ignore case, spaces and punctuation; read "Five" as 5."""
-    words = re.findall(r"[a-z0-9]+", text.casefold())
-    return "".join(_DIGIT_WORDS.get(w, w) for w in words)
-
-
-def _keys(button: Any) -> set[str]:
-    keys = {normalise(button.label), normalise(button.id)}
-    if button.id.startswith("num_"):
-        keys.add(normalise(button.id[4:]))
-    keys.discard("")
-    return keys
 
 
 def propose(
@@ -67,7 +47,7 @@ def propose(
         by_name.setdefault(normalise(trigger["name"]), []).append(trigger)
     claimed: dict[str, list[str]] = {}
     for button in buttons:
-        for key in _keys(button):
+        for key in button_keys(button):
             for trigger in by_name.get(key, []):
                 claimed.setdefault(trigger["entity_id"], [])
                 if button.id not in claimed[trigger["entity_id"]]:
@@ -79,7 +59,7 @@ def propose(
     # a button that fits two triggers is not guessed either
     per_button: dict[str, set[str]] = {}
     for button in buttons:
-        for key in _keys(button):
+        for key in button_keys(button):
             for trigger in by_name.get(key, []):
                 per_button.setdefault(button.id, set()).add(trigger["entity_id"])
     return {b: e for b, e in matches.items() if len(per_button.get(b, ())) == 1}

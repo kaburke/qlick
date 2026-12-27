@@ -127,6 +127,15 @@ const check = (name, cond, extra = "") => {
             }
             return { ...out(), failed };
           }
+          case "qlick/suggestions/propose": return { groups: JSON.parse(JSON.stringify(window.__groups)) };
+          case "qlick/suggestions/apply": {
+            const c = cfgs[msg.remote_id], failed = {};
+            for (const b of Object.keys(msg.picks)) {
+              if (b === "stop") failed[b] = "not a valid action";
+              else (c.mappings[b] ||= { actions: {} }).actions[msg.activity_id] = [{ action: "s." + b }];
+            }
+            return { ...out(), failed };
+          }
           case "qlick/binding/set": {
             if (JSON.stringify(msg.triggers).includes("bad")) fail("bindings." + msg.button + ": not a valid trigger");
             const c = cfgs[msg.remote_id];
@@ -540,6 +549,45 @@ const check = (name, cond, extra = "") => {
   await save();
   r = await state(`(c) => JSON.stringify(c.r2.mappings.mute)`);
   check("it is saved for that activity only", r === JSON.stringify({ actions: { global: [{ action: "g.g" }], watch_tv: [{ action: "w.w" }] } }), r);
+
+  // ---- suggesting actions ----
+  await q(`window.__groups = [
+    { id: "volch", label: "Volume and channel", devices: [
+      { id: "amp", name: "Onkyo", suggestions: { vol_down: "turn down the volume of Onkyo", vol_up: "turn up the volume of Onkyo" } },
+      { id: "box", name: "Shield", suggestions: { vol_up: "press Volume Up on Shield" } } ] },
+    { id: "transport", label: "Playback", devices: [{ id: "box", name: "Shield", suggestions: { play: "play on Shield", stop: "stop Shield" } }] },
+    { id: "keypad", label: "Keypad", devices: [] }]`);
+  const lines = () => q(`[...${root}.querySelectorAll(".suggest .srow > span:first-of-type")].map(s => s.textContent).join("|")`);
+  const group = (id) => `.suggest select[data-group="${id}"]`;
+  const tick = (button) => click(`.suggest input[data-button="${button}"]`);
+  await choose("#scope", "global");
+  check("suggesting needs an activity", !(await visible(".suggestbtn")));
+  await choose("#scope", "watch_tv"); await click(".suggestbtn", 100);
+  r = await q(`[...${root}.querySelectorAll(".suggest .sgroup")].map(g => g.textContent + (g.querySelector("select")?.value ?? "-")).join("|")`);
+  check("each group starts blank", (await visible(".suggest")) && (await text(".suggest h3")) === "Suggest actions for Watch TV" && r === "Volume and channelNoneOnkyoShield|PlaybackNoneShield|KeypadNo matching device-" && (await lines()) === "" && (await text(".suggest .go")) === "Save 0 actions" && await q(`${root}.querySelector(".suggest .go").disabled`), r);
+  await choose(group("volch"), "amp");
+  check("a device shows what its buttons would do, in the remote's order", (await lines()) === "Volume up: turn up the volume of Onkyo|Volume down: turn down the volume of Onkyo", await lines());
+  await tick("vol_down"); await choose(group("transport"), "box");
+  check("one can be left out, and that stays so", (await text(".suggest .go")) === "Save 3 actions" && !(await q(`${root}.querySelector('.suggest input[data-button="vol_down"]').checked`)), await text(".suggest .go"));
+  await click(".suggest .go", 100);
+  sent = await last();
+  check("one button saves the rest, for this activity", sent.type === "qlick/suggestions/apply" && sent.activity_id === "watch_tv" && JSON.stringify(sent.picks) === '{"vol_up":"amp","play":"box","stop":"box"}' && (await chips("vol_up")).startsWith("bound:set"), JSON.stringify(sent));
+  check("a refused one stays, with the reason, and what is saved goes", (await text(".suggest .error")).startsWith("Saved 2. 1 could not") && (await text(".suggest .srow .error")) === "not a valid action" && (await lines()) === "Volume down: turn down the volume of Onkyo|Stop: stop Shield" && (await text(".suggest .go")) === "Save 1 action", await lines());
+  await tick("stop"); await tick("vol_down"); await click(".suggest .go", 100);
+  check("when all are saved, the box closes and says so", !(await visible(".suggest")) && (await text(".banner.done")) === "Saved 1 action for Watch TV.", await text(".banner"));
+  await click(".suggestbtn", 100); await choose(group("volch"), "amp"); before = await count(); await click(".cancelsuggest");
+  check("Cancel closes it and saves nothing", !(await visible(".suggest")) && (await count()) === before);
+  await click(".suggestbtn", 100); await choose("#scope", "music");
+  check("so does choosing another activity", !(await visible(".suggest")));
+  await pick("play"); await fire("actions", [{ action: "u.u" }]);
+  await q(`window.__answers.confirm = false`); await click(".suggestbtn", 100);
+  check("it does not drop an unsaved edit without asking", !(await visible(".suggest")) && (await value("actions")).includes("u.u"));
+  await q(`window.__answers.confirm = true; window.__groups = []`); await click(".suggestbtn", 100);
+  check("with every button in use, it says so", (await text(".suggest .note")).includes("already does something") && !(await visible(".suggest .go")));
+  await tab("triggers");
+  check("leaving the tab closes it", !(await visible(".suggest")));
+  await state(`(c) => { for (const b of ["vol_up", "vol_down", "play"]) delete c.r2.mappings[b]; }`); await remote("r1"); await remote("r2");
+  await tab("actions"); await choose("#scope", "watch_tv");
 
   // ---- problems ----
   await state(`(c) => { c.r2.bindings.mute = [{ trigger: "state", entity_id: "event.gone" }]; c.r2.problems = [

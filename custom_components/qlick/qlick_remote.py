@@ -313,6 +313,14 @@ class QlickRemote:
         current = None if self._switching else self._current
         return mapping.resolve(current) if mapping is not None else None
 
+    def unused_buttons(self, activity_id: str) -> tuple[Button, ...]:
+        """The buttons that do nothing in an activity: no switch, and no action there."""
+        return tuple(
+            b
+            for b in self.buttons()
+            if (m := self._mappings.get(b.id)) is None or m.resolve(activity_id) is None
+        )
+
     # -- changing the configuration ---------------------------------------------
     #
     # Each change has a check_ method that raises ConfigError and changes nothing,
