@@ -80,7 +80,7 @@ For each device, choose when it is **ready** after Qlick turned it on. The "When
 - **when it reports it's on**, according to Home Assistant. Only offered if the entity knows its real state. After 2 minutes Qlick stops waiting, writes it to the log and carries on.
 - **after a delay**, from 1 to 300000 milliseconds.
 
-All devices are waited for at the same time, and a device that was already on and ready isn't waited for. If you switch while a device is still starting, it keeps the time it has left: an activity that needs it waits for that, and otherwise it is turned off once it is ready, because many devices ignore commands while they start. A device you add to an activity starts with a copy of its setting in another activity of the same remote.
+All devices are waited for at the same time, and a device that was already on and ready isn't waited for. If you switch while a device is still starting, it keeps the time it has left: an activity that needs it waits for that, and otherwise it is turned off once it is ready, because many devices ignore commands while they start. Switching to Off finishes only after that. A device you add to an activity starts with a copy of its setting in another activity of the same remote.
 
 Many devices report their new state a few seconds late, so for 30 seconds after turning one on or off, Qlick goes by what it did and not by what the entity shows.
 
@@ -94,7 +94,7 @@ Each remote also has a `remote` entity, for dashboards and automations:
 - `remote.turn_off` switches to Off, which ends the current activity.
 - `remote.send_command` presses buttons, given by id (for example `vol_up`) in `command`, just like the physical buttons.
 
-The entity is on from the moment an activity starts, and off from the moment you select Off. Its `switching` attribute is true while a switch is running, and `current_activity` changes when the switch has finished. Use those in an automation that has to wait for the end.
+The entity is on from the moment an activity starts, and off when the switch to Off has finished. Its `switching` attribute is true while a switch is running, and `current_activity` changes when the switch has finished.
 
 The current activity is kept through a restart, a crash or a power cut.
 

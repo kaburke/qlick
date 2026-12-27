@@ -109,6 +109,7 @@ class QlickRemote:
         self._last: str | None = last.id if last is not None else self._current
         self._switching = False
         self._target: str | None = None  # of the switch in progress
+        self._on = self._current is not None
         # The activity whose startup has begun and whose shutdown has not run. It differs
         # from the current activity only during a switch, or after one that did not complete.
         self._entered: str | None = self._current
@@ -221,6 +222,7 @@ class QlickRemote:
         if activity_id is not None:
             self._last = self._check_activity(activity_id).id
         self._current = self._entered = activity_id
+        self._on = activity_id is not None
         self._switching = False
         self._target = None
         self._publish()
@@ -229,6 +231,15 @@ class QlickRemote:
     def switching(self) -> bool:
         """Whether a switch is in progress. Until it ends, action buttons do nothing."""
         return self._switching
+
+    @property
+    def is_on(self) -> bool:
+        """On from the moment an activity starts until a switch to Off has finished.
+
+        So a dashboard toggle during a start sends Off, and off means that it is done. Off
+        in Off, which turns off what was left on, does not make it on.
+        """
+        return self._on
 
     @property
     def switch_target(self) -> Activity | None:
@@ -255,6 +266,7 @@ class QlickRemote:
         self._target = target
         if activity is not None:
             self._last = activity.id
+            self._on = True
         self._publish()
         return activity
 
@@ -271,6 +283,7 @@ class QlickRemote:
         if self._switching:
             self._switching = False
             self._target = None
+            self._on = self._current is not None
             self._publish()
 
     def subscribe(self, observer: Callable[[], None]) -> Callable[[], None]:

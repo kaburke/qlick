@@ -491,7 +491,7 @@ def test_a_device_that_is_starting_is_waited_for_or_turned_off_when_ready():
     assert at_once[1:] == ["play startup"] and later == []
     assert 0 < int(at_once[0].removeprefix("delay ")) <= 40
     at_once, later = run(go(None))
-    assert f"off {AMP}" not in at_once and later[-1] == f"off {AMP}"
+    assert at_once[-1] == f"off {AMP}" and later == []
 
 
 def test_a_device_needed_again_before_it_was_ready_stays_on():
@@ -510,26 +510,63 @@ def test_a_device_needed_again_before_it_was_ready_stays_on():
     run(go())
 
 
-@pytest.mark.parametrize("target", ["watch", None])
-def test_on_and_off_follow_the_switch_in_progress(target):
+def test_on_shows_at_once_and_off_only_when_it_is_done():
     async def go():
         adapter = off()
         q, remote = await home(adapter, "r1")
         entity = QlickRemoteEntity(remote, q.coordinator)
         entity._context = None
-        if target is None:
-            await q.coordinator.switch(remote, "watch")
-            ran(adapter)
-        task = await started(adapter, q, remote, target)
-        assert entity.is_on is (target is not None)
-        assert entity.current_activity == (None if target else "Watch")
-        assert entity.extra_state_attributes == {"last_activity": "Watch", "switching": True}
-        # What a dashboard toggle does.
-        await (entity.async_turn_off() if entity.is_on else entity.async_turn_on())
+
+        async def toggle():  # as a dashboard does
+            await (entity.async_turn_off() if entity.is_on else entity.async_turn_on())
+
+        seen = []
+        remote.subscribe(lambda: seen.append((entity.is_on, entity.current_activity, remote.switching)))
+        task = await started(adapter, q, remote, "watch")
+        assert seen == [(True, None, True)]
+        await toggle()
         await task
-        assert entity.is_on is (target is None)
+        assert seen[1:] == [(True, None, True), (False, None, False)]
+        assert entity.extra_state_attributes == {"last_activity": "Watch", "switching": False}
+        await q.coordinator.switch(remote, "watch")
+        ran(adapter)
+        del seen[:]
+        task = await started(adapter, q, remote, None)
+        await toggle()  # Off is already happening
+        await task
+        assert seen == [(True, "Watch", True), (False, None, False)]
+        del seen[:]
+        adapter.power[TV] = True
+        await entity.async_turn_off()
+        assert {on for on, *_ in seen} == {False}  # Off in Off never shows as on
 
     run(go())
+
+
+def test_off_is_done_when_a_device_an_earlier_switch_left_is_off_too():
+    async def go(interrupt):
+        adapter = off()
+        adapter.real_time = True
+        q, remote = await home(adapter, "r1")
+        remote.set_activity_devices("watch", [{"entity_id": TV, "ready": 60}])
+        task = await started(adapter, q, remote, "watch")
+        await asyncio.sleep(0.005)
+        await q.coordinator.switch(remote, "idle")  # does not wait for the TV
+        await task
+        assert remote.current_activity.id == "idle" and adapter.power[TV]
+        ending = asyncio.create_task(q.coordinator.switch(remote, None))
+        await asyncio.sleep(0.005)
+        assert remote.is_on and remote.switching
+        if interrupt:
+            await q.coordinator.switch(remote, "idle")
+            assert remote.current_activity.id == "idle" and adapter.power[TV]
+            await asyncio.sleep(0.08)
+        await ending
+        assert remote.is_on is interrupt and not adapter.power[TV]
+        assert ran(adapter) == [("on", TV), ("off", TV)]
+
+    run(go(False))
+    run(go(True))
 
 
 class Equipment:
@@ -583,7 +620,10 @@ def test_after_any_switches_exactly_the_last_activitys_devices_are_on(feedback):
                 tasks.append(asyncio.create_task(q.coordinator.switch(remote, target)))
                 await asyncio.sleep(chance.choice([0, 0, 0.001, 0.004, 0.01, 0.03]))
             await asyncio.gather(*tasks)
+            if target is None:
+                assert not remote.is_on and not any(equipment.on.values())
             await asyncio.sleep(0.06)
+            assert remote.is_on is (target is not None)
             assert (remote.current_activity and remote.current_activity.id) == target
             assert not remote.switching
             wanted = remote.activity(target).device_ids if target else ()
@@ -628,9 +668,10 @@ def test_removing_a_remote_stops_replaced_actions_and_late_turn_offs():
         remote.set_activity_devices("watch", [{"entity_id": TV, "ready": 30}])
         task = await started(adapter, q, remote, "watch")
         await asyncio.sleep(0.005)
-        await q.coordinator.switch(remote, None)
+        ending = asyncio.create_task(q.coordinator.switch(remote, None))
+        await asyncio.sleep(0.005)
         await q.async_remove_remote("r1")
-        await task
+        await asyncio.gather(task, ending)
         await asyncio.sleep(0.05)
         assert ran(adapter) == [("on", TV)]
         assert all(script.unloaded for script in adapter.scripts)

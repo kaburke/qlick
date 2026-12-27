@@ -48,6 +48,8 @@ class _Work:
     def __init__(self) -> None:
         self.newest: _Switch | None = None
         self.tasks: set[asyncio.Task[None]] = set()
+        # The ones that turn off a device once it has started.
+        self.late: set[asyncio.Task[None]] = set()
         # Held while deciding which devices to change, and while a device that has become
         # ready is turned off, so that a switch never decides on a state that is changing.
         self.deciding = asyncio.Lock()
@@ -166,7 +168,9 @@ class Coordinator:
                 also_leaving=last.device_ids if in_off and last is not None else (),
             )
         for entity_id in changes.turn_off_when_ready:
-            work.start(self._turn_off_when_ready(work, entity_id, context))
+            late = work.start(self._turn_off_when_ready(work, entity_id, context))
+            work.late.add(late)
+            late.add_done_callback(work.late.discard)
         turned_off = {power_step(d, on=False): d for d in changes.turn_off}
         turned_on = {
             power_step(d.entity_id, on=True): d for d in needed if d.entity_id in changes.turn_on
@@ -205,6 +209,19 @@ class Coordinator:
                 self._devices.record_on(device, worked, start_time(device))
             elif step in waits:
                 self._devices.record_ready(waits[step], worked)
+        if new is None:
+            await self._until_all_are_off(work, switch)
+
+    async def _until_all_are_off(self, work: _Work, switch: _Switch) -> None:
+        """Wait for the devices that are still starting, also those an earlier switch left."""
+        interrupted = asyncio.ensure_future(switch.interrupted.wait())
+        try:
+            while work.late and not switch.interrupted.is_set():
+                await asyncio.wait(
+                    {*work.late, interrupted}, return_when=asyncio.FIRST_COMPLETED
+                )
+        finally:
+            interrupted.cancel()
 
     async def _turn_off_when_ready(self, work: _Work, entity_id: str, context: Any) -> None:
         """Turn off a device that is still starting, unless something needs it by then."""
