@@ -78,16 +78,17 @@ Switching activities can run your own actions before and after the device change
 
 | # | Story | Feature List | Status |
 | --- | --- | --- | --- |
-| S29 | I can drag an activity’s devices into the order they are turned on. | 3.5, 6 | Needs testing |
-| S50 | For each device in an activity, I can choose when it is ready after being turned on: at once, when Home Assistant reports it is on, or after a delay in milliseconds. The startup actions wait for that. | 3.5, 6.1 | Needs testing |
-| S27 | Each activity can have startup and shutdown action lists, with several steps and delays of any length. | 3.5 | Needs testing |
-| S28 | Switching runs shutdown actions, then power off, then power on, then startup actions, and continues if one fails. Nothing is rolled back, and the failure is reported. | 6.1 | Needs testing |
-| S49 | A “Select input” action does nothing if the media player already reports that input. When I set up an activity, I can choose from its devices and their inputs. | 3.5, 7 | Needs testing |
-| S48 | Reloading, disabling or deleting a remote cancels a running switch instead of waiting for it. | 6.1 | Needs testing |
-| S51 | A new switch interrupts the one in progress. | 6 | Needs testing |
-| S52 | Leaving an activity turns off all its devices that nothing else needs, whoever turned them on. | 6 | Needs testing |
-| S53 | For each device in an activity, I only set a delay. This replaces the choices in S50. | 3.5 | Needs testing |
-| S54 | A device that didn’t come on is turned on once more before the startup actions run. | 6.1 | Needs testing |
+| S29 | I can drag an activity’s devices into the order they are turned on. | 3.5, 6 | Done |
+| S50 | For each device in an activity, I can choose when it is ready after being turned on: at once, when Home Assistant reports it is on, or after a delay in milliseconds. The startup actions wait for that. | 3.5, 6.1 | Done |
+| S27 | Each activity can have startup and shutdown action lists, with several steps and delays of any length. | 3.5 | Done |
+| S28 | Switching runs shutdown actions, then power off, then power on, then startup actions, and continues if one fails. Nothing is rolled back, and the failure is reported. | 6.1 | Done |
+| S49 | A “Select input” action does nothing if the media player already reports that input. When I set up an activity, I can choose from its devices and their inputs. | 3.5, 7 | Done |
+| S48 | Reloading, disabling or deleting a remote cancels a running switch instead of waiting for it. | 6.1 | Done |
+| S51 | A new switch interrupts the one in progress. | 6 | Done |
+| S52 | Leaving an activity turns off all its devices that nothing else needs, whoever turned them on. | 6 | Done |
+| S53 | For each device in an activity, I only set a delay. This replaces the choices in S50. | 3.5 | Done |
+| S54 | A device that didn’t come on is turned on once more before the startup actions run. | 6.1 | Done |
+| S55 | In the Triggers and Actions tabs, I can always see what Save covers and whether anything is unsaved, the same way as in the Activities tab. | 3.2, 3.3 | Not started |
 
 ## Iteration 5: The Harmony One on screen
 
