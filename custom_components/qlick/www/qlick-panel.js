@@ -61,6 +61,8 @@ const STYLE = `
   button.aitem { display: block; width: 100%; box-sizing: border-box; margin-bottom: 8px; padding: 8px 12px; text-align: start;
     background: none; color: inherit; border: 1px solid var(--divider-color); overflow-wrap: anywhere; }
   button.aitem.sel { border-color: var(--primary-color); background: color-mix(in srgb, var(--primary-color) 12%, transparent); }
+  /* The highlight says what is open beside the list. On a narrow screen nothing is. */
+  :host([narrow]) button.aitem.sel { border-color: var(--divider-color); background: none; }
   .aitem .name { display: block; font-weight: 500; }
   .aitem .note { display: block; }
   .aitem.bad .name { color: var(--error-color, #db4437); }
