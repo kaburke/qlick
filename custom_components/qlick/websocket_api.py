@@ -448,11 +448,11 @@ async def ws_suggestions_propose(hass: HomeAssistant, connection: Any, msg: dict
         return
     qlick, remote, _name = found
     try:
-        groups = qlick.action_suggester.propose(remote, msg["activity_id"])
+        proposed = qlick.action_suggester.propose(remote, msg["activity_id"])
     except ConfigError as err:
         connection.send_error(msg["id"], "invalid_config", str(err))
         return
-    connection.send_result(msg["id"], {"groups": groups})
+    connection.send_result(msg["id"], proposed)
 
 
 @websocket_api.websocket_command(
@@ -460,7 +460,7 @@ async def ws_suggestions_propose(hass: HomeAssistant, connection: Any, msg: dict
         "type": f"{DOMAIN}/suggestions/apply",
         "remote_id": str,
         "activity_id": str,
-        "picks": dict,  # {button: device id}
+        "picks": dict,  # {button: id of a choice}
     }
 )
 @websocket_api.require_admin

@@ -15,7 +15,7 @@ from qlick.errors import ConfigError
 from qlick.ha.offers import HaOffers
 from qlick.mapping import CURRENT
 from qlick.persistence import Persistence
-from qlick.suggestions import Offer, Player, Press, suggest
+from qlick.suggestions import Offer, Player, Press, choices, suggest
 
 PAUSE, SET, MUTE, PREVIOUS, NEXT, STEP, STOP, PLAY = 1, 4, 8, 16, 32, 1024, 4096, 16384
 
@@ -33,42 +33,52 @@ AMP = offer("amp", "Onkyo", [Player("media_player.onkyo", "Onkyo HT-RC370", STEP
 SHIELD = offer("shield", "NVIDIA Shield", presses=presses("Up", "OK", "Back", "Play-Pause", "Next", "Volume Up", "5"))
 
 
-def texts(found):
-    return {button: s.text for button, s in found.items()}
-
-
 # -- the matching rules ------------------------------------------------------------------------
 
 
 def test_a_media_player_offers_what_it_supports():
-    everything = PAUSE | SET | MUTE | PREVIOUS | NEXT | STOP | PLAY
-    found = suggest(HARMONY.buttons, offer(players=[Player("media_player.x", "X", everything)]))
-    assert {b: s.action["action"].partition(".")[2] for b, s in found.items()} == {
-        "vol_up": "volume_up", "vol_down": "volume_down", "mute": "volume_mute", "play": "media_play", "pause": "media_pause",
-        "stop": "media_stop", "skip_forward": "media_next_track", "skip_back": "media_previous_track",
+    everything = offer(players=[Player("media_player.x", "X", PAUSE | SET | MUTE | PREVIOUS | NEXT | STOP | PLAY)])
+    assert suggest(HARMONY.buttons, everything) == {
+        "vol_up": "media_player.x/volume_up", "vol_down": "media_player.x/volume_down", "mute": "media_player.x/volume_mute",
+        "play": "media_player.x/media_play", "pause": "media_player.x/media_pause", "stop": "media_player.x/media_stop",
+        "skip_forward": "media_player.x/media_next_track", "skip_back": "media_player.x/media_previous_track",
     }
-    assert all(s.action["target"] == {"entity_id": "media_player.x"} for s in found.values())
-    assert found["mute"].action["data"] == {"is_volume_muted": "{{ not is_state_attr('media_player.x', 'is_volume_muted', true) }}"}
-    assert set(suggest(HARMONY.buttons, AMP)) == {"vol_up", "vol_down", "mute"}
-    assert suggest(HARMONY.buttons, offer(players=[Player("media_player.x", "X", 0)])) == {}
+    found = {c.id: c for c in choices(everything)}
+    assert len(found) == 8 and all(c.under == "X" for c in found.values())
+    for choice, c in found.items():
+        assert c.action["action"] == "media_player." + choice.partition("/")[2]
+        assert c.action["target"] == {"entity_id": "media_player.x"}
+    mute = found["media_player.x/volume_mute"]
+    assert mute.label == "Mute or unmute"
+    assert mute.action["data"] == {"is_volume_muted": "{{ not is_state_attr('media_player.x', 'is_volume_muted', true) }}"}
+    assert set(suggest(HARMONY.buttons, AMP)) == {"vol_up", "vol_down", "mute"} and len(choices(AMP)) == 3
+    nothing = offer(players=[Player("media_player.x", "X", 0)])
+    assert suggest(HARMONY.buttons, nothing) == {} and choices(nothing) == []
 
 
 def test_a_button_entity_is_matched_by_name():
-    found = suggest(HARMONY.buttons, SHIELD)
-    assert texts(found) == {
-        "up": "press Up on NVIDIA Shield", "ok": "press OK on NVIDIA Shield", "back": "press Back on NVIDIA Shield",
-        "vol_up": "press Volume Up on NVIDIA Shield", "play": "press Play-Pause on NVIDIA Shield",
-        "pause": "press Play-Pause on NVIDIA Shield", "skip_forward": "press Next on NVIDIA Shield", "num_5": "press 5 on NVIDIA Shield",
+    assert suggest(HARMONY.buttons, SHIELD) == {
+        "up": "button.shield_0", "ok": "button.shield_1", "back": "button.shield_2", "play": "button.shield_3",
+        "pause": "button.shield_3", "skip_forward": "button.shield_4", "vol_up": "button.shield_5", "num_5": "button.shield_6",
     }
-    assert found["up"].action == {"action": "button.press", "target": {"entity_id": "button.shield_0"}}
+
+
+def test_every_button_entity_is_a_choice_also_one_that_matches_nothing():
+    mixed = offer(players=[Player("media_player.x", "X", PLAY)], presses=presses("Up", "ambient mode", "Up", ""))
+    assert [(c.id, c.label, c.under) for c in choices(mixed)] == [
+        ("button.shield_3", "button.shield_3", "Buttons"),  # it has no name of its own
+        ("button.shield_1", "ambient mode", "Buttons"), ("button.shield_0", "Up", "Buttons"), ("button.shield_2", "Up", "Buttons"),
+        ("media_player.x/media_play", "Play", "X"),
+    ]
+    assert choices(mixed)[1].action == {"action": "button.press", "target": {"entity_id": "button.shield_1"}}
 
 
 def test_the_same_name_goes_first_then_the_media_player_then_another_name():
     both = offer(players=[Player("media_player.x", "X", PLAY | STEP)], presses=presses("Volume up", "Play-Pause"))
     found = suggest(HARMONY.buttons, both)
-    assert found["vol_up"].action["action"] == "button.press"
-    assert found["play"].action["action"] == "media_player.media_play"
-    assert found["pause"].action["action"] == "button.press"
+    assert found["vol_up"] == "button.shield_0"
+    assert found["play"] == "media_player.x/media_play"
+    assert found["pause"] == "button.shield_1"
 
 
 def test_what_is_not_clear_is_not_guessed():
@@ -80,8 +90,8 @@ def test_what_is_not_clear_is_not_guessed():
 
 def test_of_several_media_players_the_activitys_own_goes_first():
     zones = offer(players=[Player("media_player.a", "Zone 2", STEP), Player("media_player.b", "Main", STEP)])
-    assert suggest(HARMONY.buttons, zones)["vol_up"].text.endswith("Zone 2")
-    assert suggest(HARMONY.buttons, zones, ["media_player.b"])["vol_up"].text.endswith("Main")
+    assert suggest(HARMONY.buttons, zones)["vol_up"] == "media_player.a/volume_up"
+    assert suggest(HARMONY.buttons, zones, ["media_player.b"])["vol_up"] == "media_player.b/volume_up"
 
 
 # -- the ActionSuggester ------------------------------------------------------------------------
@@ -99,38 +109,39 @@ def remote_and(*offers):
 
 def test_each_group_lists_the_devices_that_fit_with_the_activitys_own_first():
     q, remote, _ = remote_and(SHIELD, AMP, offer("other", "Lamp", presses=presses("Identify")))
-    groups = {g["id"]: g for g in q.action_suggester.propose(remote, "watch")}
-    names = {g: [d["name"] for d in groups[g]["devices"]] for g in groups}
-    assert names == {"power": [], "nav": ["NVIDIA Shield"], "volch": ["NVIDIA Shield", "Onkyo"],
-                     "transport": ["NVIDIA Shield"], "keypad": ["NVIDIA Shield"]}
+    proposed = q.action_suggester.propose(remote, "watch")
+    groups = {g["id"]: g for g in proposed["groups"]}
+    assert {g: [d["id"] for d in groups[g]["devices"]] for g in groups} == {
+        "power": [], "nav": ["shield"], "volch": ["shield", "amp"], "transport": ["shield"], "keypad": ["shield"]}
     assert groups["volch"]["label"] == "Volume and channel"
+    assert set(proposed["devices"]) == {"shield", "amp"}  # the lamp fits nothing
+    assert proposed["devices"]["amp"] == {"name": "Onkyo", "choices": [
+        {"id": "media_player.onkyo/volume_up", "label": "Turn up the volume", "under": "Onkyo HT-RC370"},
+        {"id": "media_player.onkyo/volume_down", "label": "Turn down the volume", "under": "Onkyo HT-RC370"},
+        {"id": "media_player.onkyo/volume_mute", "label": "Mute or unmute", "under": "Onkyo HT-RC370"},
+    ]}
     remote.set_activity_devices("watch", [{"entity_id": "switch.onkyo"}])  # any entity of the device counts
-    groups = {g["id"]: g for g in q.action_suggester.propose(remote, "watch")}
+    groups = {g["id"]: g for g in q.action_suggester.propose(remote, "watch")["groups"]}
     assert [d["id"] for d in groups["volch"]["devices"]] == ["amp", "shield"]
-    assert groups["volch"]["devices"][0]["suggestions"]["vol_up"] == "turn up the volume of Onkyo HT-RC370"
+    assert groups["volch"]["devices"][0]["matches"]["vol_up"] == "media_player.onkyo/volume_up"
 
 
-def test_only_buttons_that_do_nothing_in_the_activity_are_included():
+def test_every_button_is_included_except_switch_buttons():
     q, remote, _ = remote_and(SHIELD)
     remote.set_switch("off", None)
     remote.set_switch("up", CURRENT)
     remote.set_actions("ok", GOOD)
     remote.set_actions("back", GOOD, "watch")
-    remote.set_actions("play", GOOD, "music")
-
-    def offered(activity):
-        found = q.action_suggester.propose(remote, activity)
-        return {b for g in found for d in g["devices"] for b in d["suggestions"]}, [g["id"] for g in found]
-
-    buttons, groups = offered("watch")
-    assert buttons == {"vol_up", "play", "pause", "skip_forward", "num_5"}
-    assert "power" not in groups  # nothing is left in it
-    assert offered("music")[0] == {"back", "vol_up", "pause", "skip_forward", "num_5"}
+    found = q.action_suggester.propose(remote, "watch")["groups"]
+    matched = {b for g in found for d in g["devices"] for b in d["matches"]}
+    assert matched == {"ok", "back", "vol_up", "play", "pause", "skip_forward", "num_5"}
+    assert "power" not in [g["id"] for g in found]  # it has only a switch button
 
 
 def test_the_chosen_ones_become_ordinary_actions_of_that_activity():
     q, remote, adapter = remote_and(SHIELD, AMP)
-    assert run(q.action_suggester.apply(remote, "watch", {"up": "shield", "vol_up": "amp"})) == {}
+    picks = {"up": "button.shield_0", "vol_up": "media_player.onkyo/volume_up"}
+    assert run(q.action_suggester.apply(remote, "watch", picks)) == {}
     assert remote.mappings() == {
         "up": {"actions": {"watch": [{"action": "button.press", "target": {"entity_id": "button.shield_0"}}]}},
         "vol_up": {"actions": {"watch": [{"action": "media_player.volume_up", "target": {"entity_id": "media_player.onkyo"}}]}},
@@ -139,14 +150,23 @@ def test_the_chosen_ones_become_ordinary_actions_of_that_activity():
     assert q.persistence.get("r1")["mappings"] == remote.mappings()
 
 
+def test_a_choice_replaces_the_activitys_own_action_and_leaves_the_global_one():
+    q, remote, _ = remote_and(SHIELD)
+    remote.set_actions("ok", GOOD)
+    remote.set_actions("ok", GOOD, "watch")
+    remote.set_actions("ok", GOOD, "music")
+    assert run(q.action_suggester.apply(remote, "watch", {"ok": "button.shield_2"})) == {}
+    assert remote.mappings()["ok"]["actions"] == {
+        "global": GOOD, "music": GOOD, "watch": [{"action": "button.press", "target": {"entity_id": "button.shield_2"}}]}
+
+
 def test_one_that_is_refused_does_not_stop_the_others():
-    bad = offer("bad", "Bad", presses=[Press("button.bad", "Down")])
-    q, remote, _ = remote_and(SHIELD, bad)
-    remote.set_actions("ok", GOOD)  # somebody else did that meanwhile
-    picks = {"down": "bad", "ok": "shield", "nope": "shield", "left": "shield", "back": "gone", "up": "shield"}
+    q, remote, _ = remote_and(SHIELD, offer("bad", "Bad", presses=[Press("button.bad", "Down")]))
+    picks = {"down": "button.bad", "nope": "button.shield_0", "back": "button.gone", "up": "button.shield_0"}
     failed = run(q.action_suggester.apply(remote, "watch", picks))
-    assert set(failed) == {"down", "ok", "nope", "left", "back"} and failed["down"] == "not a valid action"
-    assert set(remote.mappings()) == {"ok", "up"} and remote.mappings()["ok"] == {"actions": {"global": GOOD}}
+    assert set(failed) == {"down", "nope", "back"} and failed["down"] == "not a valid action"
+    assert failed["back"] == "Home Assistant no longer offers this."
+    assert set(remote.mappings()) == {"up"}
 
 
 def test_it_needs_an_activity():
@@ -155,7 +175,7 @@ def test_it_needs_an_activity():
         with pytest.raises(ConfigError):
             q.action_suggester.propose(remote, activity)
         with pytest.raises(ConfigError):
-            run(q.action_suggester.apply(remote, activity, {"up": "shield"}))
+            run(q.action_suggester.apply(remote, activity, {"up": "button.shield_0"}))
     assert remote.mappings() == {}
 
 
@@ -207,7 +227,8 @@ def test_the_commands_propose_and_apply():
 
     send(websocket_api.ws_suggestions_propose, activity_id="watch")
     assert [g["id"] for g in conn.results[-1][1]["groups"]] == ["power", "nav", "volch", "transport", "keypad"]
-    send(websocket_api.ws_suggestions_apply, activity_id="watch", picks={"up": "shield", "left": "shield"})
+    assert set(conn.results[-1][1]["devices"]) == {"shield"}
+    send(websocket_api.ws_suggestions_apply, activity_id="watch", picks={"up": "button.shield_0", "left": "button.gone"})
     reply = conn.results[-1][1]
     assert set(reply["mappings"]) == {"up"} and set(reply["failed"]) == {"left"}
     for command, more in ((websocket_api.ws_suggestions_propose, {}), (websocket_api.ws_suggestions_apply, {"picks": {}})):

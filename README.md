@@ -27,10 +27,10 @@ Actions run with these variables: `trigger` (from the trigger that fired), `qlic
 
 ## Suggested actions
 
-To fill in an activity's buttons quickly, choose the activity in **Actions for** in the **Actions** tab, and press **Suggest actions**. For each group of buttons, such as Navigation or Playback, choose the Home Assistant device it controls, or leave it at None. Qlick lists what each button would do, such as "Volume up: turn up the volume of Onkyo". Untick what you don't want, and save.
+To fill in an activity's buttons quickly, choose the activity in **Actions for** in the **Actions** tab, and press **Suggest actions**. For each group of buttons, such as Navigation or Playback, choose the Home Assistant device it controls, or leave it at None. Every button in the group then has a list of what that device can do, and Qlick fills in what fits, such as "Turn up the volume" for Volume up. Correct any, or choose None, and save.
 
 - The devices listed for a group are those with something for at least one of its buttons: a media player that supports it, or a button entity with a matching name. The activity's own devices come first.
-- Only buttons that do nothing in this activity are filled in: no switch buttons, and none with an action for this activity or a global one.
+- A button that already does something in this activity, also through its global action, starts at **Keep existing**. Choose something else to replace it for this activity. Switch buttons can't be changed here.
 - They become ordinary actions, for this activity only. You can change or delete them like any other, and nothing links them to the device afterwards.
 
 Check what you get: a button entity called "Play-Pause" is suggested for both Play and Pause, for example.
@@ -128,7 +128,7 @@ The current activity is kept through a restart, a crash or a power cut.
 
 ## Importing triggers from HAIR
 
-If HAIR is installed, an **Import triggers from HAIR** button appears in the **Triggers** tab. Name your HAIR triggers like Qlick's buttons ("Play", "Volume up", "5" or "Five"). Choose the HAIR remote and Qlick matches triggers to buttons by name. Buttons you added yourself are matched too. Correct any match, then import. Each import binds a button to the HAIR trigger's `<name> - Signal` event entity with a plain state trigger, and saves it like any trigger you set by hand. Qlick reads HAIR's entities from Home Assistant's registries and never changes anything in HAIR.
+If HAIR is installed, an **Import triggers from HAIR** button appears in the **Triggers** tab. Name your HAIR triggers like Qlick's buttons ("Play", "Volume up", "5" or "Five"). Choose the HAIR remote and Qlick matches triggers to buttons by name. Buttons you added yourself are matched too. A button that already has a trigger starts at **Keep existing**; choose another trigger to replace what it has. Correct any match, then import. Each import binds a button to the HAIR trigger's `<name> - Signal` event entity with a plain state trigger, and saves it like any trigger you set by hand. Qlick reads HAIR's entities from Home Assistant's registries and never changes anything in HAIR.
 
 ## What counts as a press
 

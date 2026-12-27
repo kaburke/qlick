@@ -47,7 +47,7 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 - The same button can have a different action in each activity, and a global fallback.
 - Any button can be made a switch button, which switches to an activity or to Off, or is a Help button, instead of running actions. It does the same in every activity and in Off. Several buttons can switch to the same activity.
 - Making a button a switch button removes its actions in every activity.
-- Have the plugin suggest actions for an activity’s buttons: for each group of buttons, I choose a Home Assistant device or none, and take the suggestions I want. It is a one-time fill, not a link, and only for buttons that do nothing in that activity.
+- Have the plugin suggest actions for an activity’s buttons: for each group of buttons, I choose a Home Assistant device or none, and take the suggestions I want. It is a one-time fill, not a link. A button that already does something keeps it, unless I choose otherwise.
 - Buttons that already have a mapping are visibly marked on the image.
 - A “listen” mode captures the next real event, so you don’t have to type event names.
 

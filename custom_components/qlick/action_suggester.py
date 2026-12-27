@@ -1,9 +1,9 @@
 """ActionSuggester: suggests what the buttons of an activity could do.
 
-An application service. For each group of buttons it proposes, for every Home Assistant
-device that has something to offer, an action for each button that does nothing in the
-activity yet. It applies the chosen ones through the Configurator, as ordinary action
-mappings. The matching rules are in `suggestions.py`. It holds no state.
+An application service. For each group of buttons it proposes the Home Assistant devices that
+fit, with the action that fits each button best and everything else the device can do. It
+applies the chosen ones through the Configurator, as ordinary action mappings. Whether to
+replace what a button already does is for the user to choose. The matching rules are in `suggestions.py`. It holds no state.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from .activity import Activity
 from .configurator import Configurator
 from .errors import ConfigError
 from .qlick_remote import QlickRemote
-from .suggestions import Offer, suggest
+from .suggestions import Offer, choices, suggest
 
 
 class OfferAdapter(Protocol):
@@ -34,50 +34,52 @@ class ActionSuggester:
             raise ConfigError("That activity does not exist.", str(activity_id))
         return activity
 
-    def propose(self, remote: QlickRemote, activity_id: str) -> list[dict[str, Any]]:
-        """The groups with a button that does nothing in the activity, and for each one the
-        devices that fit, with what they would do. The activity's own devices go first."""
+    def propose(self, remote: QlickRemote, activity_id: str) -> dict[str, Any]:
+        """What the panel shows. `groups` has each group with a button that can run actions,
+        and the devices that fit at least one of these buttons, with the id of the choice
+        that fits each one. The activity's own devices go first. `devices` has all the
+        choices of those devices."""
         wanted = set(self._activity(remote, activity_id).device_ids)
         offers = sorted(
             self._offers.offers(),
             key=lambda o: (o.entities.isdisjoint(wanted), o.name.casefold(), o.id),
         )
-        unused = remote.unused_buttons(activity_id)
-        found = []
+        switches = {button for button, m in remote.mappings().items() if "switch" in m}
+        groups, devices = [], {}
         for group in remote.groups():
-            buttons = [b for b in unused if b.group == group.id]
+            buttons = [b for b in remote.buttons() if b.group == group.id and b.id not in switches]
             if not buttons:
                 continue
-            devices = []
+            fitting = []
             for offer in offers:
-                if fits := suggest(buttons, offer, wanted):
-                    texts = {button: s.text for button, s in fits.items()}
-                    devices.append({"id": offer.id, "name": offer.name, "suggestions": texts})
-            found.append({"id": group.id, "label": group.label, "devices": devices})
-        return found
+                if matches := suggest(buttons, offer, wanted):
+                    fitting.append({"id": offer.id, "matches": matches})
+                    devices[offer.id] = {
+                        "name": offer.name,
+                        "choices": [
+                            {"id": c.id, "label": c.label, "under": c.under} for c in choices(offer)
+                        ],
+                    }
+            groups.append({"id": group.id, "label": group.label, "devices": fitting})
+        return {"groups": groups, "devices": devices}
 
     async def apply(
         self, remote: QlickRemote, activity_id: str, picks: dict[str, str]
     ) -> dict[str, str]:
-        """Give each picked button what its device would do, in this activity only.
+        """Give each picked button what was chosen for it, in this activity only.
 
-        `picks` is {button: device id}. Returns {button: error}. Each button is applied on
-        its own, so one that is refused does not stop the others.
+        `picks` is {button: id of a choice}. Returns {button: error}. Each button is applied
+        on its own, so one that is refused does not stop the others.
         """
-        wanted = self._activity(remote, activity_id).device_ids
-        offers = {offer.id: offer for offer in self._offers.offers()}
+        self._activity(remote, activity_id)
+        known = {c.id: c for offer in self._offers.offers() for c in choices(offer)}
         failed: dict[str, str] = {}
-        for button, device in picks.items():
+        for button, chosen in picks.items():
             try:
-                unused = [b for b in remote.unused_buttons(activity_id) if b.id == button]
-                if not unused:
-                    raise ConfigError("That button already does something in this activity.")
-                offer = offers.get(device)
-                suggestion = suggest(unused, offer, wanted).get(button) if offer else None
-                if suggestion is None:
-                    raise ConfigError("That device no longer has anything for this button.")
+                if (choice := known.get(chosen)) is None:
+                    raise ConfigError("Home Assistant no longer offers this.")
                 await self._configurator.set_actions(
-                    remote, button, [suggestion.action], activity_id
+                    remote, button, [choice.action], activity_id
                 )
             except ConfigError as err:
                 failed[button] = err.message

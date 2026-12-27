@@ -143,16 +143,15 @@ const STYLE = `
   .empty { padding: 24px 0; }
   a { color: var(--primary-color); }
   .import { margin-bottom: 16px; }
-  .import .rows { max-height: 360px; overflow: auto; margin-top: 8px; border: 1px solid var(--divider-color); border-radius: 8px; }
-  .import .irow { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--divider-color); }
-  .import .irow:last-child { border-bottom: none; }
-  .import .irow .lbl { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  .import .irow select { min-width: 160px; flex: 0 0 auto; }
-  .import input[type="checkbox"] { min-width: 0; margin: 0; }
-  .import .sgroup { margin-top: 12px; }
-  .import .sgroup .glabel { min-width: 160px; }
-  .import .srow { display: flex; align-items: baseline; gap: 8px; padding: 4px 8px; overflow-wrap: anywhere; }
-  .import .irow.setalready .lbl::after { content: " (already set)"; color: var(--secondary-text-color); font-size: 0.85em; }
+  /* Buttons and what to fill in for each one: its name, the choice, and an error. */
+  .import h4 { margin: 0; }
+  .fgroup { margin-top: 16px; }
+  .frow { display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 340px) minmax(0, 1fr); gap: 8px; align-items: center; margin-top: 6px; }
+  .frow > span { overflow-wrap: anywhere; }
+  .frow select { min-width: 0; width: 100%; box-sizing: border-box; }
+  .frow .error { margin: 0; }
+  :host([narrow]) .frow { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  :host([narrow]) .frow .error { grid-column: 1 / -1; }
   [hidden] { display: none !important; }
 `;
 
@@ -574,83 +573,103 @@ class QlickPanel extends HTMLElement {
 
   _renderImport() {
     const imp = this._imp;
-    const box = this._els.imp;
     if (!imp) {
-      box.hidden = true;
+      this._els.imp.hidden = true;
       return;
     }
     const hair = this._hair.find((r) => r.id === imp.hairId) || this._hair[0];
-    const bound = this._cfg.bindings || {};
     const remoteSel = h("select", { class: "hair-remote", onChange: (ev) => { imp.hairId = ev.target.value; this._proposeImport(); } },
-      ...this._hair.map((r) => h("option", { value: r.id }, r.name)));
+      this._hair.map((r) => h("option", { value: r.id }, r.name)));
     remoteSel.value = hair.id;
-    const rows = [];
-    for (const b of this._cfg.remote.buttons) {
-      const sel = h("select", { "data-button": b.id, onChange: (ev) => { imp.picks[b.id] = ev.target.value; this._renderImportCount(); } },
-        h("option", { value: "" }, "none"),
-        ...hair.triggers.map((t) => h("option", { value: t.entity_id }, t.name)));
-      sel.value = imp.picks[b.id] || "";
-      const note = imp.failed[b.id];
-      rows.push(h("div", { class: `irow ${bound[b.id]?.length ? "setalready" : ""}` },
-        h("span", { class: "lbl" }, b.label), sel, note ? h("span", { class: "error" }, note) : null));
-    }
-    this._els.impCount = h("button", { class: "go", onClick: () => this._runImport() }, "Import");
-    box.replaceChildren(
-      h("h3", {}, "Import triggers from HAIR"),
-      h("div", { class: "note" }, "Pick a HAIR remote. Qlick matches its triggers to this remote's buttons by name. Check the matches, correct any, and import. Nothing changes until you press Import."),
-      h("div", { class: "row" }, h("label", {}, "HAIR remote"), remoteSel),
-      imp.message ? h("div", { class: "error" }, imp.message) : null,
-      h("div", { class: "rows" }, rows),
-      h("div", { class: "row" }, this._els.impCount,
-        h("button", { class: "secondary", onClick: () => this._closeImport() }, "Cancel"),
-        h("span", { class: "note impstatus" })),
-    );
-    box.hidden = false;
-    this._renderImportCount();
+    const triggers = hair.triggers.map((t) => h("option", { value: t.entity_id }, t.name));
+    this._renderFill(this._els.imp, imp, {
+      title: "Import triggers from HAIR",
+      intro: "Pick a HAIR remote. Qlick matches its triggers to this remote's buttons by name. Check the matches, and correct any. Nothing changes until you press Import.",
+      what: ["Import", "trigger"],
+      save: () => this._runImport(),
+      close: () => this._closeImport(),
+      parts: [
+        h("div", { class: "frow" }, h("span", {}, "HAIR remote"), remoteSel),
+        ...this._cfg.remote.groups.map((group) => {
+          const buttons = this._cfg.remote.buttons.filter((b) => b.group === group.id);
+          return buttons.length ? h("div", { class: "fgroup" }, h("h4", {}, group.label),
+            buttons.map((b) => this._fillRow(imp, b, triggers, !!this._cfg.bindings?.[b.id]?.length))) : null;
+        }),
+      ],
+    });
   }
 
-  _renderImportCount() {
-    const n = Object.values(this._imp.picks).filter(Boolean).length;
-    this._els.impCount.textContent = n === 1 ? "Import 1 trigger" : `Import ${n} triggers`;
-    this._els.impCount.disabled = n === 0 || this._busy;
+  // -- filling in many buttons at once: the import and the suggested actions ----------------
+
+  // One button and what to fill in: one of the options, or nothing (""). For a button that
+  // has something already, nothing means that it keeps that.
+  _fillRow(state, button, options, has) {
+    const select = h("select", { "data-button": button.id, "aria-label": button.label, onChange: (ev) => {
+      state.picks[button.id] = ev.target.value;
+      this._renderFillBar(state);
+    } }, h("option", { value: "" }, has ? "Keep existing" : "None"), options.map((o) => o.cloneNode(true)));
+    select.value = state.picks[button.id] || "";
+    const error = state.failed[button.id];
+    return h("div", { class: "frow" }, h("span", { class: "lbl" }, button.label), select, error ? h("span", { class: "error" }, error) : null);
+  }
+
+  _picked(state) {
+    return Object.fromEntries(Object.entries(state.picks).filter(([, v]) => v));
+  }
+
+  // The box, with the bar that has its Save button in view while the page scrolls.
+  _renderFill(box, state, { title, intro, parts, what, save, close }) {
+    state.what = what;
+    state.bar = h("div", { class: "savebar" }, h("span", { class: "what" }, h("b", {}, title)),
+      h("button", { class: "secondary cancel", onClick: close }, "Cancel"), h("button", { class: "go", onClick: save }));
+    box.replaceChildren(...[
+      h("h3", {}, title), h("div", { class: "note" }, intro),
+      state.message ? h("div", { class: "error" }, state.message) : null, ...parts, state.bar,
+    ].filter(Boolean));
+    box.hidden = false;
+    this._renderFillBar(state);
+  }
+
+  _renderFillBar({ bar, what: [verb, thing], picks }) {
+    const n = Object.values(picks).filter(Boolean).length;
+    bar.lastChild.textContent = `${verb} ${n} ${thing}${n === 1 ? "" : "s"}`;
+    bar.lastChild.disabled = n === 0 || this._busy;
+  }
+
+  // Send what was chosen. What is refused stays chosen, with the reason beside it. Returns
+  // how many were saved if that was all of them.
+  async _sendFill(state, msg, done, render) {
+    const picks = this._picked(state);
+    this._busy = true;
+    this._renderFillBar(state);
+    let saved = null;
+    try {
+      const { failed, ...cfg } = await this._hass.callWS({ ...msg, remote_id: this._remoteId, picks });
+      this._cfg = cfg;
+      state.failed = failed || {};
+      state.picks = Object.fromEntries(Object.entries(picks).filter(([b]) => state.failed[b]));
+      const bad = Object.keys(state.picks).length;
+      const good = Object.keys(picks).length - bad;
+      state.message = bad ? `${done} ${good}. ${bad} could not be; see below.` : "";
+      if (!bad) saved = good;
+      this._loadDraft();
+      this._renderAll();
+    } catch (err) {
+      state.message = this._errorText(err);
+    }
+    this._busy = false;
+    if (saved === null) render();
+    return saved;
   }
 
   async _runImport() {
     const imp = this._imp;
     if (!imp || this._busy) return;
-    const picks = Object.fromEntries(Object.entries(imp.picks).filter(([, v]) => v));
-    this._busy = true;
-    this._renderImportCount();
-    try {
-      const reply = await this._hass.callWS({
-        type: "qlick/hair/import", remote_id: this._remoteId, hair_id: imp.hairId, picks,
-      });
-      const failed = reply.failed || {};
-      const { failed: _drop, ...cfg } = reply;
-      this._cfg = cfg;
-      this._loadDraft();
-      this._renderAll();
-      const done = Object.keys(picks).length - Object.keys(failed).length;
-      if (Object.keys(failed).length) {
-        imp.failed = failed;
-        imp.picks = Object.fromEntries(Object.entries(picks).filter(([b]) => failed[b]));
-        imp.message = `Imported ${done}. ${Object.keys(failed).length} could not be imported; see below.`;
-        this._busy = false;
-        this._renderImport();
-        return;
-      }
-      this._closeImport();
-      this._status = `Imported ${done} trigger${done === 1 ? "" : "s"} from HAIR.`;
-      this._renderEditorState();
-      this._setGeneral("");
-      this._showBanner(this._status, true);
-    } catch (err) {
-      imp.message = this._errorText(err);
-      this._busy = false;
-      this._renderImport();
-      return;
-    }
-    this._busy = false;
+    const n = await this._sendFill(imp, { type: "qlick/hair/import", hair_id: imp.hairId }, "Imported", () => this._renderImport());
+    if (n === null) return;
+    this._closeImport();
+    this._setGeneral("");
+    this._showBanner(`Imported ${n} trigger${n === 1 ? "" : "s"} from HAIR.`, true);
   }
 
   // -- suggesting actions for the buttons of an activity ------------------------------
@@ -671,101 +690,71 @@ class QlickPanel extends HTMLElement {
     const scope = this._scope;
     this._setGeneral("");
     try {
-      const { groups } = await this._hass.callWS({ type: "qlick/suggestions/propose", remote_id: this._remoteId, activity_id: scope });
+      const { groups, devices } = await this._hass.callWS({ type: "qlick/suggestions/propose", remote_id: this._remoteId, activity_id: scope });
       if (this._scope !== scope || this._tab !== "actions") return;
       // Every group starts blank: nothing is suggested until a device is chosen for it.
-      this._sug = { groups, devices: {}, skip: new Set(), message: "", failed: {} };
+      this._sug = { groups, devices, chosen: {}, picks: {}, message: "", failed: {} };
       this._renderSuggest();
     } catch (err) {
       this._setGeneral(this._errorText(err));
     }
   }
 
-  // What is suggested in one group, for the device chosen there: [button, text] pairs.
-  _suggested(group) {
-    const device = group.devices.find((d) => d.id === this._sug.devices[group.id]);
-    return this._inOrder(Object.keys(device?.suggestions || {})).map((b) => [b, device.suggestions[b]]);
+  // Whether a button does something in the activity: an action of its own, or a global one.
+  _hasAction(button) {
+    return [this._scope, GLOBAL].some((scope) => this._actionsOf(button, scope)?.length);
   }
 
-  // The suggestions that are not unticked: {button: device id}.
-  _suggestPicks() {
-    const { groups, devices, skip } = this._sug;
-    return Object.fromEntries(groups.flatMap((g) => this._suggested(g).filter(([b]) => !skip.has(b)).map(([b]) => [b, devices[g.id]])));
+  // Choose a device for a group, and start from what fits its buttons best. A button that
+  // does something already keeps that.
+  _chooseDevice(group, id) {
+    const { chosen, picks, failed } = this._sug;
+    chosen[group.id] = id;
+    const matches = group.devices.find((d) => d.id === id)?.matches || {};
+    for (const b of this._cfg.remote.buttons.filter((x) => x.group === group.id)) {
+      picks[b.id] = this._hasAction(b.id) ? "" : matches[b.id] || "";
+      delete failed[b.id];
+    }
+    this._renderSuggest();
+    this._els.sug.querySelector(`[data-group="${group.id}"]`).focus();
   }
 
   _renderSuggest() {
-    const { groups, devices, skip, message, failed } = this._sug;
-    const box = this._els.sug;
+    const sug = this._sug;
     const groupBox = (group) => {
-      const select = h("select", { "data-group": group.id, "aria-label": group.label, onChange: (ev) => {
-        devices[group.id] = ev.target.value;
-        this._renderSuggest();
-      } }, h("option", { value: "" }, "None"), group.devices.map((d) => h("option", { value: d.id }, d.name)));
-      select.value = devices[group.id] || "";
-      return h("div", { class: "sgroup" },
-        h("div", { class: "row" }, h("span", { class: "glabel" }, group.label), group.devices.length ? select : h("span", { class: "note" }, "No matching device")),
-        this._suggested(group).map(([button, text]) => {
-          const tick = h("input", { type: "checkbox", "data-button": button, onChange: (ev) => {
-            if (ev.target.checked) skip.delete(button);
-            else skip.add(button);
-            this._renderSuggestCount();
-          } });
-          tick.checked = !skip.has(button);
-          return h("label", { class: "srow" }, tick, h("span", {}, `${this._label(button)}: ${text}`),
-            failed[button] ? h("span", { class: "error" }, failed[button]) : null);
-        }));
+      const device = sug.devices[sug.chosen[group.id]];
+      const select = h("select", { "data-group": group.id, "aria-label": `Device for ${group.label}`, onChange: (ev) => this._chooseDevice(group, ev.target.value) },
+        h("option", { value: "" }, "None"), group.devices.map((d) => h("option", { value: d.id }, sug.devices[d.id].name)));
+      select.value = sug.chosen[group.id] || "";
+      // The choices under their headings, in the order they came.
+      const choices = device?.choices || [];
+      const options = [...new Set(choices.map((c) => c.under))].map((under) => h("optgroup", { label: under },
+        choices.filter((c) => c.under === under).map((c) => h("option", { value: c.id }, c.label))));
+      return h("div", { class: "fgroup" },
+        h("div", { class: "frow" }, h("h4", {}, group.label), group.devices.length ? select : h("span", { class: "note" }, "No matching device")),
+        !device ? null : this._cfg.remote.buttons.filter((b) => b.group === group.id).map((b) => (this._isSwitch(b.id)
+          ? h("div", { class: "frow" }, h("span", { class: "lbl" }, b.label), h("span", { class: "note" }, this._switchText(b.id)))
+          : this._fillRow(sug, b, options, this._hasAction(b.id)))));
     };
-    this._els.sugGo = h("button", { class: "go", onClick: () => this._runSuggest() });
-    box.replaceChildren(
-      h("h3", {}, `Suggest actions for ${this._activityName(this._scope)}`),
-      h("div", { class: "note" }, groups.length
-        ? "Choose a device for a group of buttons, and Qlick suggests what they do. Untick what you don't want. Only buttons that do nothing in this activity are included. Nothing changes until you press Save."
-        : "Every button already does something in this activity."),
-      message ? h("div", { class: "error" }, message) : "",
-      ...groups.map(groupBox),
-      h("div", { class: "row" }, groups.length ? this._els.sugGo : "",
-        h("button", { class: "secondary cancelsuggest", onClick: () => this._closeSuggest() }, groups.length ? "Cancel" : "Close")),
-    );
-    box.hidden = false;
-    this._renderSuggestCount();
-  }
-
-  _renderSuggestCount() {
-    const n = Object.keys(this._suggestPicks()).length;
-    this._els.sugGo.textContent = n === 1 ? "Save 1 action" : `Save ${n} actions`;
-    this._els.sugGo.disabled = n === 0 || this._busy;
+    this._renderFill(this._els.sug, sug, {
+      title: `Suggest actions for ${this._activityName(this._scope)}`,
+      intro: "Choose a device for a group of buttons, and Qlick fills in what fits. Check it, and correct any. Nothing changes until you press Save.",
+      what: ["Save", "action"],
+      save: () => this._runSuggest(),
+      close: () => this._closeSuggest(),
+      parts: sug.groups.map(groupBox),
+    });
   }
 
   async _runSuggest() {
     const sug = this._sug;
     if (!sug || this._busy || !this._canLeave()) return;
-    const picks = this._suggestPicks();
-    this._busy = true;
-    this._renderSuggestCount();
-    let done = 0;
-    try {
-      const { failed, ...cfg } = await this._hass.callWS({
-        type: "qlick/suggestions/apply", remote_id: this._remoteId, activity_id: this._scope, picks });
-      this._cfg = cfg;
-      sug.failed = failed;
-      done = Object.keys(picks).length - Object.keys(failed).length;
-      sug.message = Object.keys(failed).length ? `Saved ${done}. ${Object.keys(failed).length} could not be saved; see below.` : "";
-      // Leave what is saved out of the box, and what was unticked in it.
-      for (const group of sug.groups) for (const device of group.devices) {
-        for (const button of Object.keys(picks)) if (!failed[button]) delete device.suggestions[button];
-      }
-      this._loadDraft();
-      if (!sug.message) this._closeSuggest();
-    } catch (err) {
-      sug.message = this._errorText(err);
-    }
-    this._busy = false;
-    this._renderAll();
-    if (this._sug) this._renderSuggest();
-    else {
-      this._setGeneral("");
-      this._showBanner(`Saved ${done} action${done === 1 ? "" : "s"} for ${this._activityName(this._scope)}.`, true);
-    }
+    const scope = this._scope;
+    const n = await this._sendFill(sug, { type: "qlick/suggestions/apply", activity_id: scope }, "Saved", () => this._renderSuggest());
+    if (n === null) return;
+    this._closeSuggest();
+    this._setGeneral("");
+    this._showBanner(`Saved ${n} action${n === 1 ? "" : "s"} for ${this._activityName(scope)}.`, true);
   }
 
   // -- activities ------------------------------------------------------------------
@@ -791,6 +780,12 @@ class QlickPanel extends HTMLElement {
   // The name of what a button switches to: an activity, Off (null) or Help.
   _targetName(target) {
     return target === null ? "Off" : target === HELP ? "Help" : this._activityName(target);
+  }
+
+  // What a switch button does, in a few words.
+  _switchText(button) {
+    const target = this._targetOf(button);
+    return target === HELP ? "Help" : `switches to ${this._targetName(target)}`;
   }
 
   // Whether a button is a switch button, which runs no actions.
@@ -1631,7 +1626,7 @@ class QlickPanel extends HTMLElement {
         if (this._tab === "triggers") {
           chips.push(pill("set", bound, bad("bindings"), "bound", "A trigger is set"));
         } else {
-          if (isSwitch) chips.push(h("span", { class: "chip" }, `${this._targetOf(b.id) === HELP ? "" : "switches to "}${this._targetName(this._targetOf(b.id))}`));
+          if (isSwitch) chips.push(h("span", { class: "chip" }, this._switchText(b.id)));
           else if (falls) chips.push(pill("global", true, bad(`mappings.${GLOBAL}`), "shared", "Runs its global action"));
           else chips.push(pill("set", has, bad(`mappings.${this._scope}`), "bound", "An action is set"));
           if ((isSwitch || has || falls) && !bound) chips.push(this._noTrigger());
