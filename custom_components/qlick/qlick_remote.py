@@ -14,9 +14,10 @@ shows them.
 Saved form (one per remote):
 
     {
-      "version": 5,
+      "version": 7,
       "buttons": [{"id": "netflix", "label": "Netflix"}, ...],
       "activities": [<see activity.py>, ...],
+      "icons": {"off": "mdi:power", "help": "mdi:help-circle"},      or null for no icon
       "bindings": {"vol_up": [<trigger in the editor's format>, ...]},
       "mappings": {"vol_up": {"actions": {"global": [<action>, ...]}},
                    "tv": {"switch": "watch_tv"}},
@@ -57,6 +58,7 @@ from .mapping import (
     ActionMapping,
     Mapping,
     Resolved,
+    ResolvedSwitch,
     SwitchMapping,
     is_step_list,
     parse_mapping,
@@ -65,6 +67,11 @@ from .names import clean_name, is_id, new_id
 
 # The panel lists these beside the activities, so no activity may be called the same.
 RESERVED_NAMES = ("off", "global", "help")
+
+# The icons that Off and Help have when a remote is added. After that they are the user's: one
+# that was removed stays removed.
+FIRST_ICONS = {"off": "mdi:power", "help": "mdi:help-circle"}
+ICON_KEYS = {None: "off", CURRENT: "help"}  # by the target of a switch button
 
 # The heading for the remote's own buttons.
 OWN_GROUP = Group("added", "Added buttons")
@@ -93,6 +100,10 @@ class QlickRemote:
         self._definition = definition
         self._own_buttons: list[Button] = self._parse_buttons(saved.get("buttons"))
         self._activities: list[Activity] = parse_activities(saved.get("activities"))
+        icons = saved.get("icons")
+        self._icons: dict[str, str | None] = {
+            key: icon if is_icon(icon := icons.get(key)) else None for key in FIRST_ICONS
+        } if isinstance(icons, dict) else dict(FIRST_ICONS)
         self._bindings: dict[str, list[dict[str, Any]]] = {
             str(button): copy.deepcopy(triggers)
             for button, triggers in _section(saved, "bindings").items()
@@ -161,6 +172,23 @@ class QlickRemote:
         """The activity with this id, or None."""
         return next((a for a in self._activities if a.id == activity_id), None)
 
+    def icons(self) -> dict[str, str | None]:
+        """The icons of Off and Help, by "off" and "help". None is no icon."""
+        return dict(self._icons)
+
+    def button_icon(self, button: str) -> str | None:
+        """The icon of what a button switches to. None if that has none, or if the button
+        doesn't switch. Users don't choose an icon for a button itself."""
+        mapping = self._mappings.get(button)
+        # A switch button does the same whatever the current activity is.
+        resolved = mapping.resolve(self._current) if mapping is not None else None
+        if not isinstance(resolved, ResolvedSwitch):
+            return None
+        if resolved.target in ICON_KEYS:
+            return self._icons[ICON_KEYS[resolved.target]]
+        activity = self.activity(resolved.target)
+        return activity.icon if activity is not None else None
+
     def bindings(self) -> dict[str, list[dict[str, Any]]]:
         """A copy of the trigger bindings, keyed by button id."""
         return copy.deepcopy(self._bindings)
@@ -181,6 +209,7 @@ class QlickRemote:
             "version": STORAGE_VERSION,
             "buttons": [{"id": b.id, "label": b.label} for b in self._own_buttons],
             "activities": [a.to_dict() for a in self._activities],
+            "icons": self.icons(),
             "bindings": self.bindings(),
             "mappings": self.mappings(),
             "state": {
@@ -290,7 +319,7 @@ class QlickRemote:
 
     def subscribe(self, observer: Callable[[], None]) -> Callable[[], None]:
         """Call `observer` when the current activity, the list of activities, the remote's
-        own buttons or `switching` changes.
+        own buttons, an icon, what a button switches to or `switching` changes.
 
         Returns a function that ends the subscription.
         """
@@ -388,12 +417,16 @@ class QlickRemote:
         self._activities = [*others[:position], activity, *others[position:]]
         self._publish()
 
-    def set_activity_icon(self, activity_id: Any, icon: Any) -> None:
-        """Set an activity's icon. None is no icon."""
-        activity = self._check_activity(activity_id)
+    def set_icon(self, target: Any, icon: Any) -> None:
+        """Set the icon of what a button can switch to: an activity, Off (None), or CURRENT,
+        which is Help. An icon of None is no icon."""
         if icon is not None and not is_icon(icon):
             raise ConfigError("An icon needs a name such as mdi:movie.", str(icon))
-        self._replace_activity(replace(activity, icon=icon))
+        if target is None or target == CURRENT:
+            self._icons[ICON_KEYS[target]] = icon
+        else:
+            self._replace_activity(replace(self._check_activity(target), icon=icon))
+        self._publish()
 
     def _replace_activity(self, changed: Activity) -> None:
         self._activities = [changed if a.id == changed.id else a for a in self._activities]
@@ -545,12 +578,14 @@ class QlickRemote:
         """
         self.check_switch(button, target)
         self._replace(button, SwitchMapping(target))
+        self._publish()
 
     def clear_switch(self, button: Any) -> None:
         """Stop a button from switching. Does nothing if it is not a switch button."""
         mapping = self._mappings.get(self._check_button(button))
         if mapping is not None:
             self._replace(button, mapping.without_switch())
+            self._publish()
 
     def _with_actions(self, button: Any, actions: Any, scope: str) -> Mapping | None:
         button = self._check_button(button)

@@ -45,7 +45,7 @@ If your remote has buttons that Qlick doesn't list, such as the soft buttons on 
 
 Create activities in the **Activities** tab, and choose the buttons that start each one. A switch button does the same in every activity and in Off, and runs no actions. Making a button a switch button deletes its actions when you save, so the panel says so beside the button and asks before it saves.
 
-Each activity in the list has a **⋮** menu to rename, duplicate or delete it. A duplicate has the same devices, "When it starts" and "When it ends" actions, and button actions, and you can change it without changing the original. No button switches to it until you choose one. Drag an activity by its handle to change the order. An activity can have an icon, which the panel shows on the buttons that switch to it.
+Each activity in the list has a **⋮** menu to rename, duplicate or delete it. A duplicate has the same devices, "When it starts" and "When it ends" actions, and button actions, and you can change it without changing the original. No button switches to it until you choose one. Drag an activity by its handle to change the order. An activity can have an icon, and so can Off and Help. The buttons that switch to one of them have the same icon.
 
 Any other button runs the action set for the current activity, or else its global one.
 

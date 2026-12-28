@@ -186,7 +186,9 @@ def test_the_entity_shows_the_own_buttons_and_says_when_they_change():
     remote.rename_button("lights", "Lamps")
     remote.delete_button("netflix")
     assert seen == [["Netflix"], ["Netflix", "Lights"], ["Lights", "Netflix"], ["Lamps", "Netflix"], ["Lamps"]]
-    assert ent.extra_state_attributes["own_buttons"] == [{"id": "lights", "name": "Lamps"}]
+    assert ent.extra_state_attributes["own_buttons"] == [{"id": "lights", "name": "Lamps", "icon": None}]
+    remote.set_switch("lights", None)
+    assert ent.extra_state_attributes["own_buttons"] == [{"id": "lights", "name": "Lamps", "icon": "mdi:power"}]
 
 
 def test_turn_on_takes_a_name_an_id_or_nothing():

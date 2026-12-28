@@ -110,7 +110,7 @@ const { openPanel } = require("./panel_page.js");
   await view.click(); await wait();
   check("and back to the image", (await panel.locator(".imagebox .key[tabindex]").count()) === 40 && (await panel.locator(".item").count()) === 3);
 
-  // ---- the icon of an activity ----
+  // ---- icons ----
   await tab("activities");
   const icons = () => panel.locator(".aitem .open ha-icon").evaluateAll((all) => all.map((e) => e.getAttribute("icon")).join());
   check("the list of activities shows the same icons", (await icons()) === "mdi:television,mdi:play-circle,mdi:power,mdi:help-circle", await icons());
@@ -124,14 +124,21 @@ const { openPanel } = require("./panel_page.js");
   check("an icon is a draft until Save", (await shown()) === "mdi:music" && (await bar()).includes("Unsaved changes") && (await icons()).includes("mdi:play-circle"));
   await save();
   r = await last();
-  check("Save saves it", r.type === "qlick/activity/icon" && r.activity_id === "music" && r.icon === "mdi:music" && (await icons()).startsWith("mdi:television,mdi:music") && (await bar()).endsWith("Saved."), JSON.stringify(r));
+  check("Save saves it", r.type === "qlick/icon/set" && r.target === "music" && r.icon === "mdi:music" && (await icons()).startsWith("mdi:television,mdi:music") && (await bar()).endsWith("Saved."), JSON.stringify(r));
   await icon("bad"); await save();
   check("a refused one says why, beside it", (await panel.locator('[data-error="icon"]').textContent()).startsWith("An icon needs") && (await bar()).includes("Not everything"));
   await icon(undefined); await save();
   r = await last();
   check("it can be removed", r.icon === null && (await shown()) === undefined && (await bar()).endsWith("Saved."), JSON.stringify(r));
   await panel.locator('.aitem[data-target="off"] .open').click(); await wait();
-  check("Off has no icon to choose", (await panel.locator(".iconpart").count()) === 0);
+  check("Off has an icon too", (await shown()) === "mdi:power" && (await bar()) === "Off", await bar());
+  await icon("mdi:sleep"); await save();
+  r = await last();
+  check("which can be changed", r.type === "qlick/icon/set" && r.target === null && r.icon === "mdi:sleep" && (await icons()).includes("mdi:sleep,mdi:help-circle"), JSON.stringify(r));
+  await panel.locator('.aitem[data-target="@current"] .open').click(); await wait();
+  await icon(undefined); await save();
+  r = await last();
+  check("and Help's can be removed", r.target === "@current" && r.icon === null && (await shown()) === undefined && (await icons()).endsWith("mdi:sleep,mdi:play-circle"), JSON.stringify(r));
 
   // ---- a phone ----
   await page.setViewportSize({ width: 360, height: 700 });

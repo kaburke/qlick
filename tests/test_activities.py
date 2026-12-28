@@ -8,6 +8,7 @@ from test_wiring import Connection, entry, hass_with
 
 from qlick import websocket_api
 from qlick.errors import ConfigError
+from qlick.mapping import CURRENT
 from qlick.names import new_id
 from qlick.persistence import migrate
 from qlick.qlick_remote import QlickRemote
@@ -169,11 +170,12 @@ def test_version_1_data_gains_activities_and_loses_nothing():
     section = {"version": 1, "bindings": {"a": [{"trigger": "t"}]}, "mappings": {"global": {"a": GOOD}}}
     data = migrate(1, {"version": 1, "remotes": {"r1": section}})
     assert data == {
-        "version": 6,
+        "version": 7,
         "remotes": {
             "r1": {
-                "version": 6,
+                "version": 7,
                 "activities": [],
+                "icons": {"off": "mdi:power", "help": "mdi:help-circle"},
                 "bindings": {"a": [{"trigger": "t"}]},
                 "mappings": {"a": {"actions": {"global": GOOD}}},
             }
@@ -206,7 +208,7 @@ def test_version_2_data_keeps_what_has_an_equivalent_and_drops_the_rest(caplog):
 
 
 def test_current_and_odd_data_pass_through_migration():
-    assert migrate(6, {"remotes": {"r1": {"x": 1}}}) == {"version": 6, "remotes": {"r1": {"x": 1}}}
+    assert migrate(7, {"remotes": {"r1": {"x": 1}}}) == {"version": 7, "remotes": {"r1": {"x": 1}}}
     assert migrate(1, {"remotes": "junk"})["remotes"] == "junk"
     odd = {"r1": 5, "r2": {"activities": 5, "mappings": 5}, "r3": {"activities": [5], "mappings": {"global": 5, "x": {"a": {"switch": []}}}}}
     assert migrate(2, {"remotes": odd})["remotes"]["r3"]["mappings"] == {}
@@ -300,6 +302,10 @@ def test_the_commands_add_rename_and_delete():
     send(websocket_api.ws_activity_move, activity_id="movies", position=0)
     assert [a["id"] for a in conn.results[-1][1]["activities"]] == ["movies", "tv"]
     assert [a["id"] for a in q.persistence.get("r1")["activities"]] == ["movies", "tv"]
+    send(websocket_api.ws_icon_set, target="tv", icon="mdi:movie")
+    send(websocket_api.ws_icon_set, target=None, icon=None)
+    assert conn.results[-1][1]["activities"][1]["icon"] == "mdi:movie"
+    assert conn.results[-1][1]["icons"] == {"off": None, "help": "mdi:help-circle"}
     send(websocket_api.ws_activity_delete, activity_id="movies")
     send(websocket_api.ws_activity_delete, activity_id="tv")
     assert conn.results[-1][1]["activities"] == []
@@ -311,16 +317,55 @@ def test_the_commands_add_rename_and_delete():
 def test_an_activity_can_have_an_icon():
     _a, _s, persistence, *_, configurator = build()
     remote = remote_with("TV")
-    run(configurator.set_activity_icon(remote, "tv", "mdi:movie"))
+    run(configurator.set_icon(remote, "tv", "mdi:movie"))
     assert persistence.get("r1")["activities"][0]["icon"] == "mdi:movie"
     run(configurator.rename_activity(remote, "tv", "Telly"))
     run(configurator.copy_activity(remote, "tv", "Films"))
     assert [a.icon for a in remote.activities()] == ["mdi:movie", "mdi:movie"]
     for bad in ("movie", "", "mdi:a b", 5, ["mdi:movie"]):
         with pytest.raises(ConfigError, match="An icon needs"):
-            remote.set_activity_icon("tv", bad)
-    run(configurator.set_activity_icon(remote, "tv", None))
+            remote.set_icon("tv", bad)
+    run(configurator.set_icon(remote, "tv", None))
     assert remote.activity("tv").icon is None
+    for unknown in ("gone", 5, []):
+        with pytest.raises(ConfigError, match="does not exist"):
+            remote.set_icon(unknown, "mdi:movie")
+
+
+def test_off_and_help_start_with_an_icon_that_can_be_changed_and_removed():
+    _a, _s, persistence, *_, configurator = build()
+    remote = remote_with("TV")
+    assert remote.icons() == {"off": "mdi:power", "help": "mdi:help-circle"}
+    run(configurator.set_icon(remote, None, "mdi:sleep"))
+    run(configurator.set_icon(remote, CURRENT, None))
+    assert persistence.get("r1")["icons"] == {"off": "mdi:sleep", "help": None}
+    again = QlickRemote("r1", tiny(), persistence.get("r1"))
+    assert again.icons() == {"off": "mdi:sleep", "help": None}, "one that was removed stays removed"
+    assert remote_with(config={"icons": {"off": 5}}).icons() == {"off": None, "help": None}
+
+
+def test_version_6_data_gains_the_icons_that_off_and_help_had():
+    section = {"version": 6, "activities": [{"id": "tv", "name": "TV", "icon": "mdi:movie"}]}
+    data = migrate(6, {"version": 6, "remotes": {"r1": dict(section)}})
+    icons = {"off": "mdi:power", "help": "mdi:help-circle"}
+    assert data == {"version": 7, "remotes": {"r1": {**section, "version": 7, "icons": icons}}}
+    remote = remote_with(config=data["remotes"]["r1"])
+    assert remote.icons() == icons and remote.activity("tv").icon == "mdi:movie"
+
+
+def test_a_button_has_the_icon_of_what_it_switches_to():
+    remote = remote_with("TV")
+    seen = []
+    remote.subscribe(lambda: seen.append(remote.button_icon("a")))
+    remote.set_actions("a", GOOD)
+    assert remote.button_icon("a") is None
+    for target in ("tv", None, CURRENT):
+        remote.set_switch("a", target)
+    remote.set_icon("tv", "mdi:movie")
+    remote.set_switch("a", "tv")
+    remote.set_icon("tv", None)
+    remote.clear_switch("a")
+    assert seen == [None, "mdi:power", "mdi:help-circle", "mdi:help-circle", "mdi:movie", None, None]
 
 
 def test_a_saved_icon_that_cannot_be_used_is_left_out():

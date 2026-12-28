@@ -86,7 +86,10 @@ class QlickRemoteEntity(RemoteEntity):
             "last_activity": last.name if last is not None else None,
             "switching": self._remote.switching,
             "model": self._remote.definition.id,
-            "own_buttons": [{"id": b.id, "name": b.label} for b in self._remote.own_buttons()],
+            "own_buttons": [
+                {"id": b.id, "name": b.label, "icon": self._remote.button_icon(b.id)}
+                for b in self._remote.own_buttons()
+            ],
         }
 
     async def async_added_to_hass(self) -> None:

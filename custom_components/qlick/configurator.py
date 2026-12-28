@@ -205,10 +205,9 @@ class Configurator:
         remote.move_activity(activity_id, position)
         self._persistence.save(remote.id, remote.to_saved())
 
-    async def set_activity_icon(
-        self, remote: QlickRemote, activity_id: str, icon: str | None
-    ) -> None:
-        remote.set_activity_icon(activity_id, icon)
+    async def set_icon(self, remote: QlickRemote, target: str | None, icon: str | None) -> None:
+        """Set the icon of an activity, of Off (None) or of Help."""
+        remote.set_icon(target, icon)
         self._persistence.save(remote.id, remote.to_saved())
 
     async def set_activity_devices(

@@ -44,6 +44,7 @@ def payload(qlick: Any, remote: Any, name: str) -> dict[str, Any]:
         },
         "own_buttons": [b.id for b in remote.own_buttons()],
         "activities": [a.to_dict() for a in remote.activities()],
+        "icons": remote.icons(),
         "bindings": remote.bindings(),
         "repeating": qlick.health_check.repeating(remote),
         "mappings": remote.mappings(),
@@ -332,15 +333,15 @@ async def ws_activity_move(hass: HomeAssistant, connection: Any, msg: dict) -> N
 
 @websocket_api.websocket_command(
     {
-        "type": f"{DOMAIN}/activity/icon",
+        "type": f"{DOMAIN}/icon/set",
         "remote_id": str,
-        "activity_id": str,
+        "target": object,  # as in switch/set
         "icon": object,  # an icon name, or null for none; QlickRemote checks it
     }
 )
 @websocket_api.require_admin
 @websocket_api.async_response
-async def ws_activity_icon(hass: HomeAssistant, connection: Any, msg: dict) -> None:
+async def ws_icon_set(hass: HomeAssistant, connection: Any, msg: dict) -> None:
     if (found := _find(hass, connection, msg)) is not None:
         qlick, remote, name = found
         await _change(
@@ -349,9 +350,7 @@ async def ws_activity_icon(hass: HomeAssistant, connection: Any, msg: dict) -> N
             name,
             connection,
             msg,
-            lambda: qlick.configurator.set_activity_icon(
-                remote, msg["activity_id"], msg["icon"]
-            ),
+            lambda: qlick.configurator.set_icon(remote, msg["target"], msg["icon"]),
         )
 
 
@@ -564,7 +563,7 @@ COMMANDS = (
     ws_activity_copy,
     ws_activity_rename,
     ws_activity_move,
-    ws_activity_icon,
+    ws_icon_set,
     ws_activity_delete,
     ws_devices_set,
     ws_activity_actions_set,

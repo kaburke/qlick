@@ -19,7 +19,7 @@ PANEL_ICON = f"{ICON_PREFIX}:remote"
 PANEL_ICON_FALLBACK = "mdi:remote"
 
 STORAGE_KEY = DOMAIN
-STORAGE_VERSION = 6
+STORAGE_VERSION = 7
 # Until a switch ends, the remote's action buttons do nothing. So a power command has a
 # limit. The user's own actions have none: they may contain any delay.
 POWER_TIME_LIMIT = 10  # seconds; a power command that takes longer has failed

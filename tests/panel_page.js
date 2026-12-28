@@ -25,7 +25,7 @@ async function openPanel({ view } = {}) {
     window.confirm = (t) => { window.__native.push(t); return false; };
     window.__toasts = [];
     window.addEventListener("hass-notification", (ev) => window.__toasts.push(ev.detail.message));
-    const mk = (id, name) => ({ id, name, remote: model, activities: [], bindings: {}, mappings: {}, problems: [] });
+    const mk = (id, name) => ({ id, name, remote: model, activities: [], bindings: {}, mappings: {}, problems: [], icons: { off: "mdi:power", help: "mdi:help-circle" } });
     const cfgs = { r1: mk("r1", "Lounge"), r2: mk("r2", "Bedroom") };
     cfgs.r1.bindings.vol_up = [{ trigger: "button.pressed" }];
     cfgs.r1.mappings.vol_up = { actions: { global: [{ action: "media_player.volume_up" }] } };
@@ -74,10 +74,13 @@ async function openPanel({ view } = {}) {
             list.splice(msg.position, 0, ...list.splice(list.findIndex((a) => a.id === msg.activity_id), 1));
             return out();
           }
-          case "qlick/activity/icon":
+          case "qlick/icon/set": {
             if (msg.icon === "bad") fail("An icon needs a name such as mdi:movie.");
-            cfgs[msg.remote_id].activities.find((a) => a.id === msg.activity_id).icon = msg.icon;
+            const c = cfgs[msg.remote_id], key = msg.target === null ? "off" : msg.target === "@current" ? "help" : null;
+            if (key) c.icons[key] = msg.icon;
+            else c.activities.find((a) => a.id === msg.target).icon = msg.icon;
             return out();
+          }
           case "qlick/button/move": {
             if (window.__refuse) fail("There is no such place in the list of buttons.");
             const c = cfgs[msg.remote_id], own = c.own_buttons;

@@ -7,7 +7,7 @@ touches this file, so removing a remote must delete its section here.
 The store is passed in, so this class needs no Home Assistant code to be tested.
 Anything with `async_load`, `async_delay_save` and `async_save` works.
 
-    {"version": 6, "remotes": {"<remote id>": <that QlickRemote's saved form>}}
+    {"version": 7, "remotes": {"<remote id>": <that QlickRemote's saved form>}}
 """
 
 from __future__ import annotations
@@ -41,6 +41,7 @@ def migrate(old_version: int, data: dict[str, Any]) -> dict[str, Any]:
     Version 5: each device also says when it is ready, and each activity has startup and
     shutdown actions.
     Version 6: each activity also has an icon, or null.
+    Version 7: Off and Help also have an icon, or null.
     """
     if old_version > STORAGE_VERSION:
         raise ConfigError(
@@ -60,6 +61,9 @@ def migrate(old_version: int, data: dict[str, Any]) -> dict[str, Any]:
             for activity in activities if isinstance(activities, list) else ():
                 if isinstance(activity, dict):
                     _complete_activity(activity)
+        if old_version < 7:
+            # What the panel showed for them until now.
+            remote.setdefault("icons", {"off": "mdi:power", "help": "mdi:help-circle"})
             remote["version"] = STORAGE_VERSION
     data["version"] = STORAGE_VERSION
     return data

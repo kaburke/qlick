@@ -10,7 +10,7 @@ from test_wiring import Connection, entry, hass_with
 from qlick import websocket_api
 from qlick.errors import ConfigError
 from qlick.persistence import migrate
-from qlick.qlick_remote import QlickRemote
+from qlick.qlick_remote import FIRST_ICONS, QlickRemote
 
 TV, AMP = "media_player.tv", "switch.amp"
 
@@ -47,14 +47,14 @@ def test_saved_devices_that_cannot_be_used_are_left_out():
 def test_version_3_activities_gain_an_empty_list_of_devices():
     activities = [{"id": "tv", "name": "TV"}, 5]
     data = migrate(3, {"version": 3, "remotes": {"r1": {"version": 3, "activities": activities, "bindings": {}}}})
-    assert data == {"version": 6, "remotes": {"r1": {
-        "version": 6, "activities": [{"id": "tv", "name": "TV", "icon": None, "devices": [], "startup": [], "shutdown": []}, 5], "bindings": {}}}}
+    assert data == {"version": 7, "remotes": {"r1": {
+        "version": 7, "icons": FIRST_ICONS, "activities": [{"id": "tv", "name": "TV", "icon": None, "devices": [], "startup": [], "shutdown": []}, 5], "bindings": {}}}}
 
 
 def test_version_5_activities_gain_no_icon_and_keep_the_rest():
     tv = {"id": "tv", "name": "TV", "devices": [{"entity_id": TV, "ready": 40000}], "startup": [{"action": "a.b"}], "shutdown": []}
     data = migrate(5, {"version": 5, "remotes": {"r1": {"version": 5, "activities": [dict(tv)], "bindings": {}}}})
-    assert data == {"version": 6, "remotes": {"r1": {"version": 6, "activities": [{**tv, "icon": None}], "bindings": {}}}}
+    assert data == {"version": 7, "remotes": {"r1": {"version": 7, "icons": FIRST_ICONS, "activities": [{**tv, "icon": None}], "bindings": {}}}}
     assert remote_with(config=data["remotes"]["r1"]).to_saved()["activities"] == [{**tv, "icon": None}]
 
 

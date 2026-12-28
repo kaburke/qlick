@@ -28,20 +28,19 @@ const DEVICE_DOMAINS = ["media_player", "remote", "switch", "input_boolean", "li
 const READY = { at_once: "At once", delay: "After a delay" };
 // The two action lists of an activity.
 const PHASES = { startup: "When it starts", shutdown: "When it ends" };
-// What one Save covers: the parts of an activity. Off and Help have only their buttons.
+// What one Save covers: the parts of an activity. Off and Help have only their icon and buttons.
 const PARTS = ["icon", "buttons", "devices", ...Object.keys(PHASES)];
 const FIRST_DELAY = 5000; // ms; what a delay starts from when you choose it
 const LAST_REMOTE_KEY = "qlick.lastRemote";
 const BUTTON_VIEW_KEY = "qlick.buttonView"; // "image" or "list"
-// The icons of what a button can switch to. An activity can have one of its own.
-const ICONS = { activity: "mdi:play-circle", off: "mdi:power", help: "mdi:help-circle" };
+const NO_ICON = "mdi:play-circle"; // what is shown for an activity, Off or Help without an icon
 const ASIDE = { width: 200, gap: 16 }; // px; the least room for what is beside the image
 // What the image shows, by tab: [mark, words]. See markKey in qlick-remote-view.js.
 const PROBLEM = [{ state: "bad" }, "Problem"];
 const UNSAVED = [{ unsaved: true }, "Unsaved changes"];
 const LEGEND = {
   actions: [[{ state: "set" }, "Action set"], [{ state: "global" }, "Runs its global action"], [{}, "Nothing set"],
-    [{ state: "switch", icon: ICONS.activity }, "Switches to an activity, Off or Help"], [{ state: "set", untriggered: true }, "Has no trigger"], PROBLEM, UNSAVED],
+    [{ state: "switch", icon: NO_ICON }, "Switches to an activity, Off or Help"], [{ state: "set", untriggered: true }, "Has no trigger"], PROBLEM, UNSAVED],
   triggers: [[{ state: "set" }, "Trigger set"], [{}, "No trigger"], PROBLEM, UNSAVED],
 };
 
@@ -941,8 +940,14 @@ class QlickPanel extends HTMLElement {
     return target === null ? "Off" : target === HELP ? "Help" : this._activityName(target);
   }
 
+  // The icon that the user chose for it, if any.
+  _chosenIcon(target) {
+    const { icons = {} } = this._cfg;
+    return target === null ? icons.off : target === HELP ? icons.help : this._activity(target)?.icon;
+  }
+
   _targetIcon(target) {
-    return target === null ? ICONS.off : target === HELP ? ICONS.help : this._activity(target)?.icon || ICONS.activity;
+    return this._chosenIcon(target) || NO_ICON;
   }
 
   // What a switch button does, in a few words.
@@ -1141,7 +1146,7 @@ class QlickPanel extends HTMLElement {
   _savedParts(id) {
     const activity = this._activity(id);
     const devices = (activity?.devices || []).map((d) => ({ entity_id: d.entity_id, ready: d.ready ?? "at_once" }));
-    return { icon: activity?.icon ?? "", buttons: this._switchButtons(id).map((b) => b.id), devices, startup: copy(activity?.startup), shutdown: copy(activity?.shutdown) };
+    return { icon: this._chosenIcon(id) ?? "", buttons: this._switchButtons(id).map((b) => b.id), devices, startup: copy(activity?.startup), shutdown: copy(activity?.shutdown) };
   }
 
   // Buttons in the order of the remote, so that the order of choosing makes no difference.
@@ -1189,7 +1194,7 @@ class QlickPanel extends HTMLElement {
 
   // What to send to save one part of an activity.
   _messages(id, part, wanted) {
-    if (part === "icon") return [{ type: "qlick/activity/icon", activity_id: id, icon: wanted || null }];
+    if (part === "icon") return [{ type: "qlick/icon/set", target: id, icon: wanted || null }];
     if (part === "devices") return [{ type: "qlick/devices/set", activity_id: id, devices: wanted }];
     if (part !== "buttons") return [{ type: "qlick/activity_actions/set", activity_id: id, phase: part, actions: wanted }];
     const saved = this._edit.saved.buttons;
@@ -1688,27 +1693,27 @@ class QlickPanel extends HTMLElement {
   }
 
   // Everything about the open activity, in the order it happens. Off and Help have only
-  // their buttons.
+  // their icon and their buttons.
   _renderDetail(box) {
     const activity = this._activity(this._activityId);
     const target = this._activityId;
     const parts = [
       this._backButton("All activities"),
       h("h3", {}, this._targetName(target)),
-      ...(activity ? [this._iconPart] : []),
+      this._iconPart,
       h("div", { class: "part" },
         h("h4", {}, activity ? "Buttons that start this activity" : target === HELP ? "Buttons for Help" : "Buttons that switch to Off"),
         h("div", { class: "note" }, target === HELP ? "They work in every activity and in Off, and run no actions of their own."
           : "They work whatever the remote is doing, and run no actions."),
         this._buttonsOf(target), h("div", { class: "error", "data-error": "buttons" })),
     ];
+    this._iconSel.value = this._edit.draft.icon || undefined;
     if (!activity) {
       parts.push(h("div", { class: "part note" }, target === HELP ? HELP_TEXT : "Switching to Off ends the current activity. Until another one starts, only the buttons that start an activity work."));
       this._renderSaving(); // makes the bar the first time
       this._keepIn(box, [...parts, this._saveBar]);
       return;
     }
-    this._iconSel.value = this._edit.draft.icon || undefined;
     this._renderDevices();
     this._starts ||= h("div", { class: "part" }, h("h4", {}, PHASES.startup), h("div", { class: "step" }), this._sortable, this._addDevice, h("div", { class: "error", "data-error": "devices" }),
       h("div", { class: "step" }, "2. Once they are ready, run these actions"), this._panels.startup);
