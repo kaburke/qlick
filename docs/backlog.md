@@ -115,16 +115,20 @@ You see your remote as an image, set it up by clicking buttons, and tap the imag
 | S13 | The Harmony One has an image and a list of button positions, built by hand. | 8 | Not started |
 | S14 | A remote card shows the image and the current activity, or “Switching...” during a switch, and tapping a button runs its mapped action. | 4 | Not started |
 | S15 | The setup panel lets me click a button on the image and edit its trigger, action and scope. | 3.2, 3.3 | Not started |
-| S16 | A “listen” mode captures the next real event or state change and fills in the trigger when I map a button. | 3.3 | Not started |
 | S17 | Buttons that have a mapping are marked on the image. | 3.3 | Not started |
 | S18 | I can switch activity from the remote card. | 4 | Not started |
 | S59 | I can give each activity an icon. | 3.1 | Not started |
 | S19 | A button briefly shows feedback when it fires. | 4 | Not started |
+| S64 | I can reorder a remote’s own buttons. | 3.2 | Not started |
+| S65 | I can switch between the image and the list of buttons in the setup panel. | 3.2 | Not started |
+| S66 | My own buttons are on the remote card, in the order I gave them. | 4, 8 | Not started |
+| S67 | I can use the remote card comfortably on a phone, and make the remote larger or smaller. | 4 | Not started |
 
 ## Later, not yet scheduled
 
 | # | Story | Feature List | Status |
 | --- | --- | --- | --- |
+| S16 | A “listen” mode captures the next real event or state change and fills in the trigger when I map a button. | 3.3 | Not started |
 | S34 | I can define remotes other than the Harmony One, with a simple way to author them. | 8 | Not started |
 | S35 | I can create a remote from an existing Home Assistant device, such as a remote defined in HAIR, so its buttons and triggers are filled in and I don’t define it twice. | 11 | Not started |
 | S47 | The HAIR import can create a button for a HAIR trigger that matches none of the remote’s buttons, with that trigger already set. | 11 | Not started |

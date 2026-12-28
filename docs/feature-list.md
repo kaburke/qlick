@@ -35,8 +35,8 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 - Import triggers from a HAIR remote, as a one-time fill, not a link. A button can be set to repeat while it is held.
 - A change is checked when I save it. One that is refused changes nothing.
 - Whatever in a remote’s setup isn’t working is reported in the panel, with what it concerns.
-- Add, rename and delete a remote’s own buttons, for buttons that aren’t in its definition.
-- Show an interactive image of the chosen remote.
+- Add, rename, reorder and delete a remote’s own buttons, for buttons that aren’t in its definition.
+- Show an interactive image of the chosen remote, or its buttons as a list.
 
 ### 3.3 Button mapping
 
@@ -73,6 +73,7 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 - A remote card shows the image of one chosen remote and that remote’s current activity. Tapping a button on the image runs its mapped action, exactly as the matching physical button press (the trigger event) does.
 - Brief visual feedback on the button when it fires.
 - Switch activity directly from a remote card.
+- Make the remote on a remote card larger or smaller.
 
 ## 5. Mapping resolution
 
@@ -128,8 +129,8 @@ Reloading, disabling or deleting the remote in Home Assistant cancels a running 
 
 ## 8. Remote definitions
 
-- Each remote definition consists of an image (SVG), a list of its buttons, each with an id, a name, a group and whether it normally repeats while held, and their positions on the image.
-- Buttons I added to a remote myself have no position on the image. They are shown beside it, in the setup panel and on the remote card.
+- Each remote definition consists of an image (SVG), a list of its buttons, each with an id, a name, a group and whether it normally repeats while held, and their positions on the image. It can also name the area, such as a touchscreen, where a remote’s own buttons go.
+- Buttons I added to a remote myself have no position on the image. They are shown with it, in the setup panel and on the remote card.
 - One definition serves any number of remotes. A remote’s activities, mappings and bindings are stored separately from the definition.
 - Adding a new remote model means adding a new definition, with no code changes.
 - The first supported remote is the Logitech Harmony One. Its definition is built by hand during development.

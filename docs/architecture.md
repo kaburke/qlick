@@ -51,7 +51,7 @@ A data structure holds values and has no behavior of its own. An object encapsul
 
 | Name | Kind | Responsible for, and not responsible for |
 | --- | --- | --- |
-| RemoteDefinition | data structure | The buttons, image and hotspot positions of one remote model, and which of the buttons normally repeat while held. Immutable, and shared by every QlickRemote of that model. |
+| RemoteDefinition | data structure | The buttons, image and hotspot positions of one remote model, which of the buttons normally repeat while held, and optionally the region for a QlickRemote’s own buttons. Immutable, and shared by every QlickRemote of that model. |
 | QlickRemote | object, aggregate root | The domain model of one remote: its own buttons, trigger bindings, activities, mappings, current and last used activity, and the switch in progress with its target. These change only through it, and it enforces the invariants across them. Resolves what a press means. Publishes its changes (Observer) and is decoupled from its subscribers. Does no I/O. |
 | Activity | data structure, part of the QlickRemote aggregate | Declares the desired state: an ordered list of devices, each with the delay before it is ready, and the startup and shutdown actions. Has no dependency on buttons. |
 | Mapping | object, part of the QlickRemote aggregate | What one button does. An interface with two implementations: **SwitchMapping**, which has a target: an activity, Off or, for Help, the current activity, and **ActionMapping**, which has action lists by scope. Callers depend on the interface. No reference to a mapping leaves the aggregate. Referential integrity is the QlickRemote’s job. |
@@ -76,7 +76,7 @@ A data structure holds values and has no behavior of its own. An object encapsul
 | --- | --- | --- |
 | Integration instance (`Qlick`) | object | The composition root. Builds the objects, injects their dependencies and owns their lifecycle. |
 | Persistence | object | The data store. The unit of persistence is the aggregate: a save replaces everything stored for one QlickRemote. |
-| QlickRemoteEntity | object, a Home Assistant entity | The adapter between Home Assistant’s `RemoteEntity` interface and one QlickRemote. Projects the QlickRemote as entity state: the current activity, and on or off. Delegates requests to the Coordinator. Stateless. |
+| QlickRemoteEntity | object, a Home Assistant entity | The adapter between Home Assistant’s `RemoteEntity` interface and one QlickRemote. Projects the QlickRemote as entity state: the current activity, on or off, which RemoteDefinition it has, and its own buttons. Delegates requests to the Coordinator. Stateless. |
 | Setup panel backend | module | The setup panel’s API, for administrators only. Queries the QlickRemote and the QlickRemoteHealthCheck, and sends changes through the Configurator, imports through the TriggerImporter and suggestions through the ActionSuggester. |
 | Remote view | frontend object | Shows the image and maps its regions to buttons, in the runtime card and the setup panel. Depends on the RemoteDefinition. |
 
@@ -129,11 +129,11 @@ Deleting the current activity, or the one being started, takes a switch to Off f
 | --- | --- |
 | The QlickRemote is the single source of truth for the current activity, and changes it in one place. | No duplicated state to synchronize. The Coordinator owns the switching process, not the state. |
 | The QlickRemoteEntity depends on the QlickRemote, never the reverse. Changes flow back through publish/subscribe (Observer). | The domain model has no dependency on its adapters. It works without Home Assistant, and also when the user has disabled the entity. |
-| The runtime card uses the QlickRemoteEntity’s actions, `turn_on` for activities and `send_command` for buttons, as scripts and automations do. Only the setup panel has a backend of its own. | One way in for everything that uses a remote, so all of it behaves the same. |
+| The runtime card depends only on the QlickRemoteEntity and the RemoteDefinition. It reads the entity’s state, and uses its `send_command` action for every button, as scripts and automations do. Only the setup panel has a backend of its own. | One way in for everything that uses a remote, so all of it behaves the same. |
 | Off is the state in which no activity is running. It is not an activity, and it is reached by a switch like any other. | As an activity, it would be a special case almost everywhere. As a switch, shutdown actions and power off follow the same rules, and the current activity has only one way to change. |
 | Mappings and bindings live on the QlickRemote, not on the Activity. | An Activity must not depend on buttons. A trigger identifies the physical button, and what the button does is the mapping’s job. |
 | A button has one mapping, which is action lists or a switch, never a mix. They are two implementations of one interface. | Invalid states are unrepresentable, and polymorphism replaces type checks. The Executor never calls back into the Coordinator, so there is no re-entrancy or deadlock. |
-| A QlickRemote’s buttons are the union of its RemoteDefinition’s and its own. Only its own can be added, renamed and deleted. | A definition describes the model, not one user’s remote, so it stays immutable and shared. |
+| A QlickRemote’s buttons are the union of its RemoteDefinition’s and its own. Only its own can be added, renamed, reordered and deleted. | A definition describes the model, not one user’s remote, so it stays immutable and shared. |
 | Buttons and activities have a fixed id and an editable name. | References survive a rename. |
 | Deleting an activity or a button also deletes what refers to it. | Referential integrity. |
 | A device is a Home Assistant entity that can be turned on and off. | An entity id identifies a device across activities and QlickRemotes. Equipment without one gets it from Home Assistant’s Template switch helper, defined once. |
