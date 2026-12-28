@@ -25,7 +25,7 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 ### 3.1 Activities
 
 - Create, copy, rename, reorder and delete a remote’s activities.
-- Optional icon for each activity.
+- Optional icon for each activity, and for Off and Help. A remote’s own button that switches to one of them has the same icon.
 
 ### 3.2 Remotes
 
@@ -75,6 +75,8 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 - Brief visual feedback on the button when it fires.
 - Switch activity directly from a remote card.
 - Make the remote on a remote card larger or smaller.
+- My own buttons on a remote card show their icon, if they have one.
+- Choose how the buttons on a remote card light up.
 
 ## 5. Mapping resolution
 
