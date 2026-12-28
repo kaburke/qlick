@@ -5,10 +5,12 @@ from __future__ import annotations
 DOMAIN = "qlick"
 
 STATIC_URL = f"/{DOMAIN}_static"
+REMOTES_URL = f"/{DOMAIN}_remotes"
 PANEL_URL_PATH = DOMAIN
 PANEL_COMPONENT = "qlick-panel"
 PANEL_MODULE_FILE = "qlick-panel.js"
 ICON_MODULE_FILE = "qlick-icon.js"
+CARD_MODULE_FILE = "qlick-remote-card.js"
 PANEL_TITLE = "Qlick"
 # The icon is Qlick's own glyph, registered by qlick-icon.js under this prefix. If
 # that script could not be added, the sidebar uses the stock icon instead.
@@ -17,7 +19,7 @@ PANEL_ICON = f"{ICON_PREFIX}:remote"
 PANEL_ICON_FALLBACK = "mdi:remote"
 
 STORAGE_KEY = DOMAIN
-STORAGE_VERSION = 5
+STORAGE_VERSION = 6
 # Until a switch ends, the remote's action buttons do nothing. So a power command has a
 # limit. The user's own actions have none: they may contain any delay.
 POWER_TIME_LIMIT = 10  # seconds; a power command that takes longer has failed

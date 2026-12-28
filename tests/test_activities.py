@@ -169,10 +169,10 @@ def test_version_1_data_gains_activities_and_loses_nothing():
     section = {"version": 1, "bindings": {"a": [{"trigger": "t"}]}, "mappings": {"global": {"a": GOOD}}}
     data = migrate(1, {"version": 1, "remotes": {"r1": section}})
     assert data == {
-        "version": 5,
+        "version": 6,
         "remotes": {
             "r1": {
-                "version": 5,
+                "version": 6,
                 "activities": [],
                 "bindings": {"a": [{"trigger": "t"}]},
                 "mappings": {"a": {"actions": {"global": GOOD}}},
@@ -206,7 +206,7 @@ def test_version_2_data_keeps_what_has_an_equivalent_and_drops_the_rest(caplog):
 
 
 def test_current_and_odd_data_pass_through_migration():
-    assert migrate(5, {"remotes": {"r1": {"x": 1}}}) == {"version": 5, "remotes": {"r1": {"x": 1}}}
+    assert migrate(6, {"remotes": {"r1": {"x": 1}}}) == {"version": 6, "remotes": {"r1": {"x": 1}}}
     assert migrate(1, {"remotes": "junk"})["remotes"] == "junk"
     odd = {"r1": 5, "r2": {"activities": 5, "mappings": 5}, "r3": {"activities": [5], "mappings": {"global": 5, "x": {"a": {"switch": []}}}}}
     assert migrate(2, {"remotes": odd})["remotes"]["r3"]["mappings"] == {}
@@ -220,7 +220,7 @@ def test_each_change_is_saved_and_a_refused_one_is_not():
     remote = remote_with()
     run(configurator.add_activity(remote, "TV"))
     run(configurator.rename_activity(remote, "tv", "Telly"))
-    assert persistence.get("r1")["activities"] == [{"id": "tv", "name": "Telly", "devices": [], "startup": [], "shutdown": []}]
+    assert persistence.get("r1")["activities"] == [{"id": "tv", "name": "Telly", "icon": None, "devices": [], "startup": [], "shutdown": []}]
     saved = len(store.delayed)
     for change in (
         configurator.add_activity(remote, "telly"),
@@ -292,7 +292,7 @@ def test_the_commands_add_rename_and_delete():
 
     send(websocket_api.ws_activity_add, name="TV")
     send(websocket_api.ws_activity_rename, activity_id="tv", name="Telly")
-    assert conn.results[-1][1]["activities"] == [{"id": "tv", "name": "Telly", "devices": [], "startup": [], "shutdown": []}]
+    assert conn.results[-1][1]["activities"] == [{"id": "tv", "name": "Telly", "icon": None, "devices": [], "startup": [], "shutdown": []}]
     send(websocket_api.ws_activity_add, name="Telly")
     assert conn.errors[-1][1] == "invalid_config"
     send(websocket_api.ws_activity_copy, activity_id="tv", name="Movies")
@@ -303,3 +303,26 @@ def test_the_commands_add_rename_and_delete():
     send(websocket_api.ws_activity_delete, activity_id="movies")
     send(websocket_api.ws_activity_delete, activity_id="tv")
     assert conn.results[-1][1]["activities"] == []
+
+
+# -- icons --------------------------------------------------------------------------------------
+
+
+def test_an_activity_can_have_an_icon():
+    _a, _s, persistence, *_, configurator = build()
+    remote = remote_with("TV")
+    run(configurator.set_activity_icon(remote, "tv", "mdi:movie"))
+    assert persistence.get("r1")["activities"][0]["icon"] == "mdi:movie"
+    run(configurator.rename_activity(remote, "tv", "Telly"))
+    run(configurator.copy_activity(remote, "tv", "Films"))
+    assert [a.icon for a in remote.activities()] == ["mdi:movie", "mdi:movie"]
+    for bad in ("movie", "", "mdi:a b", 5, ["mdi:movie"]):
+        with pytest.raises(ConfigError, match="An icon needs"):
+            remote.set_activity_icon("tv", bad)
+    run(configurator.set_activity_icon(remote, "tv", None))
+    assert remote.activity("tv").icon is None
+
+
+def test_a_saved_icon_that_cannot_be_used_is_left_out():
+    saved = {"activities": [{"id": "tv", "name": "TV", "icon": 5}, {"id": "m", "name": "M", "icon": "mdi:music"}]}
+    assert [a.icon for a in remote_with(config=saved).activities()] == [None, "mdi:music"]

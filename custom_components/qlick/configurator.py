@@ -159,6 +159,10 @@ class Configurator:
         remote.rename_button(button, label)
         self._persistence.save(remote.id, remote.to_saved())
 
+    async def move_button(self, remote: QlickRemote, button: str, position: int) -> None:
+        remote.move_button(button, position)
+        self._persistence.save(remote.id, remote.to_saved())
+
     async def delete_button(self, remote: QlickRemote, button: str) -> None:
         """Delete one of the remote's own buttons, its triggers and its mapping."""
         scopes = remote.action_lists().get(button, {})
@@ -199,6 +203,12 @@ class Configurator:
 
     async def move_activity(self, remote: QlickRemote, activity_id: str, position: int) -> None:
         remote.move_activity(activity_id, position)
+        self._persistence.save(remote.id, remote.to_saved())
+
+    async def set_activity_icon(
+        self, remote: QlickRemote, activity_id: str, icon: str | None
+    ) -> None:
+        remote.set_activity_icon(activity_id, icon)
         self._persistence.save(remote.id, remote.to_saved())
 
     async def set_activity_devices(

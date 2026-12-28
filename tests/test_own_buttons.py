@@ -52,6 +52,21 @@ def test_names_are_unique_on_a_remote():
     assert labels(remote) == ["Netflix", "HULU"]
 
 
+def test_their_order_can_be_changed_and_is_saved():
+    _a, _s, persistence, _e, _c, _l, configurator = build()
+    remote = remote_with()
+    for name in ("One", "Two", "Three"):
+        run(configurator.add_button(remote, name))
+    run(configurator.move_button(remote, "three", 0))
+    run(configurator.move_button(remote, "one", 2))
+    assert labels(remote) == ["Three", "Two", "One"]
+    assert [b["id"] for b in persistence.get("r1")["buttons"]] == ["three", "two", "one"]
+    for position in (-1, 3, "0", True, None):
+        with pytest.raises(ConfigError, match="no such place"):
+            remote.move_button("two", position)
+    assert labels(remote) == ["Three", "Two", "One"]
+
+
 def test_a_rename_keeps_the_settings_and_the_old_id():
     remote = remote_with()
     remote.add_button("Netflix")
@@ -63,7 +78,8 @@ def test_a_rename_keeps_the_settings_and_the_old_id():
 
 def test_the_models_buttons_cannot_be_changed():
     remote = remote_with()
-    for change in (lambda: remote.rename_button("a", "X"), lambda: remote.delete_button("a")):
+    for change in (lambda: remote.rename_button("a", "X"), lambda: remote.delete_button("a"),
+                   lambda: remote.move_button("a", 0)):
         with pytest.raises(ConfigError, match="part of the remote model"):
             change()
     with pytest.raises(ConfigError, match="not on this remote"):
@@ -161,6 +177,9 @@ def test_the_commands_add_rename_and_delete():
     assert shown["remote"]["groups"][-1] == {"id": "added", "label": "Added buttons"}
     shown = send(websocket_api.ws_button_rename, button="netflix", name="Films")
     assert shown["remote"]["buttons"][-1]["label"] == "Films"
+    send(websocket_api.ws_button_add, name="Lights")
+    assert send(websocket_api.ws_button_move, button="lights", position=0)["own_buttons"] == ["lights", "netflix"]
+    send(websocket_api.ws_button_delete, button="lights")
     send(websocket_api.ws_button_add, name="Films")
     assert conn.errors[-1][1] == "invalid_config"
     assert send(websocket_api.ws_button_delete, button="netflix")["own_buttons"] == []

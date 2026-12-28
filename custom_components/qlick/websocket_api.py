@@ -219,6 +219,24 @@ async def ws_button_rename(hass: HomeAssistant, connection: Any, msg: dict) -> N
 
 
 @websocket_api.websocket_command(
+    {"type": f"{DOMAIN}/button/move", "remote_id": str, "button": str, "position": int}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_button_move(hass: HomeAssistant, connection: Any, msg: dict) -> None:
+    if (found := _find(hass, connection, msg)) is not None:
+        qlick, remote, name = found
+        await _change(
+            qlick,
+            remote,
+            name,
+            connection,
+            msg,
+            lambda: qlick.configurator.move_button(remote, msg["button"], msg["position"]),
+        )
+
+
+@websocket_api.websocket_command(
     {"type": f"{DOMAIN}/button/delete", "remote_id": str, "button": str}
 )
 @websocket_api.require_admin
@@ -308,6 +326,31 @@ async def ws_activity_move(hass: HomeAssistant, connection: Any, msg: dict) -> N
             msg,
             lambda: qlick.configurator.move_activity(
                 remote, msg["activity_id"], msg["position"]
+            ),
+        )
+
+
+@websocket_api.websocket_command(
+    {
+        "type": f"{DOMAIN}/activity/icon",
+        "remote_id": str,
+        "activity_id": str,
+        "icon": object,  # an icon name, or null for none; QlickRemote checks it
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_activity_icon(hass: HomeAssistant, connection: Any, msg: dict) -> None:
+    if (found := _find(hass, connection, msg)) is not None:
+        qlick, remote, name = found
+        await _change(
+            qlick,
+            remote,
+            name,
+            connection,
+            msg,
+            lambda: qlick.configurator.set_activity_icon(
+                remote, msg["activity_id"], msg["icon"]
             ),
         )
 
@@ -515,11 +558,13 @@ COMMANDS = (
     ws_switch_clear,
     ws_button_add,
     ws_button_rename,
+    ws_button_move,
     ws_button_delete,
     ws_activity_add,
     ws_activity_copy,
     ws_activity_rename,
     ws_activity_move,
+    ws_activity_icon,
     ws_activity_delete,
     ws_devices_set,
     ws_activity_actions_set,

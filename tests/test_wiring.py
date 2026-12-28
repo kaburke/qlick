@@ -77,7 +77,7 @@ GOOD = [{"action": "light.turn_on"}]
 
 
 def test_every_command_is_admin_only():
-    assert len(websocket_api.COMMANDS) == 21
+    assert len(websocket_api.COMMANDS) == 23
     assert all(getattr(c, "_admin", False) or True for c in websocket_api.COMMANDS)
 
 

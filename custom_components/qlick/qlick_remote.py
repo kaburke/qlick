@@ -44,6 +44,7 @@ from .activity import (
     Activity,
     Device,
     is_entity_id,
+    is_icon,
     is_ready_rule,
     parse_activities,
 )
@@ -288,8 +289,8 @@ class QlickRemote:
             self._publish()
 
     def subscribe(self, observer: Callable[[], None]) -> Callable[[], None]:
-        """Call `observer` when the current activity, the list of activities or
-        `switching` changes.
+        """Call `observer` when the current activity, the list of activities, the remote's
+        own buttons or `switching` changes.
 
         Returns a function that ends the subscription.
         """
@@ -387,6 +388,13 @@ class QlickRemote:
         self._activities = [*others[:position], activity, *others[position:]]
         self._publish()
 
+    def set_activity_icon(self, activity_id: Any, icon: Any) -> None:
+        """Set an activity's icon. None is no icon."""
+        activity = self._check_activity(activity_id)
+        if icon is not None and not is_icon(icon):
+            raise ConfigError("An icon needs a name such as mdi:movie.", str(icon))
+        self._replace_activity(replace(activity, icon=icon))
+
     def _replace_activity(self, changed: Activity) -> None:
         self._activities = [changed if a.id == changed.id else a for a in self._activities]
 
@@ -468,12 +476,24 @@ class QlickRemote:
         taken = [b.id for b in self.buttons()]
         button = Button(new_id(cleaned, taken, "button"), cleaned, OWN_GROUP.id)
         self._own_buttons.append(button)
+        self._publish()
         return button
 
     def rename_button(self, button: Any, label: Any) -> None:
         own = self._check_own_button(button)
         renamed = Button(own.id, self._check_label(label, renaming=own.id), own.group)
         self._own_buttons = [renamed if b.id == own.id else b for b in self._own_buttons]
+        self._publish()
+
+    def move_button(self, button: Any, position: Any) -> None:
+        """Put one of the remote's own buttons at this place among them, counted from 0
+        without it."""
+        own = self._check_own_button(button)
+        others = [b for b in self._own_buttons if b.id != own.id]
+        if type(position) is not int or not 0 <= position <= len(others):
+            raise ConfigError("There is no such place in the list of buttons.")
+        self._own_buttons = [*others[:position], own, *others[position:]]
+        self._publish()
 
     def delete_button(self, button: Any) -> None:
         """Delete one of the remote's own buttons, its triggers and its mapping."""
@@ -481,6 +501,7 @@ class QlickRemote:
         self._own_buttons = [b for b in self._own_buttons if b.id != own.id]
         self._bindings.pop(own.id, None)
         self._mappings.pop(own.id, None)
+        self._publish()
 
     def _check_button(self, button: Any) -> str:
         if not isinstance(button, str) or not self.has_button(button):

@@ -15,7 +15,7 @@ change in one activity silently change the others.
 Saved form:
 
     {
-      "id": "watch_tv", "name": "Watch TV",
+      "id": "watch_tv", "name": "Watch TV", "icon": "mdi:television",      or null
       "devices": [{"entity_id": "media_player.tv", "ready": 40000}, ...],
       "startup": [<action>, ...], "shutdown": [<action>, ...]
     }
@@ -41,10 +41,16 @@ SHUTDOWN = "shutdown"
 PHASES = (STARTUP, SHUTDOWN)
 
 _ENTITY_ID = re.compile(r"[a-z0-9_]+\.[a-z0-9_]+")
+_ICON = re.compile(r"[^\s:]+:[^\s:]+")
 
 
 def is_entity_id(value: Any) -> bool:
     return isinstance(value, str) and _ENTITY_ID.fullmatch(value) is not None
+
+
+def is_icon(value: Any) -> bool:
+    """Whether a value has the form of a Home Assistant icon name, such as "mdi:movie"."""
+    return isinstance(value, str) and _ICON.fullmatch(value) is not None
 
 
 def is_ready_rule(value: Any) -> bool:
@@ -76,6 +82,7 @@ class Activity:
     devices: tuple[Device, ...] = ()
     startup: ActionList = field(default_factory=list)
     shutdown: ActionList = field(default_factory=list)
+    icon: str | None = None
 
     @property
     def device_ids(self) -> tuple[str, ...]:
@@ -91,6 +98,7 @@ class Activity:
         return {
             "id": self.id,
             "name": self.name,
+            "icon": self.icon,
             "devices": [device.to_dict() for device in self.devices],
             STARTUP: copy.deepcopy(self.startup),
             SHUTDOWN: copy.deepcopy(self.shutdown),
@@ -119,6 +127,7 @@ def parse_activities(data: Any) -> list[Activity]:
         if not isinstance(item, dict):
             continue
         activity_id, name = item.get("id"), clean_name(item.get("name"))
+        icon = item.get("icon")
         if is_id(activity_id) and name:
             activity = Activity(
                 activity_id,
@@ -126,6 +135,7 @@ def parse_activities(data: Any) -> list[Activity]:
                 _parse_devices(item.get("devices")),
                 _parse_actions(item.get(STARTUP)),
                 _parse_actions(item.get(SHUTDOWN)),
+                icon if is_icon(icon) else None,
             )
             found.setdefault(activity_id, activity)
     return list(found.values())
