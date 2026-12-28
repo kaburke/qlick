@@ -138,7 +138,7 @@ The remote card puts a remote on a dashboard, to use like the real one. Edit the
 - **The magnifying glasses** make the remote smaller or larger. The size is remembered on the device you use.
 - **Your own buttons** are on the remote's touchscreen, in the order they have in Qlick. If there are too many, the arrows beside it turn the pages. Without any, the touchscreen is left out. One that switches to an activity, Off or Help shows its icon, if you gave it one.
 
-In the card's settings you choose how its buttons light up: the colour and the strength of the glow around them, and the look of your own buttons. Each card has its own settings.
+In the card's settings you choose how its buttons light up: the colour and the strength of the glow, and the look of your own buttons. With a lit edge they glow like the other buttons, and with a lit surface the strength sets how bright they are. Each card has its own settings.
 
 To start an activity from the card, tap the button that switches to it. If the remote has no button to spare, add one of your own and choose it for the activity. It needs no trigger to work on the card.
 

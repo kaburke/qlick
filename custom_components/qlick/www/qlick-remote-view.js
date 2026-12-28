@@ -25,9 +25,11 @@ const NORMAL_TOUCH = 43;
 // The buttons that the user added, in pixels, because they have no size of their own.
 const OWN = { height: 42, gap: 7, padding: 6 };
 
-// The light around the keys and the user's own buttons, by how strong it is: how much of it
-// there is, and how wide the line around a key is that is blurred.
-const GLOW = { none: [0, 0], soft: [0.35, 2], medium: [0.65, 3], strong: [1, 5] };
+// The light of the buttons, by how strong it is. Around the keys and around an own button with
+// a lit edge: how much of it there is, and how wide the line around a key is that is blurred.
+// Then how bright an own button with a lit surface is, which has no light around it.
+// The surface is never so dark that its dark text can't be read.
+const GLOW = { none: [0, 0, 0.55], soft: [0.35, 2, 0.7], medium: [0.65, 3, 0.85], strong: [1, 5, 1] };
 const BLUR = 3.2;
 
 // How long a key is lit after a tap, and how long to hold one before it repeats, in ms.
@@ -64,10 +66,10 @@ const CARD_STYLE = `
     touch-action: manipulation; -webkit-tap-highlight-color: transparent; --mdc-icon-size: 20px; }
   .own ha-icon { flex: none; display: flex; }
   .own span { max-height: 100%; overflow: hidden; }
-  /* The same glow as around the keys: half of the line is outside the key, and a shadow's blur
+  /* A lit edge has the same glow as the keys: half of the line is outside the key, and a shadow's blur
      is twice the deviation. Behind all buttons, so that no button is lit by the one beside it. */
   .screen, .below { isolation: isolate; }
-  .own::before { content: ""; position: absolute; inset: -1px; z-index: -1; border-radius: inherit; --size: calc(var(--part) * var(--unit));
+  :host([data-look="edge"]) .own::before { content: ""; position: absolute; inset: -1px; z-index: -1; border-radius: inherit; --size: calc(var(--part) * var(--unit));
     box-shadow: 0 0 calc(${2 * BLUR} * var(--size)) calc(var(--glow-width) / 2 * var(--size)) var(--light); }
   /* Two columns are too narrow for an icon beside a name. */
   .two .own { flex-direction: column; gap: 1px; padding: 1px 2px; font-size: 11px; line-height: 1.05; --mdc-icon-size: 16px; }
@@ -78,7 +80,8 @@ const CARD_STYLE = `
     box-shadow: inset 0 0 8px color-mix(in srgb, var(--light) 34%, transparent); }
   :host([data-look="edge"]) .own ha-icon { color: color-mix(in srgb, var(--glow) 70%, #fff); filter: drop-shadow(0 0 3px var(--light)); }
   :host([data-look="surface"]) .own { border-color: transparent; color: #15161a; font-weight: 500;
-    background: radial-gradient(ellipse at 50% 35%, color-mix(in srgb, var(--glow) 25%, #fff), color-mix(in srgb, var(--glow) 60%, #d9dbe0)) border-box; }
+    background: radial-gradient(ellipse at 50% 35%, color-mix(in srgb, color-mix(in srgb, var(--glow) 25%, #fff) var(--bright), #1b1c1f),
+      color-mix(in srgb, color-mix(in srgb, var(--glow) 60%, #d9dbe0) var(--bright), #1b1c1f)) border-box; }
   .own:focus-visible, .page:focus-visible { outline: 2px solid #18b4e0; }
   :host([data-look]) .own.lit, :host([data-look]) .own.lit ha-icon { background: #009ac7; color: #fff; }
   .page, .pages { position: absolute; color: #c4c4c8; font: inherit; }
@@ -317,10 +320,10 @@ export class RemoteView {
   // glow around the keys is (see GLOW), and the look of the user's own buttons, "edge" or
   // "surface".
   set light({ color, glow, look }) {
-    const [opacity, width] = GLOW[glow];
+    const [opacity, width, bright] = GLOW[glow];
     const faded = `color-mix(in srgb, ${color} ${100 * opacity}%, transparent)`;
     Object.assign(this.element.dataset, { glow, look });
-    for (const [name, value] of Object.entries({ "--glow": color, "--light": faded, "--glow-opacity": opacity, "--glow-width": width })) this.element.style.setProperty(name, value);
+    for (const [name, value] of Object.entries({ "--glow": color, "--light": faded, "--glow-opacity": opacity, "--glow-width": width, "--bright": `${100 * bright}%` })) this.element.style.setProperty(name, value);
   }
 
   // The user's own buttons, [{ id, name, icon }], in order. The icon is optional. For the

@@ -207,16 +207,30 @@ const WIDE = {
   });
   const alike = ({ key: a, own: b }) => a.every((v, i) => Math.abs(v - b[i]) < 0.05);
   const seen = [];
-  for (const own_button_look of ["edge", "surface"]) {
-    for (const glow_strength of ["none", "soft", "medium", "strong"]) {
-      await settings({ glow_strength, own_button_look });
-      seen.push(await glows());
-    }
+  for (const glow_strength of ["none", "soft", "medium", "strong"]) {
+    await settings({ glow_strength });
+    seen.push(await glows());
   }
   await card.locator("ha-icon-button").nth(0).dispatchEvent("click"); await wait(50);
   seen.push(await glows());
   await card.locator("ha-icon-button").nth(1).dispatchEvent("click"); await wait(50);
-  check("an own button has the same glow as the keys, in every strength, look and size", seen.every(alike) && new Set(seen.slice(0, 4).map((s) => s.shadow)).size === 4 && seen[8].own[0] < seen[7].own[0], JSON.stringify(seen.filter((s) => !alike(s))));
+  check("a lit edge has the same glow as the keys, in every strength and size", seen.every(alike) && new Set(seen.slice(0, 4).map((s) => s.shadow)).size === 4 && seen[4].own[0] < seen[3].own[0], JSON.stringify(seen.filter((s) => !alike(s))));
+  // The brightness of the surface where the text is, and the contrast between them.
+  const surface = () => card.locator(".own").first().evaluate((e) => {
+    const { backgroundImage, color } = getComputedStyle(e);
+    const luminance = (rgb) => rgb.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const back = luminance(backgroundImage.match(/color\(srgb ([\d. ]+)/)[1].trim().split(" ").map(Number));
+    return { back, contrast: (back + 0.05) / (luminance(color.match(/\d+/g).map((v) => v / 255)) + 0.05) };
+  });
+  for (const glow_color of ["#ffffff", "#18b4e0", "#f44336"]) {
+    r = [];
+    for (const glow_strength of ["none", "soft", "medium", "strong"]) {
+      await settings({ glow_color, glow_strength, own_button_look: "surface" });
+      r.push(await surface());
+    }
+    check(`a lit surface is brighter with every strength, and its text can be read (${glow_color})`, r.every((s, i) => s.contrast >= 4.5 && (!i || s.back > r[i - 1].back)), JSON.stringify(r));
+  }
+  check("a lit surface has no light around it", await card.locator(".own").first().evaluate((e) => getComputedStyle(e).boxShadow === "none" && getComputedStyle(e, "::before").content === "none"));
   await settings({ glow_strength: "none" });
   check("there can be no glow", (await light()).glow === "none");
   await card.locator(".own").first().click();
