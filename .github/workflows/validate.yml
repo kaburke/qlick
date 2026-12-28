@@ -63,3 +63,4 @@ jobs:
       - run: npm install playwright
       - run: npx playwright install --with-deps chromium
       - run: node tests/test_panel.js
+      - run: node tests/test_card.js

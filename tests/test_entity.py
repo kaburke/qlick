@@ -170,7 +170,23 @@ def test_it_shows_names_and_is_on_while_an_activity_is_current():
     assert (ent.is_on, ent.current_activity, ent.activity_list) == (False, None, ["TV", "Music"])
     remote.activate("music")
     assert (ent.is_on, ent.current_activity) == (True, "Music")
-    assert ent.extra_state_attributes == {"last_activity": "Music", "switching": False}
+    assert ent.extra_state_attributes == {
+        "last_activity": "Music", "switching": False, "model": "tiny", "own_buttons": [],
+    }
+
+
+def test_the_entity_shows_the_own_buttons_and_says_when_they_change():
+    ent, remote, _ = make_entity()
+    shown = lambda: [b["name"] for b in ent.extra_state_attributes["own_buttons"]]
+    seen = []
+    remote.subscribe(lambda: seen.append(shown()))
+    remote.add_button("Netflix")
+    remote.add_button("Lights")
+    remote.move_button("lights", 0)
+    remote.rename_button("lights", "Lamps")
+    remote.delete_button("netflix")
+    assert seen == [["Netflix"], ["Netflix", "Lights"], ["Lights", "Netflix"], ["Lamps", "Netflix"], ["Lamps"]]
+    assert ent.extra_state_attributes["own_buttons"] == [{"id": "lights", "name": "Lamps"}]
 
 
 def test_turn_on_takes_a_name_an_id_or_nothing():

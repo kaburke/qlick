@@ -1,4 +1,4 @@
-"""The version, the sidebar icon script and the panel's registration."""
+"""The version, the scripts added to every page and the panel's registration."""
 
 import sys
 import types
@@ -84,6 +84,37 @@ def test_a_missing_helper_returns_false(monkeypatch):
     assert frontend.register_icon(object(), None) is False
 
 
+# -- the card ----------------------------------------------------------------------
+
+
+def test_the_card_script_is_added_to_every_page_with_the_version(monkeypatch):
+    added = []
+    stub(monkeypatch, "homeassistant.components.frontend", add_extra_js_url=lambda hass, url: added.append(url))
+    frontend.register_card(object(), "0.2.8")
+    assert added == ["/qlick_static/qlick-remote-card.js?v=0.2.8"]
+
+
+def test_a_refused_card_script_is_a_warning(monkeypatch, caplog):
+    stub(monkeypatch, "homeassistant.components.frontend")  # no add_extra_js_url at all
+    frontend.register_card(object(), None)
+    assert "Could not add Qlick's remote card" in caplog.text
+
+
+def test_the_scripts_and_the_definition_files_are_served(monkeypatch):
+    served = []
+
+    async def register(paths):
+        served.extend(paths)
+
+    stub(monkeypatch, "homeassistant.components.http", StaticPathConfig=lambda *args: args)
+    hass = SimpleNamespace(http=SimpleNamespace(async_register_static_paths=register))
+    run(frontend.serve_static(hass, pkg.STATIC_DIR, pkg.REMOTES_DIR))
+    assert served == [("/qlick_static", str(pkg.STATIC_DIR), False), ("/qlick_remotes", str(pkg.REMOTES_DIR), False)]
+    # What the scripts load from there exists.
+    assert (pkg.REMOTES_DIR / "harmony_one.json").is_file()
+    assert "/qlick_remotes/" in (pkg.STATIC_DIR / "qlick-remote-view.js").read_text(encoding="utf-8")
+
+
 # -- the panel ---------------------------------------------------------------------
 
 
@@ -115,7 +146,7 @@ def test_setup_registers_the_icon_before_the_panel_and_passes_the_result_on(monk
     async def executor(fn, *args):
         return fn(*args)
 
-    async def serve_static(hass, directory):
+    async def serve_static(hass, scripts, definitions):
         calls.append("static")
 
     async def version(hass):
@@ -126,6 +157,9 @@ def test_setup_registers_the_icon_before_the_panel_and_passes_the_result_on(monk
         calls.append(("icon", v))
         return False
 
+    def card(hass, v):
+        calls.append(("card", v))
+
     async def panel(hass, v, icon_registered):
         calls.append(("panel", v, icon_registered))
 
@@ -134,9 +168,10 @@ def test_setup_registers_the_icon_before_the_panel_and_passes_the_result_on(monk
     monkeypatch.setattr(frontend, "serve_static", serve_static)
     monkeypatch.setattr(frontend, "integration_version", version)
     monkeypatch.setattr(frontend, "register_icon", icon)
+    monkeypatch.setattr(frontend, "register_card", card)
     monkeypatch.setattr(frontend, "register_panel", panel)
 
     hass = SimpleNamespace(data={}, async_add_executor_job=executor, config_entries=Entries([]),
                            services=SimpleNamespace(async_register=lambda *a, **k: calls.append(a[:2])))
     assert run(pkg.async_setup(hass, {})) is True
-    assert calls == [("qlick", "select_input"), "static", "version", ("icon", "0.2.8"), ("panel", "0.2.8", False)]
+    assert calls == [("qlick", "select_input"), "static", "version", ("icon", "0.2.8"), ("card", "0.2.8"), ("panel", "0.2.8", False)]

@@ -1,0 +1,211 @@
+// Use the remote card in headless Chromium, on the width of a phone, with a fake Home Assistant.
+const { MODEL, check, openPage, finish } = require("./browser.js");
+
+// Another model: a small, wide remote without an area for the user's own buttons.
+const WIDE = {
+  id: "wide", name: "Wide", groups: [{ id: "g", label: "G" }],
+  buttons: ["a", "b", "c"].map((id) => ({ id, label: id.toUpperCase(), group: "g" })),
+  image: { view: [0, 0, 400, 100], outline: "M0,0H400V100H0Z", keys: { a: { box: [20, 30, 40, 40] }, b: { box: [180, 30, 40, 40] }, c: { box: [340, 30, 40, 40] } } },
+};
+
+(async () => {
+  const { browser, page, errors, asked } = await openPage({
+    viewport: { width: 390, height: 800 }, definitions: { "wide.json": WIDE },
+    html: "<html><head><meta name='viewport' content='width=device-width'></head><body style='margin: 0; --header-height: 0px'></body></html>",
+  });
+  await page.evaluate(() => {
+    // Home Assistant's card is a block. Its own style does not reach into the shadow root.
+    customElements.define("ha-card", class extends HTMLElement { connectedCallback() { this.style.display = "block"; } });
+    window.__sent = [];
+    window.__delay = 0;
+    window.__hass = (attributes, state = "on") => ({
+      entities: { "remote.tv": { entity_id: "remote.tv", platform: "other" }, "remote.lounge": { entity_id: "remote.lounge", platform: "qlick" } },
+      states: attributes ? { "remote.lounge": { state, attributes } } : {},
+      callService: async (domain, service, data) => {
+        window.__sent.push([domain, service, data.entity_id, ...data.command].join(" "));
+        await new Promise((done) => setTimeout(done, window.__delay));
+        if (window.__refuse) throw new Error("refused");
+      },
+    });
+    window.__show = (more = {}, state) => { window.__card.hass = window.__hass({ model: "harmony_one", own_buttons: [], switching: false, current_activity: null, ...more }, state); };
+    window.__make = () => {
+      const card = window.__card = document.createElement("qlick-remote-card");
+      card.setConfig({ type: "custom:qlick-remote-card", entity: "remote.lounge" });
+      document.body.replaceChildren(card);
+      return card;
+    };
+  });
+  await page.addScriptTag({ type: "module", url: "/qlick_static/qlick-remote-card.js?v=1.2.3" });
+  page.setDefaultTimeout(3000);
+  const q = (fn, arg) => page.evaluate(fn, arg);
+  const wait = (ms) => page.waitForTimeout(ms);
+  const card = page.locator("qlick-remote-card");
+  const show = async (...args) => { await q((a) => window.__show(...a), args); await wait(80); };
+  const fresh = async (...args) => { await q(() => { window.__make(); }); await show(...args); await card.locator("svg").waitFor(); await wait(80); };
+  const height = async () => Math.round((await card.locator("svg").boundingBox()).height);
+  const sent = () => q(() => window.__sent.splice(0));
+  const line = () => card.locator(".activity").textContent();
+  const key = (id) => card.locator(`.key[data-button="${id}"]`);
+  const shape = (id) => key(id).locator(".shape").boundingBox();
+  let r;
+
+  // ---- what Home Assistant asks ----
+  r = await q(() => {
+    const type = customElements.get("qlick-remote-card");
+    let refused = "";
+    try { new type().setConfig({}); } catch (err) { refused = err.message; }
+    return { listed: window.customCards.map((c) => c.type).join(), stub: type.getStubConfig(window.__hass()).entity, form: type.getConfigForm().schema[0].name, refused };
+  });
+  check("the card is listed, starts from a Qlick remote and refuses a config without one", r.listed === "qlick-remote-card" && r.stub === "remote.lounge" && r.form === "entity" && r.refused === "Choose a Qlick remote.", JSON.stringify(r));
+  check("nothing else is loaded until a card is shown", asked.join() === "/qlick_static/qlick-remote-card.js?v=1.2.3", asked.join());
+
+  // ---- the remote ----
+  await fresh();
+  check("the view and the definition are loaded with the version of the card", asked.slice(1).join() === "/qlick_static/qlick-remote-view.js?v=1.2.3,/qlick_remotes/harmony_one.json?v=1.2.3", asked.join());
+  check("every button is on it", (await card.locator(".key").count()) === MODEL.buttons.length);
+  check("without own buttons, the touchscreen is left out", (await card.locator(".edge").count()) === 2 && (await card.locator(".screen").count()) === 0);
+  const NARROW = 390 - 24;
+  const short = 904 - 217; // what is left of the image
+  r = await height();
+  check("the remote is as high as the one that was tested on a phone", Math.abs(r - 800) < 5, r);
+  check("nothing is wider than the screen", await q(() => document.documentElement.scrollWidth <= innerWidth));
+
+  // ---- the line above it ----
+  check("the line says Off", (await line()) === "Off");
+  await show({ current_activity: "Watch TV" });
+  check("or the current activity", (await line()) === "Watch TV");
+  await show({ current_activity: "Watch TV", switching: true });
+  check("or that a switch is in progress", (await line()) === "Switching\u2026");
+
+  // ---- tapping ----
+  for (const b of MODEL.buttons) await key(b.id).locator(".shape").click();
+  r = await sent();
+  check("a tap presses each button through the entity", r.join() === MODEL.buttons.map((b) => `remote send_command remote.lounge ${b.id}`).join(), r.join());
+  await wait(400);
+  await key("play").locator(".shape").click();
+  check("the button lights up", await key("play").evaluate((e) => e.classList.contains("lit")));
+  await wait(450);
+  check("for a moment", (await card.locator(".lit").count()) === 0);
+  await sent();
+  const tap = (x, y) => page.mouse.click(x, y);
+  let [one, two] = [await shape("num_1"), await shape("num_2")];
+  await tap(one.x + one.width + 5, one.y + one.height / 2);
+  await tap(two.x - 5, one.y + one.height / 2);
+  check("beside a button, the nearest one is pressed", (await sent()).map((s) => s.split(" ").at(-1)).join() === "num_1,num_2");
+  const off = await shape("off");
+  await tap(off.x + off.width * 4, off.y + off.height / 2);
+  check("far from every button, nothing is", (await sent()).length === 0);
+  await key("ok").focus(); await page.keyboard.press("Enter");
+  check("the keyboard works too", (await sent()).join() === "remote send_command remote.lounge ok");
+
+  // ---- holding ----
+  const hold = async (id, ms, then = () => page.mouse.up()) => {
+    const at = await shape(id);
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+    await page.mouse.down(); await wait(ms); await then(); await wait(50);
+    return (await sent()).length;
+  };
+  r = await hold("vol_up", 1000);
+  check("holding a button that normally repeats repeats it", r >= 4 && r <= 9, r);
+  await wait(400);
+  check("letting go ends that, and nothing stays lit", (await sent()).length === 0 && (await card.locator(".lit").count()) === 0);
+  await q(() => { window.__delay = 300; });
+  r = await hold("vol_up", 1000);
+  check("a repeat waits for the last one", r <= 3, r);
+  await wait(400);
+  check("so nothing is left to run after letting go", (await sent()).length === 0);
+  await q(() => { window.__delay = 0; });
+  check("any other button is pressed once, when it is let go", (await hold("play", 700)) === 1);
+  check("a short press of a repeating one too", (await hold("vol_up", 100)) === 1);
+  r = await hold("vol_up", 600, () => page.mouse.move(2, 2));
+  await wait(300);
+  check("leaving the button ends it", r > 0 && (await sent()).length === 0, r);
+  await page.mouse.up();
+  await q(() => { window.__refuse = true; });
+  check("a refused press isn't repeated", (await hold("vol_up", 900)) === 1);
+  await q(() => { window.__refuse = false; });
+  r = await hold("vol_up", 600, () => q(() => window.__card.remove()));
+  await wait(300);
+  check("so does closing the dashboard", r > 0 && (await sent()).length === 0, r);
+  await page.mouse.up();
+
+  // ---- own buttons ----
+  const own = (n) => Array.from({ length: n }, (_, i) => ({ id: `own_${i}`, name: `Own ${i}` }));
+  const names = () => card.locator(".own").allTextContents().then((t) => t.join());
+  await fresh({ own_buttons: own(3) });
+  check("with own buttons, the touchscreen is there and has them in their order", (await card.locator(".edge").count()) === 0 && (await names()) === "Own 0,Own 1,Own 2" && (await card.locator(".screen .own").count()) === 3);
+  r = await card.locator(".screen").evaluate((e) => getComputedStyle(e).gridTemplateColumns.split(" ").length);
+  check("in one column while they fit, without pages", r === 1 && (await card.locator(".page").count()) === 0, r);
+  await card.locator(".own").nth(1).click();
+  check("tapping one presses it and lights it", (await sent()).join() === "remote send_command remote.lounge own_1" && (await card.locator(".own.lit").count()) === 1);
+  await show({ own_buttons: own(11) });
+  r = await card.locator(".screen").evaluate((e) => getComputedStyle(e).gridTemplateColumns.split(" ").length);
+  check("in two if not, and more than that makes pages", r === 2 && (await card.locator(".own").count()) === 8 && (await card.locator(".pages").textContent()) === "1 / 2", r);
+  r = await card.locator(".own").evaluateAll((all) => Math.min(...all.map((e) => e.getBoundingClientRect().height)));
+  check("they stay large enough to tap", r >= 42, r);
+  await card.locator('[aria-label="Next page"]').click();
+  check("the arrows turn the pages", (await names()) === "Own 8,Own 9,Own 10" && (await card.locator('[aria-label="Next page"]').isDisabled()));
+  await show({ own_buttons: own(2) });
+  check("after deleting some, no page is empty", (await names()) === "Own 0,Own 1");
+  for (const id of ["off", "ok", "num_0"]) await key(id).locator(".shape").click();
+  check("the keys are where they are drawn", (await sent()).map((s) => s.split(" ").at(-1)).join() === "off,ok,num_0");
+
+  // ---- the size ----
+  await fresh();
+  const less = () => card.locator("ha-icon-button").nth(0).dispatchEvent("click");
+  const more = () => card.locator("ha-icon-button").nth(1).dispatchEvent("click");
+  const disabled = () => card.locator("ha-icon-button").evaluateAll((all) => all.map((b) => !!b.disabled).join());
+  for (let i = 0; i < 12; i++) await less();
+  r = await height();
+  check("the remote can be made smaller, down to the size that can still be used", Math.abs(r - 650) < 5 && (await disabled()) === "true,false", r);
+  await more();
+  r = await height();
+  check("and larger", r > 660 && r < 720, r);
+  await fresh();
+  check("the size is remembered", (await height()) === r, await height());
+  for (let i = 0; i < 20; i++) await more();
+  r = await height();
+  check("up to the width of the screen", Math.abs(r - (NARROW / 246) * short) < 2 && (await disabled()) === "false,true", r);
+  await page.setViewportSize({ width: 200, height: 800 }); await wait(100);
+  check("on a very narrow screen, the width wins", (await disabled()) === "true,true" && await q(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.setViewportSize({ width: 390, height: 800 }); await wait(100);
+  check("which does not change what was chosen", (await height()) === r);
+
+  // ---- another model ----
+  await q(() => localStorage.clear());
+  await fresh({ model: "wide", own_buttons: own(2) });
+  r = await card.locator(".below").boundingBox();
+  const wide = await card.locator("svg").boundingBox();
+  check("without an area for them, the own buttons are below the remote", r.y >= wide.y + wide.height && (await names()) === "Own 0,Own 1");
+  await key("b").locator(".shape").click();
+  check("its buttons work", (await sent()).join() === "remote send_command remote.lounge b");
+  for (let i = 0; i < 300 && !(await disabled()).endsWith("true"); i++) await more();
+  r = { height: await height(), page: await q(() => document.documentElement.scrollWidth) };
+  check("a wide remote grows to the height of the screen, and scrolls by itself", Math.abs(r.height - 680) < 2 && r.page === 390, JSON.stringify(r));
+  await show();
+  await wait(100);
+  check("the card follows the entity to another model", (await card.locator(".key").count()) === 40);
+
+  // ---- when it can't be used ----
+  await sent();
+  await show({}, "unavailable");
+  await key("ok").locator(".shape").click({ force: true });
+  check("an unavailable remote says so, and can't be pressed", (await line()) === "Unavailable" && (await sent()).length === 0 && (await card.locator(".key").count()) === 40);
+  await q(() => { window.__card.hass = window.__hass(); });
+  check("a missing one too", (await card.locator(".note").textContent()) === "There is no remote.lounge now.");
+  await q(() => { window.__make().hass = window.__hass({}); });
+  check("so does a remote that is not Qlick's", (await card.locator(".note").textContent()) === "remote.lounge is not a Qlick remote.");
+  check("no page errors", errors.length === 0, errors.join(" | "));
+  await q(() => { window.__make(); window.__show({ model: "gone" }); }); await wait(100);
+  const requests = asked.length;
+  await show({ model: "gone", switching: true });
+  check("a missing definition says so, and is not asked for again and again", (await card.locator(".note").textContent()).includes("the image of gone did not load (404)") && asked.length === requests, await card.locator(".note").textContent());
+
+  if (process.env.QLICK_SCREENSHOT) {
+    await fresh({ own_buttons: own(11), current_activity: "Watch TV" });
+    await page.screenshot({ path: process.env.QLICK_SCREENSHOT, fullPage: true });
+    await fresh({ current_activity: "Watch TV" });
+    await page.screenshot({ path: process.env.QLICK_SCREENSHOT.replace(".png", "_cut.png"), fullPage: true });
+  }
+  await finish(browser);
+})().catch((err) => { console.error(err); process.exit(1); });

@@ -1,4 +1,4 @@
-"""The setup panel, the files it is served from and the sidebar icon."""
+"""The setup panel, the runtime card, the sidebar icon, and the files they are served from."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from ..const import (
+    CARD_MODULE_FILE,
     DOMAIN,
     ICON_MODULE_FILE,
     PANEL_COMPONENT,
@@ -15,18 +16,22 @@ from ..const import (
     PANEL_MODULE_FILE,
     PANEL_TITLE,
     PANEL_URL_PATH,
+    REMOTES_URL,
     STATIC_URL,
 )
 
 _LOGGER = logging.getLogger(__name__)
 
 
-async def serve_static(hass: Any, directory: Path) -> None:
-    """Serve the panel's folder."""
+async def serve_static(hass: Any, scripts: Path, definitions: Path) -> None:
+    """Serve the folder with the scripts, and the one with the definition files."""
     from homeassistant.components.http import StaticPathConfig
 
     await hass.http.async_register_static_paths(
-        [StaticPathConfig(STATIC_URL, str(directory), False)]
+        [
+            StaticPathConfig(STATIC_URL, str(scripts), False),
+            StaticPathConfig(REMOTES_URL, str(definitions), False),
+        ]
     )
 
 
@@ -49,7 +54,10 @@ async def integration_version(hass: Any) -> str | None:
 
 
 def static_url(filename: str, version: str | None) -> str:
-    """Where a file in the panel's folder is served. The version makes a browser fetch it again after an update."""
+    """Where a script is served. The version makes a browser fetch it again after an update.
+
+    A script that loads another file passes the version on (see qlick-remote-view.js).
+    """
     url = f"{STATIC_URL}/{filename}"
     return f"{url}?v={version}" if version else url
 
@@ -69,6 +77,16 @@ def register_icon(hass: Any, version: str | None) -> bool:
         _LOGGER.warning("Could not add Qlick's sidebar icon, using the stock icon: %s", err)
         return False
     return True
+
+
+def register_card(hass: Any, version: str | None) -> None:
+    """Have every page load qlick-remote-card.js, so that the card can be used on any dashboard."""
+    try:
+        from homeassistant.components.frontend import add_extra_js_url
+
+        add_extra_js_url(hass, static_url(CARD_MODULE_FILE, version))
+    except Exception as err:  # noqa: BLE001 - a missing card must not stop Qlick
+        _LOGGER.warning("Could not add Qlick's remote card to the dashboards: %s", err)
 
 
 async def register_panel(hass: Any, version: str | None, icon_registered: bool) -> None:

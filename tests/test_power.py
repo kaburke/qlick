@@ -593,7 +593,8 @@ def test_on_shows_at_once_and_off_only_when_it_is_done():
         await toggle()
         await task
         assert seen[1:] == [(True, None, True), (False, None, False)]
-        assert entity.extra_state_attributes == {"last_activity": "Watch", "switching": False}
+        shown = entity.extra_state_attributes
+        assert (shown["last_activity"], shown["switching"]) == ("Watch", False)
         await q.coordinator.switch(remote, "watch")
         ran(adapter)
         del seen[:]

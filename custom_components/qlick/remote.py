@@ -55,6 +55,8 @@ class QlickRemoteEntity(RemoteEntity):
     _attr_name = None  # the entity is the device's main feature, so it takes its name
     _attr_should_poll = False
     _attr_supported_features = RemoteEntityFeature.ACTIVITY
+    # What the runtime card needs to draw the remote. It has no use in the history.
+    _unrecorded_attributes = frozenset({"model", "own_buttons"})
 
     def __init__(self, remote: QlickRemote, coordinator: Coordinator) -> None:
         self._remote = remote
@@ -83,6 +85,8 @@ class QlickRemoteEntity(RemoteEntity):
         return {
             "last_activity": last.name if last is not None else None,
             "switching": self._remote.switching,
+            "model": self._remote.definition.id,
+            "own_buttons": [{"id": b.id, "name": b.label} for b in self._remote.own_buttons()],
         }
 
     async def async_added_to_hass(self) -> None:

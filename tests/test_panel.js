@@ -1,25 +1,11 @@
 // Load the setup panel in headless Chromium with fake editors and a fake backend.
-const { chromium } = require("playwright");
-const fs = require("fs");
-const path = require("path");
-
-const ROOT = path.resolve(__dirname, "..", "custom_components", "qlick");
-const PANEL = fs.readFileSync(path.join(ROOT, "www", "qlick-panel.js"), "utf8");
-const MODEL = JSON.parse(fs.readFileSync(path.join(ROOT, "remotes", "harmony_one.json"), "utf8"));
-
-let failures = 0;
-const check = (name, cond, extra = "") => {
-  if (!cond) failures++;
-  console.log(`${cond ? "PASS" : "FAIL"}  ${name}${cond ? "" : "  " + extra}`);
-};
+const { MODEL, check, openPage, readFile, finish } = require("./browser.js");
 
 (async () => {
-  const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
-  const errors = [];
-  page.on("pageerror", (e) => errors.push(String(e)));
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-  await page.setContent("<html><body style='--primary-color: #0099cc; --divider-color: #cccccc'></body></html>");
+  const { browser, page, errors, asked } = await openPage({
+    viewport: { width: 1100, height: 900 },
+    html: "<html><body style='--primary-color: #0099cc; --divider-color: #cccccc'></body></html>",
+  });
 
   await page.evaluate((model) => {
     customElements.define("ha-selector", class extends HTMLElement {});
@@ -173,7 +159,7 @@ const check = (name, cond, extra = "") => {
       },
     };
   }, MODEL);
-  await page.addScriptTag({ content: PANEL });
+  await page.addScriptTag({ type: "module", url: "/qlick_static/qlick-panel.js?v=1.2.3" });
   await page.evaluate(() => {
     const el = document.createElement("qlick-panel");
     document.body.appendChild(el);
@@ -813,7 +799,7 @@ const check = (name, cond, extra = "") => {
   await q(`window.loadCardHelpers = window.__helpers`); await revert();
 
   // The sidebar icon script: loaded in a fresh page, as Home Assistant loads it on every page.
-  const ICON = fs.readFileSync(path.join(ROOT, "www", "qlick-icon.js"), "utf8");
+  const ICON = readFile("www", "qlick-icon.js");
   const iconPage = await browser.newPage();
   await iconPage.setContent("<html><body></body></html>");
   await iconPage.evaluate(ICON);
@@ -843,7 +829,5 @@ const check = (name, cond, extra = "") => {
 
   check("no page errors", errors.length === 0, errors.join(" | "));
   if (process.env.QLICK_SCREENSHOT) await page.screenshot({ path: process.env.QLICK_SCREENSHOT });
-  await browser.close();
-  console.log(failures ? `${failures} FAILED` : "ALL PASSED");
-  process.exit(failures ? 1 : 0);
+  await finish(browser);
 })();

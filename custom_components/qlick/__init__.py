@@ -58,11 +58,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.data[DOMAIN] = qlick
     services.async_register(hass, qlick.input_selector)
 
-    await frontend.serve_static(hass, STATIC_DIR)
+    await frontend.serve_static(hass, STATIC_DIR, REMOTES_DIR)
     for command in COMMANDS:
         ha_websocket_api.async_register_command(hass, command)
     version = await frontend.integration_version(hass)
     icon_registered = frontend.register_icon(hass, version)
+    frontend.register_card(hass, version)
     await frontend.register_panel(hass, version, icon_registered)
 
     known = {entry.entry_id for entry in hass.config_entries.async_entries(DOMAIN)}
