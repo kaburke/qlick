@@ -52,7 +52,7 @@ const STYLE = `
   .tabs button { background: none; color: var(--secondary-text-color); border-radius: 0; padding: 8px 16px;
     border-bottom: 2px solid transparent; margin-bottom: -1px; }
   .tabs button[aria-selected="true"] { color: var(--primary-color); border-bottom-color: var(--primary-color); font-weight: 500; }
-  .swbtn { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 8px;
+  .swbtn { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 8px;
     background: color-mix(in srgb, var(--primary-color) 20%, transparent); }
   .swbtn .remove { background: none; color: inherit; padding: 0 6px; font-size: 1.1em; line-height: 1.2; }
   .split { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 16px; align-items: start; }
@@ -1029,14 +1029,13 @@ class QlickPanel extends HTMLElement {
     return this._cfg.remote.buttons.find((b) => b.id === button)?.label || button;
   }
 
+  // Whether a button has actions, in any activity. They are deleted if it becomes a switch button.
+  _hasActions(button) {
+    return !!this._cfg.mappings?.[button]?.actions;
+  }
+
   // Choose a button for the open activity, for Off or for Help.
   _addSwitch(button) {
-    const becomes = this._activityId === HELP ? "a Help button" : `switch to ${this._targetName(this._activityId)}`;
-    const question = `"${this._label(button)}" has actions. Making it ${becomes} deletes them, in every activity, when you save. Continue?`;
-    if (this._cfg.mappings?.[button]?.actions && !window.confirm(question)) {
-      this._renderAll();
-      return;
-    }
     this._editPart("buttons", (buttons) => this._inOrder([...buttons, button]));
   }
 
@@ -1079,9 +1078,12 @@ class QlickPanel extends HTMLElement {
   // the others are saved.
   async _saveActivity() {
     if (this._busy) return;
-    this._busy = true;
     const id = this._activityId;
     const edit = this._edit;
+    const names = edit.draft.buttons.filter((b) => this._hasActions(b)).map((b) => this._label(b));
+    const listed = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+    if (names.length && !window.confirm(`Saving deletes the actions of ${listed}, in every activity. Continue?`)) return;
+    this._busy = true;
     edit.errors = {};
     this._renderSaving();
     for (const part of PARTS.filter((p) => this._activityDirty(p))) {
@@ -1625,6 +1627,8 @@ class QlickPanel extends HTMLElement {
       buttons.filter((b) => draft.buttons.includes(b.id)).map((b) => h("span", { class: "swbtn", "data-switch": b.id },
         b.label,
         this._cfg.bindings?.[b.id]?.length ? null : this._noTrigger(),
+        this._cfg.repeating?.includes(b.id) ? h("span", { class: "chip shared", title: "Holding it can start this again and again. Its trigger is in the Triggers tab." }, "repeats while held") : null,
+        this._hasActions(b.id) ? h("span", { class: "chip shared", title: "When you save, in every activity" }, "actions will be deleted") : null,
         h("button", { class: "remove", title: "Remove", "aria-label": `Remove ${b.label}, which ${does}`,
           onClick: () => this._editPart("buttons", (ids) => ids.filter((id) => id !== b.id)) }, "\u00d7"))),
       h("select", { "aria-label": `Choose a button that ${does}`, onChange: (ev) => this._addSwitch(ev.target.value) },

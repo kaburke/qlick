@@ -55,12 +55,16 @@ class QlickRemoteHealthCheck:
         ] + self._repeating_switches(remote)
 
     @staticmethod
-    def _repeating_switches(remote: QlickRemote) -> list[dict[str, Any]]:
+    def repeating(remote: QlickRemote) -> list[str]:
+        """The buttons that repeat while they are held."""
+        return [b for b, triggers in remote.bindings().items() if any(repeats(t) for t in triggers)]
+
+    def _repeating_switches(self, remote: QlickRemote) -> list[dict[str, Any]]:
         mappings = remote.mappings()
         return [
             make_problem(f"bindings.{button}", "repeats")
-            for button, triggers in remote.bindings().items()
-            if "switch" in mappings.get(button, {}) and any(repeats(t) for t in triggers)
+            for button in self.repeating(remote)
+            if "switch" in mappings.get(button, {})
         ]
 
     def _missing(self, remote: QlickRemote) -> list[dict[str, Any]]:

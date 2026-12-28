@@ -41,7 +41,7 @@ If your remote has buttons that Qlick doesn't list, such as the soft buttons on 
 
 ## Activities
 
-Create activities in the **Activities** tab, and choose the buttons that start each one. A switch button does the same in every activity and in Off, and runs no actions. Making a button a switch button deletes its actions, so the panel asks first.
+Create activities in the **Activities** tab, and choose the buttons that start each one. A switch button does the same in every activity and in Off, and runs no actions. Making a button a switch button deletes its actions when you save, so the panel says so beside the button and asks before it saves.
 
 Each activity in the list has a **⋮** menu to rename, duplicate or delete it. A duplicate has the same devices, "When it starts" and "When it ends" actions, and button actions, and you can change it without changing the original. No button switches to it until you choose one. Drag an activity by its handle to change the order.
 
@@ -147,7 +147,7 @@ When something is wrong, the panel lists one line per button and category at the
 | missing entity / device / area / floor / label in trigger or action | Home Assistant accepted the configuration, but something it refers to is not there. It is a warning: the button is still active, but it will not do what you meant. |
 | bad trigger / bad action | Home Assistant refuses the saved configuration when Qlick starts, so it is not active. |
 | not on this remote | The button is not in the remote's definition file, so it is not active. |
-| repeats while held, but it is a switch button | The button has a "Button held" trigger with an interval, so holding it can start its activity again and again. Remove that trigger, or its interval. |
+| repeats while held, but it is an Activity button | The button is a switch button and has a "Button held" trigger with an interval, so holding it can start its activity again and again. Remove that trigger, or its interval. |
 
 What Qlick checks is what Home Assistant itself reports that a trigger or action refers to (the same lists it uses for scripts), looked up in the state machine and the device, area, floor and label registries. An entity is missing when it has no state, which is the case when it is deleted or disabled; an entity that is unavailable still has a state and is not flagged. Templates are not checked.
 

@@ -38,7 +38,7 @@ _TEXT = {
     "missing_label": "missing label in {kind}",
     "bad": "bad {kind}",
     "not_on_remote": "not on this remote",
-    "repeats": "repeats while held, but it is a switch button",
+    "repeats": "repeats while held, but it is an Activity button",
 }
 
 

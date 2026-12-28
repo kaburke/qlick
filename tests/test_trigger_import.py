@@ -288,7 +288,7 @@ def test_a_switch_button_that_repeats_is_a_problem():
 
     held = {"trigger": "button.held", "target": {"entity_id": "event.x"}, "options": {"interval": {"milliseconds": 50}}}
     run(c.set_binding(r, "up", [{"trigger": "press"}, held]))
-    assert problems() == []
+    assert problems() == [] and q.health_check.repeating(r) == ["up"]
     run(c.set_switch(r, "up", None))
     assert problems() == [("bindings.up", "repeats")]
     for harmless in ({**held, "enabled": False}, {**held, "options": {}}, {"trigger": "press"}):

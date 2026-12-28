@@ -45,6 +45,7 @@ def payload(qlick: Any, remote: Any, name: str) -> dict[str, Any]:
         "own_buttons": [b.id for b in remote.own_buttons()],
         "activities": [a.to_dict() for a in remote.activities()],
         "bindings": remote.bindings(),
+        "repeating": qlick.health_check.repeating(remote),
         "mappings": remote.mappings(),
         "problems": qlick.health_check.problems(remote),
     }
