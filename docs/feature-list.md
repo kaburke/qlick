@@ -71,6 +71,7 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 - There is no separate run mode. The plugin is always active, and trigger events run their mapped actions whether or not any card is open.
 - The setup panel configures activities, devices and button mappings (section 3).
 - A remote card shows the image of one chosen remote and that remote’s current activity. Tapping a button on the image runs its mapped action, exactly as the matching physical button press (the trigger event) does.
+- Hold a button on a remote card to repeat it, if it is one that normally repeats.
 - Brief visual feedback on the button when it fires.
 - Switch activity directly from a remote card.
 - Make the remote on a remote card larger or smaller.

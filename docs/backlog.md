@@ -123,6 +123,7 @@ You see your remote as an image, set it up by clicking buttons, and tap the imag
 | S65 | I can switch between the image and the list of buttons in the setup panel. | 3.2 | Not started |
 | S66 | My own buttons are on the remote card, in the order I gave them. | 4, 8 | Not started |
 | S67 | I can use the remote card comfortably on a phone, and make the remote larger or smaller. | 4 | Not started |
+| S68 | I can hold a button such as volume on the remote card, and it repeats. | 4 | Not started |
 
 ## Later, not yet scheduled
 
