@@ -65,9 +65,10 @@ const CARD_STYLE = `
 `;
 
 // What is set for a button is a colour, and what needs attention an icon at a corner. A
-// button without a trigger has a dashed line.
+// button without a trigger has a dashed line, and one with unsaved changes the warning colour,
+// whatever else is set for it.
 const FLAT_STYLE = `
-  :host { --line: color-mix(in srgb, var(--primary-text-color) 45%, var(--card-background-color)); --bad: var(--error-color, #db4437); }
+  :host { --line: color-mix(in srgb, var(--primary-text-color) 45%, var(--card-background-color)); --bad: var(--error-color, #db4437); --warn: var(--warning-color, #ffa600); --on-warn: #1c1c1c; }
   .body { fill: var(--secondary-background-color); stroke: var(--divider-color); stroke-width: 1.5; }
   .still { fill: none; stroke: var(--divider-color); }
   .label { fill: var(--secondary-text-color); }
@@ -77,6 +78,8 @@ const FLAT_STYLE = `
   .key.set .shape { fill: color-mix(in srgb, var(--primary-color) 32%, var(--card-background-color)); stroke: var(--primary-color); }
   .key.global .shape { fill: color-mix(in srgb, var(--line) 32%, var(--card-background-color)); }
   .key.bad .shape { fill: color-mix(in srgb, var(--bad) 20%, var(--card-background-color)); stroke: var(--bad); }
+  .key.unsaved .shape { fill: var(--warn); stroke: var(--line); }
+  .key.unsaved :is(text, .icon) { fill: var(--on-warn); }
   .key.untriggered .shape { stroke-dasharray: 3.5 2.5; }
   .key:hover .shape { stroke-width: 1.8; }
   .ring, .gap { fill: none; stroke: none; stroke-linejoin: round; }
@@ -87,7 +90,7 @@ const FLAT_STYLE = `
     width: calc(19 * var(--unit)); height: calc(19 * var(--unit)); transform: translate(-50%, -50%); border-radius: 50%;
     border: 1px solid var(--line); background: var(--card-background-color); color: var(--primary-text-color); --mdc-icon-size: calc(14 * var(--unit)); }
   .badge.bad { border-color: var(--bad); color: var(--bad); }
-  .badge.unsaved { border-color: var(--card-background-color); background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .badge.unsaved { border-color: var(--card-background-color); background: var(--warn); color: var(--on-warn); }
 `;
 
 const add = (el, attributes, kids) => {
@@ -205,7 +208,7 @@ function drawKey(key, typical, flat) {
 // "set", "global", "switch", "bad" or "", and `icon` goes with "switch". Returns its badges.
 function markKey(el, { left, top, right, label }, mark, [x, y]) {
   const { state = "", untriggered, chosen, unsaved, words } = mark;
-  el.setAttribute("class", ["key", state, untriggered && "untriggered", chosen && "chosen"].filter(Boolean).join(" "));
+  el.setAttribute("class", ["key", state, untriggered && "untriggered", unsaved && "unsaved", chosen && "chosen"].filter(Boolean).join(" "));
   const all = [`${label}: ${words}`, unsaved && "unsaved changes"].filter(Boolean).join(", ");
   el.setAttribute("aria-label", all);
   el.setAttribute("aria-pressed", String(!!chosen));

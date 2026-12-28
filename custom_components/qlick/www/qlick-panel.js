@@ -40,8 +40,8 @@ const PROBLEM = [{ state: "bad" }, "Problem"];
 const UNSAVED = [{ unsaved: true }, "Unsaved changes"];
 const LEGEND = {
   actions: [[{ state: "set" }, "Action set"], [{ state: "global" }, "Runs its global action"], [{}, "Nothing set"],
-    [{ state: "switch", icon: NO_ICON }, "Switches to an activity, Off or Help"], [{ state: "set", untriggered: true }, "Has no trigger"], PROBLEM, UNSAVED],
-  triggers: [[{ state: "set" }, "Trigger set"], [{}, "No trigger"], PROBLEM, UNSAVED],
+    [{ state: "switch", icon: NO_ICON }, "Switches to an activity, Off or Help"], [{ untriggered: true }, "Has no trigger"], PROBLEM, UNSAVED],
+  triggers: [[{ state: "set" }, "Trigger set"], [{ untriggered: true }, "No trigger"], PROBLEM, UNSAVED],
 };
 
 const STYLE = `
@@ -59,6 +59,8 @@ const STYLE = `
   .note { color: var(--secondary-text-color); font-size: 0.9em; }
   .pick { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
   .pick label { font-weight: 500; }
+  /* The same height in the Actions and Triggers tabs, so that what is below stays in place. */
+  .bar > :is(button, select) { box-sizing: border-box; height: 33px; }
   select, input {
     font: inherit; padding: 6px 8px; border-radius: 8px; min-width: 200px;
     border: 1px solid var(--divider-color); background: var(--card-background-color);
@@ -1843,13 +1845,12 @@ class QlickPanel extends HTMLElement {
       const problems = where ? (this._cfg.problems || []).filter((p) => p.where === `${where}.${id}`) : [];
       return problems.length ? { state: "bad", text, words: problems.map((p) => p.text).join("; "), ...more } : { state, text, words, ...more };
     };
-    const bound = !!this._cfg.bindings?.[id]?.length;
-    if (this._tab === "triggers") return bound ? look("set", "set", "A trigger is set", "bindings") : look("", "", "No trigger is set");
-    const more = { untriggered: !bound };
+    const more = { untriggered: !this._cfg.bindings?.[id]?.length };
+    if (this._tab === "triggers") return more.untriggered ? look("", "", "No trigger is set", null, more) : look("set", "set", "A trigger is set", "bindings");
     if (this._isSwitch(id)) return look("switch", this._switchText(id), this._switchText(id), null, { ...more, icon: this._targetIcon(this._targetOf(id)) });
     if (this._actionsOf(id, this._scope)?.length) return look("set", "set", "An action is set", `mappings.${this._scope}`, more);
     if (this._actionsOf(id, GLOBAL)?.length) return look("global", "global", "Runs its global action", `mappings.${GLOBAL}`, more);
-    return look("", "", "No action is set");
+    return look("", "", "No action is set", null, more);
   }
 
   _renderButtons() {
@@ -1889,7 +1890,7 @@ class QlickPanel extends HTMLElement {
       chosen ? h("span", { class: "note unsaved", hidden: true }, "Unsaved changes") : null,
       state === "bad" ? h("span", { class: "chip bad", title: words, "data-problem": text }, h("ha-icon", { icon: "mdi:alert-circle" }), text) : null,
       cls ? h("span", { class: cls, title: state === "switch" ? null : words }, text) : null,
-      untriggered ? this._noTrigger() : null,
+      untriggered && text ? this._noTrigger() : null, // it does something, but not yet from the remote
       own ? this._moreMenu(b.label, {
         Rename: { icon: "mdi:rename-box", run: () => this._startNaming("button", "rename", b.id, b.label) },
         Delete: { icon: "mdi:delete", danger: true, run: () => this._deleteButton(b) },
@@ -1902,7 +1903,7 @@ class QlickPanel extends HTMLElement {
     this._image.view.mark(Object.fromEntries(this._cfg.remote.buttons.map(({ id }) => {
       const { state, words, untriggered, icon } = this._look(id);
       const open = id === this._button;
-      return [id, { state, icon, untriggered, words: untriggered ? `${words}, no trigger` : words, chosen: open && !this._narrow, unsaved: open && this._buttonDirty() }];
+      return [id, { state, icon, untriggered, words: untriggered && this._tab === "actions" ? `${words}, no trigger` : words, chosen: open && !this._narrow, unsaved: open && this._buttonDirty() }];
     })));
   }
 
