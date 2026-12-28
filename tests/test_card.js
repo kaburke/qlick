@@ -28,9 +28,9 @@ const WIDE = {
       },
     });
     window.__show = (more = {}, state) => { window.__card.hass = window.__hass({ model: "harmony_one", own_buttons: [], switching: false, current_activity: null, ...more }, state); };
-    window.__make = () => {
+    window.__make = (config = {}) => {
       const card = window.__card = document.createElement("qlick-remote-card");
-      card.setConfig({ type: "custom:qlick-remote-card", entity: "remote.lounge" });
+      card.setConfig({ type: "custom:qlick-remote-card", entity: "remote.lounge", ...config });
       document.body.replaceChildren(card);
       return card;
     };
@@ -54,9 +54,9 @@ const WIDE = {
     const type = customElements.get("qlick-remote-card");
     let refused = "";
     try { new type().setConfig({}); } catch (err) { refused = err.message; }
-    return { listed: window.customCards.map((c) => c.type).join(), stub: type.getStubConfig(window.__hass()).entity, form: type.getConfigForm().schema[0].name, refused };
+    return { listed: window.customCards.map((c) => c.type).join(), stub: type.getStubConfig(window.__hass()).entity, form: type.getConfigForm().schema.map((s) => s.name).join(), refused };
   });
-  check("the card is listed, starts from a Qlick remote and refuses a config without one", r.listed === "qlick-remote-card" && r.stub === "remote.lounge" && r.form === "entity" && r.refused === "Choose a Qlick remote.", JSON.stringify(r));
+  check("the card is listed, starts from a Qlick remote and refuses a config without one", r.listed === "qlick-remote-card" && r.stub === "remote.lounge" && r.form === "entity,glow_color,glow_strength,own_button_look" && r.refused === "Choose a Qlick remote.", JSON.stringify(r));
   check("nothing else is loaded until a card is shown", asked.join() === "/qlick_static/qlick-remote-card.js?v=1.2.3", asked.join());
 
   // ---- the remote ----
@@ -168,6 +168,42 @@ const WIDE = {
   check("after deleting some, no page is empty", (await names()) === "Own 0,Own 1");
   for (const id of ["off", "ok", "num_0"]) await key(id).locator(".shape").click();
   check("the keys are where they are drawn", (await sent()).map((s) => s.split(" ").at(-1)).join() === "off,ok,num_0");
+
+
+  // ---- their icons ----
+  const icons = () => card.locator(".own ha-icon").evaluateAll((all) => all.map((e) => `${e.parentElement.dataset.button} ${e.getAttribute("icon")}`).join());
+  const pair = own(2);
+  pair[1].icon = "mdi:movie";
+  await show({ own_buttons: pair });
+  check("an own button shows its icon, if it has one", (await icons()) === "own_1 mdi:movie" && (await names()) === "Own 0,Own 1", await icons());
+  pair[1].icon = "mdi:power";
+  await show({ own_buttons: pair });
+  check("and follows it", (await icons()) === "own_1 mdi:power");
+
+  // ---- the light ----
+  const settings = async (config) => { await q((c) => window.__card.setConfig({ entity: "remote.lounge", ...c }), config); await wait(50); };
+  const light = () => card.locator(".remoteview").evaluate((e) => {
+    const of = (sel) => getComputedStyle(e.shadowRoot.querySelector(sel));
+    return { glow: of(".glow").display === "none" ? "none" : `${of(".glow").fill} ${of(".glow").opacity}`, look: e.dataset.look, own: of(".own").backgroundImage };
+  });
+  r = await light();
+  check("the glow starts white and medium, with a lit edge", r.glow === "rgb(255, 255, 255) 0.65" && r.look === "edge", JSON.stringify(r));
+  const [edge, tall] = [r.own, await height()];
+  await settings({ glow_color: "#18b4e0", glow_strength: "strong", own_button_look: "surface" });
+  r = await light();
+  check("the settings change it at once, and move nothing", r.glow === "rgb(24, 180, 224) 1" && r.look === "surface" && r.own !== edge && (await height()) === tall, JSON.stringify(r));
+  await q(() => document.body.style.setProperty("--deep-purple-color", "rgb(1, 2, 3)"));
+  await settings({ glow_color: "deep-purple" });
+  check("a color of Home Assistant's own can be chosen by name", (await light()).glow === "rgb(1, 2, 3) 0.65", (await light()).glow);
+  await settings({ glow_strength: "none" });
+  check("there can be no glow", (await light()).glow === "none");
+  await card.locator(".own").first().click();
+  check("tapping still lights a button", await card.locator(".own.lit").evaluate((e) => getComputedStyle(e).backgroundColor) === "rgb(0, 154, 199)");
+  await sent();
+  r = await q(() => [{ glow_strength: "loud" }, { own_button_look: "x" }, { glow_color: [1, 2, 3] }].map((c) => {
+    try { window.__card.setConfig({ entity: "remote.lounge", ...c }); return ""; } catch (err) { return err.message; }
+  }));
+  check("a setting that can't be used is refused", r[0].includes("none, soft, medium, strong") && r[1].includes("edge, surface") && r[2].includes("colour"), r.join("|"));
 
   // ---- the size ----
   await fresh();

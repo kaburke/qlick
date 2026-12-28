@@ -23,7 +23,12 @@ const LEAST_TOUCH = 35;
 const NORMAL_TOUCH = 43;
 
 // The buttons that the user added, in pixels, because they have no size of their own.
-const OWN = { height: 42, gap: 5, padding: 4 };
+const OWN = { height: 42, gap: 7, padding: 6 };
+
+// The light around the keys, by how strong it is: how much of it there is, and how far it goes
+// beyond a key.
+const GLOW = { none: [0, 0], soft: [0.35, 2], medium: [0.65, 3], strong: [1, 5] };
+const BLUR = 3.2;
 
 // How long a key is lit after a tap, and how long to hold one before it repeats, in ms.
 const LIT = 350;
@@ -46,18 +51,31 @@ const CARD_STYLE = `
   .stage { touch-action: manipulation; }
   .shape { fill: url(#key); stroke: #000; stroke-width: 0.8; }
   .key text, .key .icon { fill: #eee; }
+  .glow { fill: var(--glow); stroke: var(--glow); stroke-width: calc(var(--glow-width) * var(--part)); opacity: var(--glow-opacity); filter: url(#blur); pointer-events: none; }
+  :host([data-glow="none"]) .glow { display: none; }
   .key:focus-visible .shape { stroke: #18b4e0; stroke-width: 2; }
   .key.lit .shape { fill: #009ac7; }
   .edge { fill: none; stroke: #8d9096; stroke-width: 1.6; stroke-linejoin: round; }
   .screen, .below { display: grid; box-sizing: border-box; }
   .screen { position: absolute; background: #050506; border-radius: 9px; box-shadow: 0 0 0 1px #44464b; }
   .below { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px 0 0; }
-  .own { min-width: 0; padding: 2px 4px; border: 1px solid #000; border-radius: 8px; background: linear-gradient(#56585e, #2e3034);
-    color: #eee; font: inherit; font-size: 12px; line-height: 1.15; overflow: hidden; overflow-wrap: anywhere; cursor: pointer;
-    touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  .own { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; padding: 2px 4px; border: 1px solid; border-radius: 8px;
+    font: inherit; font-size: 12px; line-height: 1.15; overflow: hidden; overflow-wrap: anywhere; cursor: pointer;
+    touch-action: manipulation; -webkit-tap-highlight-color: transparent; --mdc-icon-size: 20px; }
+  .own ha-icon { flex: none; display: flex; }
+  /* Two columns are too narrow for an icon beside a name. */
+  .two .own { flex-direction: column; gap: 1px; padding: 1px 2px; font-size: 11px; line-height: 1.05; --mdc-icon-size: 16px; }
+  .two .own ha-icon + span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .below .own { min-height: 48px; font-size: 14px; }
+  :host([data-look="edge"]) .own { border-color: color-mix(in srgb, var(--glow) 75%, transparent); color: #fff; text-shadow: 0 0 6px var(--glow);
+    background: radial-gradient(ellipse, color-mix(in srgb, var(--glow) 26%, #1b1c1f), #141518 90%);
+    box-shadow: 0 0 7px color-mix(in srgb, var(--glow) 55%, transparent), inset 0 0 8px color-mix(in srgb, var(--glow) 22%, transparent); }
+  :host([data-look="edge"]) .own ha-icon { color: color-mix(in srgb, var(--glow) 70%, #fff); filter: drop-shadow(0 0 3px var(--glow)); }
+  :host([data-look="surface"]) .own { border-color: transparent; color: #15161a; font-weight: 500;
+    background: radial-gradient(ellipse at 50% 35%, color-mix(in srgb, var(--glow) 25%, #fff), color-mix(in srgb, var(--glow) 60%, #d9dbe0)) border-box;
+    box-shadow: 0 0 8px color-mix(in srgb, var(--glow) 60%, transparent); }
   .own:focus-visible, .page:focus-visible { outline: 2px solid #18b4e0; }
-  .own.lit { background: #009ac7; }
+  :host([data-look]) .own.lit, :host([data-look]) .own.lit ha-icon { background: #009ac7; color: #fff; }
   .page, .pages { position: absolute; color: #c4c4c8; font: inherit; }
   .page { padding: 0; border: 0; background: none; font-size: 34px; line-height: 1; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   .page:disabled { opacity: 0.25; cursor: default; }
@@ -185,10 +203,12 @@ function cutEdge([left, , width], y, typical, shift) {
 const roundedRect = ({ left, top, right, bottom }, r) =>
   `M${left + r},${top}H${right - r}A${r},${r} 0 0 1 ${right},${top + r}V${bottom - r}A${r},${r} 0 0 1 ${right - r},${bottom}H${left + r}A${r},${r} 0 0 1 ${left},${bottom - r}V${top + r}A${r},${r} 0 0 1 ${left + r},${top}Z`;
 
+const shapeOf = (key) => key.path || roundedRect(key, 0.3 * Math.min(key.right - key.left, key.bottom - key.top));
+
 // One key. `typical` is the size of a typical key, which the text and the icons follow.
 function drawKey(key, typical, flat) {
   const [x, y] = [(key.left + key.right) / 2, (key.top + key.bottom) / 2];
-  const shape = key.path || roundedRect(key, 0.3 * Math.min(key.right - key.left, key.bottom - key.top));
+  const shape = shapeOf(key);
   const size = typical / 28;
   // Symbols are drawn larger than letters. The extra character after an arrow asks for text:
   // an iPhone would show an emoji.
@@ -288,7 +308,17 @@ export class RemoteView {
 
   // -- what it shows --
 
-  // The user's own buttons, [{ id, name }], in order. For the card's style.
+  // How the buttons light up, for the card's style: the CSS color of the light, how strong the
+  // glow around the keys is (see GLOW), and the look of the user's own buttons, "edge" or
+  // "surface".
+  set light({ color, glow, look }) {
+    const [opacity, width] = GLOW[glow];
+    Object.assign(this.element.dataset, { glow, look });
+    for (const [name, value] of Object.entries({ "--glow": color, "--glow-opacity": opacity, "--glow-width": width })) this.element.style.setProperty(name, value);
+  }
+
+  // The user's own buttons, [{ id, name, icon }], in order. The icon is optional. For the
+  // card's style.
   set own(own) {
     this._own = own;
     this._draw();
@@ -371,14 +401,17 @@ export class RemoteView {
         svg("clipPath", { id: `part${i}` }, svg("polygon", { points: points([...upper, ...[...lower].reverse()]) })),
         svg("path", { d: outline, fill: "url(#body)", "clip-path": `url(#part${i})` }),
         svg("g", { "clip-path": "url(#outline)" }, cuts.map((edge) => svg("polyline", { class: "edge", points: points(edge) }))),
+        // Behind all keys, so that no key is lit by the one beside it.
+        svg("g", { "clip-path": "url(#outline)" }, svg("g", { class: "glow" }, keys.map((key) => svg("path", { d: shapeOf(key) })))),
         keys.map((key) => drawKey(key, this._typical, false)));
     });
     this._height = view[3] - shift;
     const gradient = (id, down, stops) => svg("linearGradient", { id, ...(down ? { x2: 0, y2: 1 } : {}) },
       stops.map(([offset, color]) => svg("stop", { offset, "stop-color": color })));
-    return svg("svg", { viewBox: [left, top, width, this._height].join(" ") },
+    return svg("svg", { viewBox: [left, top, width, this._height].join(" "), style: `--part: ${this._typical / 28}` },
       svg("defs", {}, gradient("key", true, [[0, "#56585e"], [1, "#2e3034"]]),
         gradient("body", false, [[0, "#0c0c0d"], [0.18, "#2b2c2f"], [0.82, "#202124"], [1, "#0c0c0d"]]),
+        svg("filter", { id: "blur", filterUnits: "userSpaceOnUse", x: left, y: top, width, height: view[3] }, svg("feGaussianBlur", { stdDeviation: (BLUR * this._typical) / 28 })),
         svg("clipPath", { id: "outline" }, svg("path", { d: outline }))),
       drawn);
   }
@@ -388,7 +421,7 @@ export class RemoteView {
   // more than that makes pages.
   _drawOwn() {
     if (this._flat) return;
-    const button = ({ id, name }) => html("button", { class: "own", "data-button": id }, name);
+    const button = ({ id, name, icon }) => html("button", { class: "own", "data-button": id }, icon ? html("ha-icon", { icon }) : null, html("span", {}, name));
     this._screen.replaceChildren();
     if (!this._region) {
       this._below.replaceChildren(...this._own.map(button));
@@ -408,7 +441,7 @@ export class RemoteView {
     const first = this._page * rows * columns;
     // With pages, the last one keeps its rows, so that a button isn't higher there.
     const grid = `grid-template-columns: repeat(${columns}, minmax(0, 1fr)); gap: ${gap}px; padding: ${padding}px; ${pages > 1 ? `grid-template-rows: repeat(${rows}, minmax(0, 1fr));` : ""}`;
-    this._screen.append(html("div", { class: "screen", style: at(area.x, area.y, area.width, area.height) + grid },
+    this._screen.append(html("div", { class: columns === 2 ? "screen two" : "screen", style: at(area.x, area.y, area.width, area.height) + grid },
       this._own.slice(first, first + rows * columns).map(button)));
     if (pages === 1) return;
     const [w, h] = [1.36 * this._typical * u, 2.14 * this._typical * u];

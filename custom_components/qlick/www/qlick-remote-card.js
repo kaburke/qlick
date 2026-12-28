@@ -16,6 +16,15 @@ const SIZE_STEP = 0.05;
 // until the last one is done, so nothing is left to run when the button is let go.
 const REPEAT = 100;
 
+// How the buttons light up, by setting of the card: what can be chosen, and what counts if
+// nothing is. The color is a name from Home Assistant's own color field, or any CSS color.
+const COLOR = "white";
+const CHOICES = {
+  glow_strength: { label: "Strength of the glow", first: "medium", options: { none: "None", soft: "Soft", medium: "Medium", strong: "Strong" } },
+  own_button_look: { label: "Look of your own buttons", first: "edge", options: { edge: "Lit edge", surface: "Lit surface" } },
+};
+const LABELS = { entity: "Remote", glow_color: "Colour of the glow" };
+
 // Only loaded when a card is shown, because this script is on every page.
 let view;
 const loadView = () => (view ||= import(`./qlick-remote-view.js${new URL(import.meta.url).search}`).catch((err) => {
@@ -87,7 +96,12 @@ class QlickRemoteCard extends HTMLElement {
 
   setConfig(config) {
     if (!config?.entity?.startsWith?.("remote.")) throw new Error("Choose a Qlick remote.");
+    if (config.glow_color && typeof config.glow_color !== "string") throw new Error("glow_color must be the name of a colour, or a code such as '#18b4e0'.");
+    for (const [name, { options }] of Object.entries(CHOICES)) {
+      if (config[name] && !Object.hasOwn(options, config[name])) throw new Error(`${name} must be one of: ${Object.keys(options).join(", ")}.`);
+    }
     this._config = config;
+    this._showLight();
     this._render();
   }
 
@@ -117,8 +131,15 @@ class QlickRemoteCard extends HTMLElement {
 
   static getConfigForm() {
     return {
-      schema: [{ name: "entity", required: true, selector: { entity: { filter: [{ integration: "qlick", domain: "remote" }] } } }],
-      computeLabel: () => "Remote",
+      schema: [
+        { name: "entity", required: true, selector: { entity: { filter: [{ integration: "qlick", domain: "remote" }] } } },
+        { name: "glow_color", selector: { ui_color: { default_color: COLOR } } },
+        ...Object.entries(CHOICES).map(([name, { options }]) => ({ name,
+          selector: { select: { mode: "dropdown", options: Object.entries(options).map(([value, label]) => ({ value, label })) } } })),
+      ],
+      computeLabel: ({ name }) => LABELS[name] || CHOICES[name].label,
+      // The form shows nothing for a setting that the card doesn't have, so say what counts then.
+      computeHelper: ({ name }) => CHOICES[name] && `${CHOICES[name].options[CHOICES[name].first]} if nothing is chosen`,
     };
   }
 
@@ -166,6 +187,7 @@ class QlickRemoteCard extends HTMLElement {
       return;
     }
     this._own = "[]";
+    this._showLight();
     this._remote.append(this._view.element);
     this._render();
     this._applySize();
@@ -176,6 +198,13 @@ class QlickRemoteCard extends HTMLElement {
     if (!this._view || text === this._own) return;
     this._own = text;
     this._view.own = own;
+  }
+
+  _showLight() {
+    if (!this._view) return;
+    const color = this._config.glow_color || COLOR;
+    const [glow, look] = Object.entries(CHOICES).map(([name, { first }]) => this._config[name] || first);
+    this._view.light = { color: /^[a-z]+(-[a-z]+)*$/.test(color) ? `var(--${color}-color, ${color})` : color, glow, look };
   }
 
   // -- the size --
