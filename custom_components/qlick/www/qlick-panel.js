@@ -41,7 +41,7 @@ const UNSAVED = [{ unsaved: true }, "Unsaved changes"];
 const LEGEND = {
   actions: [[{ state: "set" }, "Action set"], [{ state: "global" }, "Runs its global action"], [{}, "Nothing set"],
     [{ state: "switch", icon: NO_ICON }, "Switches to an activity, Off or Help"], [{ untriggered: true }, "Has no trigger"], PROBLEM, UNSAVED],
-  triggers: [[{ state: "set" }, "Trigger set"], [{ untriggered: true }, "No trigger"], PROBLEM, UNSAVED],
+  triggers: [[{}, "Trigger set"], [{ untriggered: true }, "No trigger"], PROBLEM, UNSAVED],
 };
 
 const STYLE = `
@@ -1912,7 +1912,8 @@ class QlickPanel extends HTMLElement {
     this._image.view.mark(Object.fromEntries(this._cfg.remote.buttons.map(({ id }) => {
       const { state, words, untriggered, icon } = this._look(id);
       const open = id === this._button;
-      return [id, { state, icon, untriggered, words: untriggered && this._tab === "actions" ? `${words}, no trigger` : words, chosen: open && !this._narrow, unsaved: open && this._buttonDirty() }];
+      // The outline says whether there is a trigger, in both tabs. The colour is for actions.
+      return [id, { state: this._tab === "triggers" && state === "set" ? "" : state, icon, untriggered, words: untriggered && this._tab === "actions" ? `${words}, no trigger` : words, chosen: open && !this._narrow, unsaved: open && this._buttonDirty() }];
     })));
   }
 
