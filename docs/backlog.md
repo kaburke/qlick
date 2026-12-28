@@ -104,7 +104,7 @@ A new activity takes a few choices instead of many edits, and “Help” gets de
 | S60 | Choosing the current activity again starts it again, as Help does. | 6 | Done |
 | S61 | Suggesting actions and importing triggers work the same way: by group, with a choice for every button. | 3.2, 3.3 | Done |
 | S62 | When suggesting actions and importing triggers, I can see at a glance which choice belongs to which button and what will change, remove what a button has, and tell devices with the same name apart. | 3.2, 3.3 | Done |
-| S63 | When I import triggers, I can have buttons such as volume repeat while I hold them. The import isn’t tied to HAIR, so another source can be added. | 3.2 | Needs testing |
+| S63 | When I import triggers, I can have buttons such as volume repeat while I hold them. The import isn’t tied to HAIR, so another source can be added. | 3.2 | Done |
 
 ## Iteration 6: The Harmony One on screen
 
