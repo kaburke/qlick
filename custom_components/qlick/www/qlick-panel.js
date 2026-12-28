@@ -2,13 +2,18 @@
  * Plain JavaScript, no build step. A page in Home Assistant's sidebar: choose a
  * remote, then one of three tabs. Activities: a list of what the remote can switch to,
  * and everything about the one that is open: the buttons that do it, the devices it
- * needs, and what runs when it starts and ends. Actions: what each button does, in one activity or globally. Triggers: what
- * counts as a press, which is the same in every activity, and the buttons you add to
- * the remote yourself. The trigger and action editors are Home Assistant's own
+ * needs, and what runs when it starts and ends. Actions: what each button does, in one
+ * activity or globally. Triggers: what counts as a press, which is the same in every
+ * activity, and the buttons you add to the remote yourself. In these two, you choose a
+ * button on the image of the remote (qlick-remote-view.js), or in a list. The trigger and action editors are Home Assistant's own
  * (ha-selector). What you edit is a draft until you press Save. In the Activities tab,
  * one Save covers everything about the open activity. In the others, it covers the open
  * button's triggers or its actions. The bar around Save says which.
  */
+
+// With the version of this script, so that the two always fit together (see there).
+const remoteView = import(`./qlick-remote-view.js${new URL(import.meta.url).search}`);
+remoteView.catch(() => {}); // _loadImage says so
 
 const TAG = "qlick-panel";
 const GLOBAL = "global"; // the scope used when the current activity has nothing for a button
@@ -24,9 +29,21 @@ const READY = { at_once: "At once", delay: "After a delay" };
 // The two action lists of an activity.
 const PHASES = { startup: "When it starts", shutdown: "When it ends" };
 // What one Save covers: the parts of an activity. Off and Help have only their buttons.
-const PARTS = ["buttons", "devices", ...Object.keys(PHASES)];
+const PARTS = ["icon", "buttons", "devices", ...Object.keys(PHASES)];
 const FIRST_DELAY = 5000; // ms; what a delay starts from when you choose it
 const LAST_REMOTE_KEY = "qlick.lastRemote";
+const BUTTON_VIEW_KEY = "qlick.buttonView"; // "image" or "list"
+// The icons of what a button can switch to. An activity can have one of its own.
+const ICONS = { activity: "mdi:play-circle", off: "mdi:power", help: "mdi:help-circle" };
+const ASIDE = { width: 200, gap: 16 }; // px; the least room for what is beside the image
+// What the image shows, by tab: [mark, words]. See markKey in qlick-remote-view.js.
+const PROBLEM = [{ state: "bad" }, "Problem"];
+const UNSAVED = [{ unsaved: true }, "Unsaved changes"];
+const LEGEND = {
+  actions: [[{ state: "set" }, "Action set"], [{ state: "global" }, "Runs its global action"], [{}, "Nothing set"],
+    [{ state: "switch", icon: ICONS.activity }, "Switches to an activity, Off or Help"], [{ state: "set", untriggered: true }, "Has no trigger"], PROBLEM, UNSAVED],
+  triggers: [[{ state: "set" }, "Trigger set"], [{}, "No trigger"], PROBLEM, UNSAVED],
+};
 
 const STYLE = `
   :host { display: block; min-height: 100%; background: var(--primary-background-color); color: var(--primary-text-color); }
@@ -66,7 +83,7 @@ const STYLE = `
   :host([narrow][detail]) :is(.alist, .buttons, .listonly, .import), :host([narrow]:not([detail])) :is(.detail, .editor) { display: none; }
   :host([narrow]) .back { display: inline-block; }
   .aitem { display: flex; align-items: center; margin-bottom: 8px; border: 1px solid var(--divider-color); border-radius: 8px; }
-  .aitem .open { flex: 1; min-width: 0; padding: 8px 12px; text-align: start; background: none; color: inherit; overflow-wrap: anywhere; }
+  .aitem .open { flex: 1; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 8px 12px; text-align: start; background: none; color: inherit; overflow-wrap: anywhere; }
   .aitem .naming { flex: 1; min-width: 0; margin: 0; padding: 8px 12px; }
   .alist .naming { margin-bottom: 8px; }
   .item .more { margin: -4px 0; } /* as high as the buttons without a menu */
@@ -74,6 +91,7 @@ const STYLE = `
   .aitem.sel { border-color: var(--primary-color); background: color-mix(in srgb, var(--primary-color) 12%, transparent); }
   /* The highlight says what is open beside the list. On a narrow screen nothing is. */
   :host([narrow]) :is(.aitem, .item).sel { border-color: var(--divider-color); background: none; }
+  .aitem .open ha-icon { flex: none; color: var(--secondary-text-color); }
   .aitem .name { display: block; font-weight: 500; }
   .aitem .note { display: block; }
   .aitem.bad .name { color: var(--error-color, #db4437); }
@@ -88,6 +106,18 @@ const STYLE = `
   .handle { cursor: grab; color: var(--secondary-text-color); }
   .dev .handle { margin-top: 16px; }
   .aitem .handle { flex: none; margin-inline: 8px -4px; }
+  .item .handle { flex: none; margin-inline: -2px 2px; }
+  .buttonshead { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .buttonshead h3 { flex: 1; margin: 0; }
+  /* The image, and what is not on it: beside it if there is room, or else below. */
+  .imagebox { display: flex; flex-wrap: wrap; justify-content: center; gap: ${ASIDE.gap}px; }
+  .imagebox .remoteview { flex: none; }
+  .aside { flex: 1; min-width: ${ASIDE.width}px; }
+  .aside h4:first-child { margin-top: 0; }
+  .legend { display: grid; gap: 4px; font-size: 0.9em; color: var(--secondary-text-color); }
+  .legend > span { display: flex; align-items: center; gap: 6px; }
+  .legend .sample { flex: none; }
+  .iconpart { max-width: 320px; margin-top: 12px; }
   .dev .seconds { margin-top: 19px; overflow-wrap: anywhere; }
   .dev:not(.delayed) .ms, .dev:not(.delayed) .seconds { visibility: hidden; }
   :host([narrow]) .dev { grid-template-columns: 24px 140px minmax(0, 1fr); margin-bottom: 16px; }
@@ -190,16 +220,16 @@ const moved = (list, from, to) => {
 };
 const copy = (v) => JSON.parse(JSON.stringify(v ?? []));
 
-const remember = (id) => {
+const remember = (key, value) => {
   try {
-    window.localStorage.setItem(LAST_REMOTE_KEY, id);
+    window.localStorage.setItem(key, value);
   } catch (_) {
-    /* storage can be unavailable; remembering the remote is only a convenience */
+    /* storage can be unavailable; remembering is only a convenience */
   }
 };
-const recall = () => {
+const recall = (key) => {
   try {
-    return window.localStorage.getItem(LAST_REMOTE_KEY);
+    return window.localStorage.getItem(key);
   } catch (_) {
     return null;
   }
@@ -230,7 +260,18 @@ class QlickPanel extends HTMLElement {
     this._detail = false; // on a narrow screen: whether it is shown instead of the list
     this._edit = null; // the open activity while it is edited: see _openActivity
     this._input = null; // the "Add input change" form, while it is shown
+    this._image = null; // the image of the open remote: see _loadImage
+    this._asList = recall(BUTTON_VIEW_KEY) === "list"; // whether the buttons are shown as a list
     this._devRows = new Map(); // its device rows, by entity id, kept so that they don't lose focus
+    this._onResize = () => this._fitImage();
+  }
+
+  connectedCallback() {
+    window.addEventListener("resize", this._onResize);
+  }
+
+  disconnectedCallback() {
+    window.removeEventListener("resize", this._onResize);
   }
 
   set hass(hass) {
@@ -239,7 +280,7 @@ class QlickPanel extends HTMLElement {
       this._built = true;
       this._build();
     }
-    const kept = [this._trigSel, this._actSel, this._loader, this._menu,
+    const kept = [this._trigSel, this._actSel, this._iconSel, this._loader, this._menu,
       ...Object.values(this._phaseSels || {}), ...[...this._devRows.values()].map((row) => row.ms)];
     for (const el of kept) if (el) el.hass = hass;
   }
@@ -248,6 +289,8 @@ class QlickPanel extends HTMLElement {
     this._narrow = value;
     this.toggleAttribute("narrow", !!value);
     if (this._menu) this._menu.narrow = value;
+    this._markImage();
+    this._fitImage();
   }
 
   set route(value) {
@@ -330,6 +373,8 @@ class QlickPanel extends HTMLElement {
       problems: h("div"),
       content: h("div", { hidden: true }),
       bhead: h("h3", {}, "Buttons"),
+      viewBtn: h("button", { class: "secondary viewbtn", onClick: () => this._switchView() }),
+      bnote: h("div", { class: "note", hidden: true }),
       blist: h("div"),
       ehead: h("h3", {}, "Editor"),
       emsg: h("div", { class: "note" }, "Choose a button to set what it does."),
@@ -369,7 +414,7 @@ class QlickPanel extends HTMLElement {
       h(
         "div",
         { class: "grid" },
-        h("section", { class: "card buttons" }, e.bhead, e.blist),
+        h("section", { class: "card buttons" }, h("div", { class: "buttonshead" }, e.bhead, e.viewBtn), e.bnote, e.blist),
         h("section", { class: "card editor" }, this._backButton("All buttons"), e.ehead, e.emsg, e.eform)
       )
     );
@@ -379,6 +424,7 @@ class QlickPanel extends HTMLElement {
     );
     const above = new ResizeObserver(() => this._fitLists());
     for (const el of [e.banner, e.pick, e.tabs, e.problems, e.bar, e.imp, e.sug]) above.observe(el);
+    new ResizeObserver(() => this._fitImage()).observe(e.blist);
     this._addMenuButton();
     await this._ensureEditors();
     this._cardHelpers().catch(() => {}); // so that the first question opens at once
@@ -517,7 +563,7 @@ class QlickPanel extends HTMLElement {
     e.tabs.hidden = this._remotes.length === 0;
     if (!this._remotes.length) return;
     e.select.replaceChildren(...this._remotes.map((r) => h("option", { value: r.id }, r.name)));
-    const wanted = recall();
+    const wanted = recall(LAST_REMOTE_KEY);
     const start = this._remotes.find((r) => r.id === wanted) || this._remotes[0];
     e.select.value = start.id;
     await this._openRemote(start.id);
@@ -535,7 +581,8 @@ class QlickPanel extends HTMLElement {
     this._remoteId = id;
     this._closeImport();
     this._closeSuggest();
-    remember(id);
+    remember(LAST_REMOTE_KEY, id);
+    await this._loadImage();
     this._button = null;
     this._scope = GLOBAL;
     this._naming = null;
@@ -894,6 +941,10 @@ class QlickPanel extends HTMLElement {
     return target === null ? "Off" : target === HELP ? "Help" : this._activityName(target);
   }
 
+  _targetIcon(target) {
+    return target === null ? ICONS.off : target === HELP ? ICONS.help : this._activity(target)?.icon || ICONS.activity;
+  }
+
   // What a switch button does, in a few words.
   _switchText(button) {
     const target = this._targetOf(button);
@@ -925,6 +976,10 @@ class QlickPanel extends HTMLElement {
   _makeActivityEditors() {
     this._actList = h("div");
     this._actSortable = this._makeSortable(this._actList, (from, to) => this._moveActivity(from, to));
+    this._ownList = h("div");
+    this._ownSortable = this._makeSortable(this._ownList, (from, to) => this._moveButton(from, to));
+    this._iconSel = this._makeSelector("Icon", { icon: {} }, (value) => this._editPart("icon", () => (typeof value === "string" ? value : "")));
+    this._iconPart = h("div", { class: "iconpart" }, this._iconSel, h("div", { class: "error", "data-error": "icon" }));
     this._devList = h("div", { class: "devlist" });
     this._sortable = this._makeSortable(this._devList, (from, to) => this._editPart("devices", (devices) => moved(devices, from, to)));
     this._addDevice = this._entityPicker((id) => {
@@ -1086,7 +1141,7 @@ class QlickPanel extends HTMLElement {
   _savedParts(id) {
     const activity = this._activity(id);
     const devices = (activity?.devices || []).map((d) => ({ entity_id: d.entity_id, ready: d.ready ?? "at_once" }));
-    return { buttons: this._switchButtons(id).map((b) => b.id), devices, startup: copy(activity?.startup), shutdown: copy(activity?.shutdown) };
+    return { icon: activity?.icon ?? "", buttons: this._switchButtons(id).map((b) => b.id), devices, startup: copy(activity?.startup), shutdown: copy(activity?.shutdown) };
   }
 
   // Buttons in the order of the remote, so that the order of choosing makes no difference.
@@ -1134,6 +1189,7 @@ class QlickPanel extends HTMLElement {
 
   // What to send to save one part of an activity.
   _messages(id, part, wanted) {
+    if (part === "icon") return [{ type: "qlick/activity/icon", activity_id: id, icon: wanted || null }];
     if (part === "devices") return [{ type: "qlick/devices/set", activity_id: id, devices: wanted }];
     if (part !== "buttons") return [{ type: "qlick/activity_actions/set", activity_id: id, phase: part, actions: wanted }];
     const saved = this._edit.saved.buttons;
@@ -1351,17 +1407,29 @@ class QlickPanel extends HTMLElement {
     this._renderAll();
   }
 
+  _moveActivity(from, to) {
+    const { activities } = this._cfg;
+    return this._saveOrder({ activities: moved(activities, from, to) }, { type: "qlick/activity/move", activity_id: activities[from].id, position: to });
+  }
+
+  _moveButton(from, to) {
+    const { own_buttons: own, remote } = this._cfg;
+    const order = moved(own, from, to);
+    const buttons = [...remote.buttons.filter((b) => !own.includes(b.id)), ...order.map((id) => remote.buttons.find((b) => b.id === id))];
+    return this._saveOrder({ own_buttons: order, remote: { ...remote, buttons } }, { type: "qlick/button/move", button: own[from], position: to });
+  }
+
   // Saved at once. The new order is shown before the answer, so that nothing jumps back.
-  async _moveActivity(from, to) {
+  async _saveOrder(change, msg) {
     if (this._busy) {
       this._renderAll();
       return;
     }
     this._busy = true;
     const before = this._cfg;
-    this._cfg = { ...before, activities: moved(before.activities, from, to) };
+    this._cfg = { ...before, ...change };
     this._renderAll();
-    if (!(await this._call({ type: "qlick/activity/move", activity_id: before.activities[from].id, position: to }))) this._cfg = before;
+    if (!(await this._call(msg))) this._cfg = before;
     this._busy = false;
     this._renderAll();
   }
@@ -1431,14 +1499,23 @@ class QlickPanel extends HTMLElement {
   // How far down the lists start, which depends on what is above them.
   _fitLists() {
     const box = this._tab === "activities" ? this._els.acts : this._els.content;
-    if (!box.hidden) this.style.setProperty("--list-top", `${Math.round(box.getBoundingClientRect().top - this.getBoundingClientRect().top)}px`);
+    if (box.hidden) return;
+    this._listTop = Math.round(box.getBoundingClientRect().top - this.getBoundingClientRect().top);
+    this.style.setProperty("--list-top", `${this._listTop}px`);
+    this._fitImage();
   }
 
   // Beside the list: bring what was just opened into view, in the list and next to it.
   _showChosen() {
     if (this._narrow) return;
-    this._root.querySelector(this._tab === "activities" ? ".aitem.sel" : ".item.sel")?.scrollIntoView({ block: "nearest" });
+    this._revealChosen("nearest");
     if (this._els.tabs.getBoundingClientRect().top < 0) this._els.tabs.scrollIntoView();
+  }
+
+  _revealChosen(block) {
+    const row = this._root.querySelector(this._tab === "activities" ? ".aitem.sel" : ".item.sel");
+    if (row) row.scrollIntoView({ block });
+    else if (this._tab !== "activities" && this._button && this._showsImage()) this._image.view.reveal(this._button, block);
   }
 
   _loadDraft() {
@@ -1521,7 +1598,7 @@ class QlickPanel extends HTMLElement {
     return h("button", { class: "secondary back", onClick: () => {
       this._detail = false;
       this._renderAll();
-      this._root.querySelector(this._tab === "activities" ? ".aitem.sel" : ".item.sel")?.scrollIntoView({ block: "center" });
+      this._revealChosen("center");
     } }, `\u2039 ${label}`);
   }
 
@@ -1596,10 +1673,11 @@ class QlickPanel extends HTMLElement {
     }
     if (activity && this._activities().length > 1) box.append(this._handle());
     box.append(h("button", { class: "open", "aria-current": String(target === this._activityId), onClick: () => this._goTo({ activity: target }) },
+      h("ha-icon", { icon: this._targetIcon(target) }), h("span", {},
       h("span", { class: "name" }, this._targetName(target)),
       h("span", { class: "note" }, buttons.length ? `Button${buttons.length === 1 ? "" : "s"}: ${buttons.join(", ")}` : "No button"),
       activity ? h("span", { class: "note" }, `${devices || "No"} device${devices === 1 ? "" : "s"}`) : null,
-      target === this._activityId ? h("span", { class: "note unsaved", hidden: true }, "Unsaved changes") : null));
+      target === this._activityId ? h("span", { class: "note unsaved", hidden: true }, "Unsaved changes") : null)));
     if (!activity) return box;
     box.append(this._moreMenu(activity.name, {
       Rename: { icon: "mdi:rename-box", run: () => this._startNaming("activity", "rename", target, activity.name) },
@@ -1617,6 +1695,7 @@ class QlickPanel extends HTMLElement {
     const parts = [
       this._backButton("All activities"),
       h("h3", {}, this._targetName(target)),
+      ...(activity ? [this._iconPart] : []),
       h("div", { class: "part" },
         h("h4", {}, activity ? "Buttons that start this activity" : target === HELP ? "Buttons for Help" : "Buttons that switch to Off"),
         h("div", { class: "note" }, target === HELP ? "They work in every activity and in Off, and run no actions of their own."
@@ -1629,6 +1708,7 @@ class QlickPanel extends HTMLElement {
       this._keepIn(box, [...parts, this._saveBar]);
       return;
     }
+    this._iconSel.value = this._edit.draft.icon || undefined;
     this._renderDevices();
     this._starts ||= h("div", { class: "part" }, h("h4", {}, PHASES.startup), h("div", { class: "step" }), this._sortable, this._addDevice, h("div", { class: "error", "data-error": "devices" }),
       h("div", { class: "step" }, "2. Once they are ready, run these actions"), this._panels.startup);
@@ -1719,60 +1799,121 @@ class QlickPanel extends HTMLElement {
     );
   }
 
-  _renderButtons() {
-    const remote = this._cfg.remote || { buttons: [], groups: [] };
-    const bindings = this._cfg.bindings || {};
-    const problemFor = new Map();
-    for (const p of this._cfg.problems || []) problemFor.set(p.where, [...(problemFor.get(p.where) || []), p]);
-    this._els.bhead.textContent = `Buttons on ${this._cfg.name}`;
-    const out = [];
-    for (const group of remote.groups || []) {
-      const buttons = remote.buttons.filter((b) => b.group === group.id);
-      if (!buttons.length) continue;
-      out.push(h("h4", {}, group.label));
-      for (const b of buttons) {
-        const chips = [];
-        const bad = (kind) => problemFor.get(`${kind}.${b.id}`);
-        const pill = (text, has, problem, cls, title) => {
-          if (has && problem) {
-            return h("span", { class: "chip bad", title: problem.map((p) => p.text).join("; "), "data-problem": text },
-              h("ha-icon", { icon: "mdi:alert-circle" }), text);
-          }
-          return has ? h("span", { class: `chip ${cls}`.trim(), title }, text) : null;
-        };
-        const bound = !!bindings[b.id]?.length;
-        const isSwitch = this._isSwitch(b.id);
-        const has = !!this._actionsOf(b.id, this._scope)?.length;
-        const falls = !has && !!this._actionsOf(b.id, GLOBAL)?.length;
-        if (this._tab === "triggers") {
-          chips.push(pill("set", bound, bad("bindings"), "bound", "A trigger is set"));
-        } else {
-          if (isSwitch) chips.push(h("span", { class: "chip" }, this._switchText(b.id)));
-          else if (falls) chips.push(pill("global", true, bad(`mappings.${GLOBAL}`), "shared", "Runs its global action"));
-          else chips.push(pill("set", has, bad(`mappings.${this._scope}`), "bound", "An action is set"));
-          if ((isSwitch || has || falls) && !bound) chips.push(this._noTrigger());
-        }
-        if (this._isNaming("button", b.id)) {
-          out.push(h("div", { class: "item", "data-button": b.id }, this._nameRow()));
-          continue;
-        }
-        const own = this._tab === "triggers" && (this._cfg.own_buttons || []).includes(b.id);
-        out.push(
-          h(
-            "div",
-            { class: `item ${this._button === b.id ? "sel" : ""}`, "data-button": b.id, onClick: () => this._pickButton(b.id) },
-            h("span", { class: "name" }, b.label),
-            this._button === b.id ? h("span", { class: "note unsaved", hidden: true }, "Unsaved changes") : null,
-            chips,
-            own ? this._moreMenu(b.label, {
-              Rename: { icon: "mdi:rename-box", run: () => this._startNaming("button", "rename", b.id, b.label) },
-              Delete: { icon: "mdi:delete", danger: true, run: () => this._deleteButton(b) },
-            }) : null
-          )
-        );
-      }
+  // -- the buttons, on the image or in a list ----------------------------------------------
+
+  // The image of the open remote. Without it, the panel works too, with the list.
+  async _loadImage() {
+    const model = this._cfg.remote.id;
+    if (this._image?.model === model) return;
+    this._image = null;
+    this._els.bnote.hidden = true;
+    try {
+      const { RemoteView, sampleKey, loadDefinition } = await remoteView;
+      const view = new RemoteView(await loadDefinition(model), { flat: true, press: (id) => this._pickButton(id) });
+      const aside = h("div", { class: "aside" });
+      this._image = { model, view, sampleKey, aside, box: h("div", { class: "imagebox" }, view.element, aside) };
+    } catch (err) {
+      this._els.bnote.textContent = `The image could not be shown: ${err.message}.`;
+      this._els.bnote.hidden = false;
     }
-    this._els.blist.replaceChildren(...out);
+  }
+
+  _showsImage() {
+    return !!this._image && !this._asList;
+  }
+
+  _switchView() {
+    this._asList = !this._asList;
+    remember(BUTTON_VIEW_KEY, this._asList ? "list" : "image");
+    this._renderButtons();
+    this._renderEditorState();
+    this._fitImage();
+    this._revealChosen("nearest");
+  }
+
+  // What a button does in the open tab and scope. Its row and its key on the image both show
+  // this. `state` is one of the image's, `text` is for the row, and `words` say it in full.
+  _look(id) {
+    const look = (state, text, words, where, more = {}) => {
+      const problems = where ? (this._cfg.problems || []).filter((p) => p.where === `${where}.${id}`) : [];
+      return problems.length ? { state: "bad", text, words: problems.map((p) => p.text).join("; "), ...more } : { state, text, words, ...more };
+    };
+    const bound = !!this._cfg.bindings?.[id]?.length;
+    if (this._tab === "triggers") return bound ? look("set", "set", "A trigger is set", "bindings") : look("", "", "No trigger is set");
+    const more = { untriggered: !bound };
+    if (this._isSwitch(id)) return look("switch", this._switchText(id), this._switchText(id), null, { ...more, icon: this._targetIcon(this._targetOf(id)) });
+    if (this._actionsOf(id, this._scope)?.length) return look("set", "set", "An action is set", `mappings.${this._scope}`, more);
+    if (this._actionsOf(id, GLOBAL)?.length) return look("global", "global", "Runs its global action", `mappings.${GLOBAL}`, more);
+    return look("", "", "No action is set");
+  }
+
+  _renderButtons() {
+    const { bhead, viewBtn, blist } = this._els;
+    const { groups, buttons } = this._cfg.remote;
+    const own = this._cfg.own_buttons || [];
+    bhead.textContent = `Buttons on ${this._cfg.name}`;
+    viewBtn.hidden = !this._image;
+    viewBtn.textContent = this._asList ? "Show image" : "Show list";
+    const rows = (ids) => buttons.filter((b) => ids.includes(b.id)).map((b) => this._buttonRow(b));
+    this._ownList.replaceChildren(...rows(own));
+    if (!this._showsImage()) {
+      blist.replaceChildren(...groups.flatMap((group) => {
+        const ids = buttons.filter((b) => b.group === group.id).map((b) => b.id);
+        if (!ids.length) return [];
+        return [h("h4", {}, group.label), ...(own.includes(ids[0]) ? [this._ownSortable] : rows(ids))];
+      }));
+      return;
+    }
+    const { box, aside, sampleKey } = this._image;
+    const ownGroup = groups.find((g) => buttons.some((b) => b.group === g.id && own.includes(b.id)));
+    aside.replaceChildren(...(ownGroup ? [h("h4", {}, ownGroup.label), this._ownSortable] : []), h("h4", {}, "On the image"),
+      h("div", { class: "legend" }, (LEGEND[this._tab] || []).map(([mark, words]) => h("span", {}, sampleKey(mark), words))));
+    // It stays where it is, so that a key keeps its focus.
+    if (box.parentNode !== blist) blist.replaceChildren(box);
+  }
+
+  _buttonRow(b) {
+    if (this._isNaming("button", b.id)) return h("div", { class: "item", "data-button": b.id }, this._nameRow());
+    const { state, text, words, untriggered } = this._look(b.id);
+    const cls = { set: "chip bound", global: "chip shared", switch: "chip" }[state];
+    const own = this._tab === "triggers" && (this._cfg.own_buttons || []).includes(b.id);
+    const chosen = this._button === b.id;
+    return h("div", { class: `item ${chosen ? "sel" : ""}`, "data-button": b.id, onClick: () => this._pickButton(b.id) },
+      own && this._cfg.own_buttons.length > 1 ? this._handle() : null,
+      h("span", { class: "name" }, b.label),
+      chosen ? h("span", { class: "note unsaved", hidden: true }, "Unsaved changes") : null,
+      state === "bad" ? h("span", { class: "chip bad", title: words, "data-problem": text }, h("ha-icon", { icon: "mdi:alert-circle" }), text) : null,
+      cls ? h("span", { class: cls, title: state === "switch" ? null : words }, text) : null,
+      untriggered ? this._noTrigger() : null,
+      own ? this._moreMenu(b.label, {
+        Rename: { icon: "mdi:rename-box", run: () => this._startNaming("button", "rename", b.id, b.label) },
+        Delete: { icon: "mdi:delete", danger: true, run: () => this._deleteButton(b) },
+      }) : null);
+  }
+
+  // The ring around a key says what is open beside the image. On a narrow screen nothing is.
+  _markImage() {
+    if (!this._cfg || !this._showsImage() || this._tab === "activities") return;
+    this._image.view.mark(Object.fromEntries(this._cfg.remote.buttons.map(({ id }) => {
+      const { state, words, untriggered, icon } = this._look(id);
+      const open = id === this._button;
+      return [id, { state, icon, untriggered, words: untriggered ? `${words}, no trigger` : words, chosen: open && !this._narrow, unsaved: open && this._buttonDirty() }];
+    })));
+  }
+
+  // As high as the window has room for, but never too small to read or to use. Then it
+  // scrolls, with the list on a wide screen and with the page on a narrow one. It also leaves
+  // room for what is beside it, unless there is too little for both.
+  _fitImage() {
+    const { blist } = this._els || {};
+    if (!blist?.clientWidth || !this._showsImage()) return;
+    const { view } = this._image;
+    const above = blist.getBoundingClientRect().top - this._els.content.getBoundingClientRect().top + blist.parentNode.scrollTop;
+    const height = window.innerHeight - (this._listTop || 0) - above - 33; // the edge of the card and the space below it
+    const beside = view.limits({ width: blist.clientWidth - ASIDE.width - ASIDE.gap, height });
+    const { least, normal, most } = beside.least < beside.most ? beside : view.limits({ width: blist.clientWidth, height });
+    const scale = this._narrow ? normal : Math.min(most, Math.max(least, Math.min(normal, height / view.heightAt(1))));
+    if (Math.abs(scale - view.scale) > 0.001) view.scale = scale;
   }
 
   _renderEditorState() {
@@ -1782,6 +1923,7 @@ class QlickPanel extends HTMLElement {
     e.eform.parentElement.classList.toggle("dirty", dirty);
     const mark = e.blist.querySelector(".unsaved");
     if (mark) mark.hidden = !dirty;
+    this._markImage();
     e.emsg.hidden = !!def;
     e.eform.hidden = !def;
     if (!def) {
