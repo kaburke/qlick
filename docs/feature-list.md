@@ -128,7 +128,7 @@ Reloading, disabling or deleting the remote in Home Assistant cancels a running 
 
 ## 8. Remote definitions
 
-- Each remote definition consists of an image (SVG), a list of its buttons, each with an id, a name and a group, and their positions on the image.
+- Each remote definition consists of an image (SVG), a list of its buttons, each with an id, a name, a group and whether it normally repeats while held, and their positions on the image.
 - Buttons I added to a remote myself have no position on the image. They are shown beside it, in the setup panel and on the remote card.
 - One definition serves any number of remotes. A remote’s activities, mappings and bindings are stored separately from the definition.
 - Adding a new remote model means adding a new definition, with no code changes.

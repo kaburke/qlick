@@ -51,7 +51,7 @@ A data structure holds values and has no behavior of its own. An object encapsul
 
 | Name | Kind | Responsible for, and not responsible for |
 | --- | --- | --- |
-| RemoteDefinition | data structure | The buttons, image and hotspot positions of one remote model. Immutable, and shared by every QlickRemote of that model. |
+| RemoteDefinition | data structure | The buttons, image and hotspot positions of one remote model, and which of the buttons normally repeat while held. Immutable, and shared by every QlickRemote of that model. |
 | QlickRemote | object, aggregate root | The domain model of one remote: its own buttons, trigger bindings, activities, mappings, current and last used activity, and the switch in progress with its target. These change only through it, and it enforces the invariants across them. Resolves what a press means. Publishes its changes (Observer) and is decoupled from its subscribers. Does no I/O. |
 | Activity | data structure, part of the QlickRemote aggregate | Declares the desired state: an ordered list of devices, each with the delay before it is ready, and the startup and shutdown actions. Has no dependency on buttons. |
 | Mapping | object, part of the QlickRemote aggregate | What one button does. An interface with two implementations: **SwitchMapping**, which has a target: an activity, Off or, for Help, the current activity, and **ActionMapping**, which has action lists by scope. Callers depend on the interface. No reference to a mapping leaves the aggregate. Referential integrity is the QlickRemote’s job. |
