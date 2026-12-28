@@ -76,9 +76,9 @@ const STYLE = `
   .split { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 16px; align-items: start; }
   .back { display: none; margin-bottom: 12px; }
   :host([narrow]) .split { grid-template-columns: minmax(0, 1fr); }
-  /* A list beside what is open scrolls by itself, so that both stay in view. It ends where the
-     window ends (_fitLists), but is never too low to use. */
-  :host(:not([narrow])) :is(.alist, .buttons) { position: sticky; top: 16px; align-self: start; box-sizing: border-box; overflow-y: auto;
+  /* A list and what is open beside it each scroll by themselves, so that both stay in view, and
+     so does Save. They end where the window ends (_fitLists), but are never too low to use. */
+  :host(:not([narrow])) :is(.alist, .buttons, .detail, .editor) { position: sticky; top: 16px; align-self: start; box-sizing: border-box; overflow-y: auto;
     max-height: max(240px, calc(100vh - var(--list-top, 0px) - 16px)); }
   /* A narrow screen shows the list, or what was chosen in it. */
   :host([narrow][detail]) :is(.alist, .buttons, .listonly, .import), :host([narrow]:not([detail])) :is(.detail, .editor) { display: none; }
@@ -132,6 +132,8 @@ const STYLE = `
   .savebar { position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
     margin: 20px -16px -16px; padding: 12px 16px; border-top: 1px solid var(--divider-color); border-radius: 0 0 11px 11px;
     background: var(--card-background-color); }
+  /* In a card that scrolls, 0 is above its padding. */
+  :host(:not([narrow])) :is(.detail, .editor) .savebar { bottom: -16px; }
   .card.dirty .savebar { border-top-color: var(--primary-color); background: color-mix(in srgb, var(--primary-color) 12%, var(--card-background-color)); }
   .savebar .what { flex: 1; min-width: 140px; overflow-wrap: anywhere; }
   :host([narrow]) .savebar .what { flex-basis: 100%; }
@@ -142,7 +144,6 @@ const STYLE = `
   .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   :host([narrow]) .grid { grid-template-columns: minmax(0, 1fr); }
   section { min-width: 0; }
-  .editor { align-self: start; } /* as high as what is in it, so that Save is at its end */
   .item {
     display: flex; align-items: center; gap: 6px; padding: 4px 8px; margin-bottom: 4px;
     border: 1px solid var(--divider-color); border-radius: 8px; cursor: pointer;
@@ -1515,6 +1516,7 @@ class QlickPanel extends HTMLElement {
   // Beside the list: bring what was just opened into view, in the list and next to it.
   _showChosen() {
     if (this._narrow) return;
+    for (const card of this._root.querySelectorAll(".detail, .editor")) card.scrollTop = 0;
     this._revealChosen("nearest");
     if (this._els.tabs.getBoundingClientRect().top < 0) this._els.tabs.scrollIntoView();
   }

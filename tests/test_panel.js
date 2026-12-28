@@ -283,6 +283,19 @@ const { openPanel } = require("./panel_page.js");
   await pick("off");
   r = await box('.item[data-button="off"]');
   check("a button chosen elsewhere is brought into view in the list", r.top >= 0 && r.bottom <= high, JSON.stringify(r));
+
+  // ---- so does what is open, and Save stays in view ----
+  await q(`(() => { document.body.style.margin = 0; ${root}.append(Object.assign(document.createElement("style"), { textContent: ".editor ha-selector, .detail .iconpart { display: block; height: 1500px; }" })); })()`);
+  const opened = { activities: ".detail", actions: ".editor", triggers: ".editor" };
+  for (const [name, card] of Object.entries(opened)) {
+    await tab(name); await page.waitForTimeout(50);
+    r = { card: await box(card), bar: await box(`${card} .savebar`), page: await q(`document.documentElement.scrollHeight - innerHeight`) };
+    check(`${name}: a long one scrolls by itself, with Save in view, and the page does not`, r.card.more && r.card.bottom <= high && Math.abs(r.card.bottom - r.bar.bottom) <= 2 && r.page <= 0, JSON.stringify(r));
+  }
+  await q(`${root}.querySelector(".editor").scrollTop = 500`);
+  await pick("clear");
+  check("another button starts at the top", (await box(".editor")).scrolled === 0);
+  await q(`(() => { document.body.style.margin = ""; ${root}.lastChild.remove(); })()`);
   await tab("activities");
 
   // ---- a narrow screen shows the list or one activity ----
