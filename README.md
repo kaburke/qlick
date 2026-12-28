@@ -27,7 +27,7 @@ Actions run with these variables: `trigger` (from the trigger that fired), `qlic
 
 ## Suggested actions
 
-To fill in an activity's buttons quickly, choose the activity in **Actions for** in the **Actions** tab, and press **Suggest actions**. For each group of buttons, such as Navigation or Playback, choose the Home Assistant device it controls, or leave it at None. Every button in the group then has a list of what that device can do, and Qlick fills in what fits, such as "Turn up the volume" for Volume up. Correct any, or choose None, and save.
+To fill in an activity's buttons quickly, choose the activity in **Actions for** in the **Actions** tab, and press **Suggest actions**. For each group of buttons, such as Navigation or Playback, choose the Home Assistant device it controls, or leave it at None. The buttons in the group then have a list of what that device can do, and Qlick fills in what fits, such as "Turn up the volume" for Volume up. Correct any, or choose None, and save.
 
 - The devices listed for a group are those with something for at least one of its buttons: a media player that supports it, or a button entity with a matching name. The activity's own devices come first. The integration is shown after the name, to tell devices with the same name apart.
 - A button that already does something in this activity, also through its global action, starts at **Keep existing**. Choose something else to replace it for this activity, or **None** to remove the action it has in this activity. If it also has a global action, that one runs again. Switch buttons can't be changed here.

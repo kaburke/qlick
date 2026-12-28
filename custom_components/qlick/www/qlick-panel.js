@@ -143,16 +143,17 @@ const STYLE = `
   .empty { padding: 24px 0; }
   a { color: var(--primary-color); }
   .import { margin-bottom: 16px; }
-  /* Buttons and what to fill in for each one, under a bar for each group. No wider than
-     needed, so that a name and its choice are close together. */
-  .fgroup { margin-top: 28px; max-width: 640px; }
+  /* Buttons and what to fill in for each one: a box for each group, in two columns if there
+     is room (see _fillColumns). */
+  .fcols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 12px; align-items: start; margin-top: 12px; }
+  .fcol { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .fgroup { padding-bottom: 6px; border: 1px solid var(--divider-color); border-radius: 12px; }
   .frow, .fhead { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 8px; align-items: center;
-    box-sizing: border-box; max-width: 640px; min-height: 44px; margin-top: 4px; padding: 5px 8px 5px 12px; border: 1px solid transparent; border-radius: 8px; }
-  .frow { border-color: var(--divider-color); }
-  .fgroup .fhead { background: var(--secondary-background-color); }
-  .fhead h4 { margin: 0; color: var(--primary-text-color); }
-  .frow.change { border-color: var(--primary-color); background: color-mix(in srgb, var(--primary-color) 12%, transparent); }
-  .frow.change .lbl { font-weight: 500; }
+    box-sizing: border-box; min-height: 40px; padding: 3px 12px; }
+  .fgroup .fhead { min-height: 48px; margin-bottom: 6px; border-bottom: 1px solid var(--divider-color); }
+  .fhead h4 { margin: 0; }
+  .fhead.source { max-width: 480px; margin-top: 8px; }
+  .frow.change select { border-color: var(--primary-color); box-shadow: 0 0 0 1px var(--primary-color); }
   :is(.frow, .fhead) > span { overflow-wrap: anywhere; }
   :is(.frow, .fhead) select { min-width: 0; width: 100%; box-sizing: border-box; }
   .frow .error { margin: 0; grid-column: 1 / -1; }
@@ -608,14 +609,10 @@ class QlickPanel extends HTMLElement {
       save: () => this._runImport(),
       close: () => this._closeImport(),
       parts: [
-        h("div", { class: "fhead" }, h("span", {}, "HAIR remote"), remoteSel),
-        ...this._cfg.remote.groups.map((group) => {
-          const buttons = this._cfg.remote.buttons.filter((b) => b.group === group.id);
-          return buttons.length ? h("div", { class: "fgroup" }, h("div", { class: "fhead" }, h("h4", {}, group.label)),
-            buttons.map((b) => {
-              const has = !!this._cfg.bindings?.[b.id]?.length;
-              return this._fillRow(imp, b, triggers, has, has);
-            })) : null;
+        h("div", { class: "fhead source" }, h("span", {}, "HAIR remote"), remoteSel),
+        this._fillColumns(() => null, (b) => {
+          const has = !!this._cfg.bindings?.[b.id]?.length;
+          return this._fillRow(imp, b, triggers, has, has);
         }),
       ],
     });
@@ -623,10 +620,27 @@ class QlickPanel extends HTMLElement {
 
   // -- filling in many buttons at once: the import and the suggested actions ----------------
 
+  // Every group with all of its buttons, in two columns that are as equal as they can be
+  // without changing the order. That depends on the remote only, so that nothing moves when
+  // something is chosen.
+  _fillColumns(headOf, rowOf) {
+    const { groups, buttons } = this._cfg.remote;
+    const filled = groups.map((group) => ({ group, own: buttons.filter((b) => b.group === group.id) })).filter(({ own }) => own.length);
+    const count = (list) => list.reduce((n, { own }) => n + own.length, 0);
+    const uneven = (at) => Math.abs(count(filled.slice(0, at)) - count(filled.slice(at)));
+    let split = filled.length;
+    for (let at = filled.length - 1; at > 0; at--) if (uneven(at) <= uneven(split)) split = at;
+    const column = (list) => h("div", { class: "fcol" }, list.map(({ group, own }) => h("div", { class: "fgroup" },
+      h("div", { class: "fhead" }, h("h4", {}, group.label), headOf(group)), own.map(rowOf))));
+    return h("div", { class: "fcols" }, column(filled.slice(0, split)), column(filled.slice(split)));
+  }
+
   // One button and what to fill in: one of the options, or nothing (""). For a button that
   // `has` something already, nothing means that it keeps that, and if that is `removable`
-  // here, there is a choice for it. A row that will change something is marked.
+  // here, there is a choice for it. Without any choice, it only says what the button has.
+  // A row that will change something is marked.
   _fillRow(state, button, options, has, removable) {
+    if (!options.length && !removable) return this._textRow(button, has ? "Keep existing" : "None");
     const mark = () => row.classList.toggle("change", !!state.picks[button.id]);
     const select = h("select", { "data-button": button.id, "aria-label": button.label, onChange: (ev) => {
       state.picks[button.id] = ev.target.value;
@@ -639,6 +653,10 @@ class QlickPanel extends HTMLElement {
     const row = h("div", { class: "frow" }, h("span", { class: "lbl" }, button.label), select, error ? h("span", { class: "error" }, error) : null);
     mark();
     return row;
+  }
+
+  _textRow(button, text) {
+    return h("div", { class: "frow" }, h("span", { class: "lbl" }, button.label), h("span", { class: "note" }, text));
   }
 
   _picked(state) {
@@ -741,7 +759,7 @@ class QlickPanel extends HTMLElement {
     chosen[group.id] = id;
     const matches = group.devices.find((d) => d.id === id)?.matches || {};
     for (const b of this._cfg.remote.buttons.filter((x) => x.group === group.id)) {
-      picks[b.id] = this._hasAction(b.id) ? "" : matches[b.id] || "";
+      if (picks[b.id] !== REMOVE) picks[b.id] = this._hasAction(b.id) ? "" : matches[b.id] || "";
       delete failed[b.id];
     }
     this._renderSuggest();
@@ -751,28 +769,30 @@ class QlickPanel extends HTMLElement {
   _renderSuggest() {
     const sug = this._sug;
     const deviceName = ({ name, integration }) => (integration ? `${name} (${integration})` : name);
-    const groupBox = (group) => {
-      const device = sug.devices[sug.chosen[group.id]];
+    const deviceOf = (id) => {
+      const group = sug.groups.find((g) => g.id === id);
+      if (!group) return null; // it has only switch buttons
+      if (!group.devices.length) return h("span", { class: "note" }, "No matching device");
       const select = h("select", { "data-group": group.id, "aria-label": `Device for ${group.label}`, onChange: (ev) => this._chooseDevice(group, ev.target.value) },
         h("option", { value: "" }, "None"), group.devices.map((d) => h("option", { value: d.id }, deviceName(sug.devices[d.id]))));
       select.value = sug.chosen[group.id] || "";
-      // The choices under their headings, in the order they came.
-      const choices = device?.choices || [];
-      const options = [...new Set(choices.map((c) => c.under))].map((under) => h("optgroup", { label: under },
-        choices.filter((c) => c.under === under).map((c) => h("option", { value: c.id }, c.label))));
-      return h("div", { class: "fgroup" },
-        h("div", { class: "fhead" }, h("h4", {}, group.label), group.devices.length ? select : h("span", { class: "note" }, "No matching device")),
-        !device ? null : this._cfg.remote.buttons.filter((b) => b.group === group.id).map((b) => (this._isSwitch(b.id)
-          ? h("div", { class: "frow" }, h("span", { class: "lbl" }, b.label), h("span", { class: "note" }, this._switchText(b.id)))
-          : this._fillRow(sug, b, options, this._hasAction(b.id), !!this._actionsOf(b.id, this._scope)?.length))));
+      return select;
     };
+    // The choices of a device under their headings, in the order they came.
+    const optionsOf = (id) => {
+      const choices = sug.devices[sug.chosen[id]]?.choices || [];
+      return [...new Set(choices.map((c) => c.under))].map((under) => h("optgroup", { label: under },
+        choices.filter((c) => c.under === under).map((c) => h("option", { value: c.id }, c.label))));
+    };
+    const rowOf = (b) => (this._isSwitch(b.id) ? this._textRow(b, this._switchText(b.id))
+      : this._fillRow(sug, b, optionsOf(b.group), this._hasAction(b.id), !!this._actionsOf(b.id, this._scope)?.length));
     this._renderFill(this._els.sug, sug, {
       title: `Suggest actions for ${this._activityName(this._scope)}`,
       intro: "Choose a device for a group of buttons, and Qlick fills in what fits. Check it, and correct any. Nothing changes until you press Save.",
       verb: "Save",
       save: () => this._runSuggest(),
       close: () => this._closeSuggest(),
-      parts: sug.groups.map(groupBox),
+      parts: [this._fillColumns((group) => deviceOf(group.id), rowOf)],
     });
   }
 

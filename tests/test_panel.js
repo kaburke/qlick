@@ -572,10 +572,19 @@ const check = (name, cond, extra = "") => {
   // Mute has a global action and an action for the activity here, and Volume down a global one.
   await state(`(c) => { c.r2.mappings.vol_down = { actions: { global: [{ action: "g.d" }] } }; c.r2.mappings.ch_up = { switch: null }; }`); await remote("r1"); await remote("r2");
   await choose("#scope", "watch_tv"); await click(".suggestbtn", 100);
-  r = await q(`[...${root}.querySelectorAll(".suggest .fgroup")].map(g => g.textContent + (g.querySelector("select")?.value ?? "-")).join("|")`);
-  check("each group starts blank", (await visible(".suggest")) && (await text(".suggest h3")) === "Suggest actions for Watch TV" && r === "Volume and channelNoneOnkyo (Onkyo AVR)Shield|PlaybackNoneShield|KeypadNo matching device-" && (await fills(".suggest")) === "" && (await text(".suggest .go")) === "Save 0 changes" && await q(`${root}.querySelector(".suggest .go").disabled`), r);
-  await choose(group("volch"), "amp");
-  r = await fills(".suggest");
+  r = await q(`[...${root}.querySelectorAll(".suggest .fhead")].map(g => g.textContent + (g.querySelector("select")?.value ?? "-")).join("|")`);
+  check("each group starts blank", (await visible(".suggest")) && (await text(".suggest h3")) === "Suggest actions for Watch TV" && r === "Power and screen-|Navigation-|Volume and channelNoneOnkyo (Onkyo AVR)Shield|PlaybackNoneShield|KeypadNo matching device-" && (await text(".suggest .go")) === "Save 0 changes" && await q(`${root}.querySelector(".suggest .go").disabled`), r);
+  // Every button is there from the start, so that nothing moves when a device is chosen.
+  const volch = async () => (await fills(".suggest")).split("|").filter(t => /^(Volume|Mute|Channel)/.test(t)).join("|");
+  const columns = () => q(`[...${root}.querySelectorAll(".fcols")].filter(c => c.offsetParent).flatMap(c => [...c.children]).map(c => [...c.querySelectorAll("h4")].map(e => e.textContent).join("+") + ":" + c.querySelectorAll(".lbl").length + ":" + c.offsetHeight).join("|")`);
+  const cols = await columns();
+  check("the groups are in two equal columns, in their order", /^Power and screen\+Navigation\+Volume and channel:20:\d+\|Playback\+Keypad(\+Added buttons)?:\d+:\d+$/.test(cols), cols);
+  r = await volch();
+  check("without a device it shows what the buttons have", r === "Volume up: None|Volume down: Keep existing|Mute: Keep existing|Channel up: switches to Off|Channel down: None" && !!(await q(`!!${root}.querySelector('${row("mute")}') && !${root}.querySelector('${row("vol_up")}')`)), r);
+  await choose(row("mute"), "@remove"); await choose(group("volch"), "amp");
+  check("choosing a device keeps what was set to None, and moves nothing", (await volch()).includes("Mute: None") && (await columns()) === cols, (await volch()) + await columns());
+  await choose(row("mute"), "");
+  r = await volch();
   check("a device fills in what fits, a button that does something keeps it, and a switch button has no choice", r === "Volume up: Turn up the volume|Volume down: Keep existing|Mute: Keep existing|Channel up: switches to Off|Channel down: None", r);
   const changing = (box) => q(`[...${root}.querySelectorAll("${box} .frow.change .lbl")].map(e => e.textContent).join("|")`);
   r = [await changing(".suggest"), await q(`[...${root}.querySelectorAll('${row("mute")} > option')].map(o => o.textContent).join("|")`)];
@@ -623,7 +632,7 @@ const check = (name, cond, extra = "") => {
   check("the same goes for the actions of an activity", r && (await outlined()) && (await canSave()));
   await click(".revertactivity"); await tab("actions");
   await click(".suggestbtn", 100); await choose(group("volch"), "box"); await choose(group("volch"), "");
-  check("a group can go back to blank", (await fills(".suggest")) === "" && (await text(".suggest .go")) === "Save 0 changes");
+  check("a group can go back to blank", (await volch()).startsWith("Volume up: Keep existing|") && (await text(".suggest .go")) === "Save 0 changes");
   await choose("#scope", "music");
   check("choosing another activity closes it", !(await visible(".suggest")));
   await pick("play"); await fire("actions", [{ action: "u.u" }]);
