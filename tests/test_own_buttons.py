@@ -155,7 +155,7 @@ def test_the_commands_add_rename_and_delete():
 
     shown = send(websocket_api.ws_button_add, name="Netflix")
     assert shown["own_buttons"] == ["netflix"]
-    assert shown["remote"]["buttons"][-1] == {"id": "netflix", "label": "Netflix", "group": "added"}
+    assert shown["remote"]["buttons"][-1] == {"id": "netflix", "label": "Netflix", "group": "added", "repeats": False}
     assert shown["remote"]["groups"][-1] == {"id": "added", "label": "Added buttons"}
     shown = send(websocket_api.ws_button_rename, button="netflix", name="Films")
     assert shown["remote"]["buttons"][-1]["label"] == "Films"

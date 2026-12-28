@@ -62,32 +62,38 @@
     {
       "id": "page_up",
       "label": "Page up",
-      "group": "nav"
+      "group": "nav",
+      "repeats": true
     },
     {
       "id": "page_down",
       "label": "Page down",
-      "group": "nav"
+      "group": "nav",
+      "repeats": true
     },
     {
       "id": "up",
       "label": "Up",
-      "group": "nav"
+      "group": "nav",
+      "repeats": true
     },
     {
       "id": "down",
       "label": "Down",
-      "group": "nav"
+      "group": "nav",
+      "repeats": true
     },
     {
       "id": "left",
       "label": "Left",
-      "group": "nav"
+      "group": "nav",
+      "repeats": true
     },
     {
       "id": "right",
       "label": "Right",
-      "group": "nav"
+      "group": "nav",
+      "repeats": true
     },
     {
       "id": "ok",
@@ -102,12 +108,14 @@
     {
       "id": "vol_up",
       "label": "Volume up",
-      "group": "volch"
+      "group": "volch",
+      "repeats": true
     },
     {
       "id": "vol_down",
       "label": "Volume down",
-      "group": "volch"
+      "group": "volch",
+      "repeats": true
     },
     {
       "id": "mute",
@@ -117,12 +125,14 @@
     {
       "id": "ch_up",
       "label": "Channel up",
-      "group": "volch"
+      "group": "volch",
+      "repeats": true
     },
     {
       "id": "ch_down",
       "label": "Channel down",
-      "group": "volch"
+      "group": "volch",
+      "repeats": true
     },
     {
       "id": "rewind",

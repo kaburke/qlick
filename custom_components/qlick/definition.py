@@ -29,9 +29,15 @@ class Button:
     id: str
     label: str
     group: str
+    repeats: bool = False  # whether it normally repeats while it is held
 
-    def to_payload(self) -> dict[str, str]:
-        return {"id": self.id, "label": self.label, "group": self.group}
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "label": self.label,
+            "group": self.group,
+            "repeats": self.repeats,
+        }
 
 
 @dataclass(frozen=True)
@@ -72,8 +78,11 @@ def parse_definition(data: dict[str, Any], source: str = "definition") -> Remote
             raise ValueError(
                 f"Button {item['id']} in {source} is in an unknown group {group!r}"
             )
+        repeats = item.get("repeats", False)
+        if not isinstance(repeats, bool):
+            raise ValueError(f"'repeats' of button {item['id']} in {source} must be true or false")
         seen.add(item["id"])
-        buttons.append(Button(str(item["id"]), str(item["label"]), group))
+        buttons.append(Button(str(item["id"]), str(item["label"]), group, repeats))
     return RemoteDefinition(
         str(data["id"]), str(data["name"]), tuple(groups), tuple(buttons)
     )

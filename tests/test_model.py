@@ -256,3 +256,12 @@ def test_deleting_something_that_is_not_there_writes_nothing():
 def test_data_from_a_newer_version_is_refused():
     with pytest.raises(ConfigError, match="Update Qlick"):
         migrate(99, {})
+
+
+def test_a_definition_says_which_buttons_normally_repeat():
+    harmony = load_definitions(REMOTES)["harmony_one"]
+    assert {b.id for b in harmony.buttons if b.repeats} == {
+        "vol_up", "vol_down", "ch_up", "ch_down", "page_up", "page_down", "up", "down", "left", "right",
+    }
+    with pytest.raises(ValueError, match="must be true or false"):
+        parse_definition(definition_data(buttons=[{"id": "a", "label": "A", "group": "g", "repeats": "yes"}]))
