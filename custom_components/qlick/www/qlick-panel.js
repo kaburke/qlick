@@ -173,10 +173,7 @@ const h = (tag, props = {}, ...kids) => {
   return el;
 };
 
-// Home Assistant's action editor adds an empty `data` to an action without one, as soon as it
-// shows it. That is not a change.
-const withoutEmptyData = (key, v) => (key === "data" && v && typeof v === "object" && !Object.keys(v).length ? undefined : v);
-const same = (a, b) => JSON.stringify(a ?? [], withoutEmptyData) === JSON.stringify(b ?? [], withoutEmptyData);
+const same = (a, b) => JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
 // What is chosen for a button to remove what it has. "" is to leave it as it is.
 const REMOVE = "@remove";
 const moved = (list, from, to) => {
@@ -433,9 +430,16 @@ class QlickPanel extends HTMLElement {
       const value = ev.detail?.value ?? [];
       // The editors are controlled: they only redraw when we hand the value back.
       el.value = value;
-      onValue(value);
+      onValue(copy(value));
     });
     return el;
+  }
+
+  // Always give an editor a copy, and keep a copy of what it reports. Home Assistant's action
+  // editor writes into the list it shows, without an event: it adds an empty `data` to an
+  // action, for example. In our own draft, that would look like an edit by the user.
+  _load(el, value) {
+    el.value = copy(value);
   }
 
   // An editor of the button that is open. Its value is a draft until Save.
@@ -846,7 +850,7 @@ class QlickPanel extends HTMLElement {
     for (const phase of Object.keys(PHASES)) {
       this._phaseSels[phase] = this._makeSelector("", { action: {} }, (edited) => {
         const value = this._renameInputSteps(edited, this._edit.draft[phase]);
-        this._phaseSels[phase].value = value;
+        this._load(this._phaseSels[phase], value);
         this._editPart(phase, () => value, false);
       });
       const panel = document.createElement("ha-expansion-panel");
@@ -987,7 +991,7 @@ class QlickPanel extends HTMLElement {
     const saved = this._savedParts(id);
     this._edit = { saved, draft: copy(saved), errors: {}, status: "" };
     for (const phase of Object.keys(PHASES)) {
-      this._phaseSels[phase].value = this._edit.draft[phase];
+      this._load(this._phaseSels[phase], this._edit.draft[phase]);
       this._panels[phase].expanded = saved[phase].length > 0;
     }
   }
@@ -1114,7 +1118,7 @@ class QlickPanel extends HTMLElement {
       step.alias = this._inputStepName(step);
       this._input = null;
       this._editPart("startup", (actions) => [...actions, step]);
-      this._phaseSels.startup.value = this._edit.draft.startup;
+      this._load(this._phaseSels.startup, this._edit.draft.startup);
     } }, "Add to the list");
     const none = h("div", { class: "note" }, "It lists no inputs now. Some devices only do while they are on.");
     const input = this._haSelect("Input", [], form.name, (value) => { form.name = value; update(); });
@@ -1355,8 +1359,8 @@ class QlickPanel extends HTMLElement {
       };
     }
     this._draft = { triggers: copy(this._saved.triggers), actions: copy(this._saved.actions) };
-    if (this._trigSel) this._trigSel.value = this._draft.triggers;
-    if (this._actSel) this._actSel.value = this._draft.actions;
+    if (this._trigSel) this._load(this._trigSel, this._draft.triggers);
+    if (this._actSel) this._load(this._actSel, this._draft.actions);
   }
 
   _revert() {

@@ -177,7 +177,9 @@ const check = (name, cond, extra = "") => {
   const click = async (sel, ms = 60) => { await q(`${root}.querySelector(${JSON.stringify(sel)}).click()`); await wait(ms); };
   const choose = async (sel, value) => { await q(`(() => { const s = ${root}.querySelector(${JSON.stringify(sel)}); s.value = ${JSON.stringify(value)}; s.dispatchEvent(new Event("change")); })()`); await wait(80); };
   const editor = { triggers: 0, actions: 1 };
-  const fire = (which, value) => q(`${root}.querySelectorAll(".grid section ha-selector")[${editor[which]}].dispatchEvent(new CustomEvent("value-changed", { detail: { value: ${JSON.stringify(value)} }, bubbles: true }))`);
+  const report = (el, value) => q(`${el}.dispatchEvent(new CustomEvent("value-changed", { detail: { value: ${JSON.stringify(value)} }, bubbles: true }))`);
+  const editorOf = (which) => `${root}.querySelectorAll(".grid section ha-selector")[${editor[which]}]`;
+  const fire = (which, value) => report(editorOf(which), value);
   const value = (which) => q(`JSON.stringify(${root}.querySelectorAll(".grid section ha-selector")[${editor[which]}].value)`);
   const save = () => click(".savebutton", 80);
   const revert = () => click(".revertbutton");
@@ -602,10 +604,20 @@ const check = (name, cond, extra = "") => {
   await click(".suggestbtn", 100); await choose(group("volch"), "amp");
   check("a global action can't be removed here", !(await q(`!!${root}.querySelector('${row("mute")} option[value="@remove"]')`)));
   await click(".suggest .cancel"); await pick("vol_up");
-  await fire("actions", [{ action: "s.vol_up", data: {} }]); before = await q(`${root}.querySelector(".editor .savebar button.go, .editor .savebar button:last-child").disabled`);
-  await fire("actions", [{ action: "s.vol_up", data: { x: 1 } }]); r = await q(`${root}.querySelector(".editor .savebar button.go, .editor .savebar button:last-child").disabled`);
-  check("the empty data that Home Assistant's editor adds is not a change, and other data is", before === true && r === false, `${before} ${r}`);
-  await fire("actions", [{ action: "s.vol_up" }]);
+  // Home Assistant's action editor writes into the list that it shows, without an event.
+  const writeInto = (el) => q(`{ for (const a of ${el}.value) a.data = {}; }`);
+  await writeInto(editorOf("actions")); await tab("triggers"); await tab("actions"); r = await q(`window.__dialogs.length`);
+  await writeInto(editorOf("actions")); await pick("vol_down"); await writeInto(editorOf("actions")); await pick("vol_up");
+  check("what the editor writes into its own list is not an edit", (await q(`window.__dialogs.length`)) === r && !(await marked()));
+  await fire("actions", [{ action: "s.vol_up", x: 1 }]);
+  check("what it reports is", (await canSaveButton()) && (await marked()));
+  await save(); await writeInto(editorOf("actions")); await pick("vol_down");
+  check("nor is it an edit after a Save", (await q(`window.__dialogs.length`)) === r);
+  const phaseEditor = `${panel("startup")}.querySelector("ha-selector")`;
+  await tab("activities"); before = await phaseValue("startup"); await editPhase("startup", [{ action: "z.z" }]); await writeInto(phaseEditor);
+  r = await q(`document.querySelector("qlick-panel")._edit.draft.startup[0].data === undefined`);
+  check("the same goes for the actions of an activity", r && (await outlined()) && (await canSave()));
+  await click(".revertactivity"); await tab("actions");
   await click(".suggestbtn", 100); await choose(group("volch"), "box"); await choose(group("volch"), "");
   check("a group can go back to blank", (await fills(".suggest")) === "" && (await text(".suggest .go")) === "Save 0 changes");
   await choose("#scope", "music");
