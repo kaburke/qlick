@@ -107,7 +107,7 @@ const STYLE = `
   .handle { cursor: grab; color: var(--secondary-text-color); }
   .dev .handle { margin-top: 16px; }
   .aitem .handle { flex: none; margin-inline: 8px -4px; }
-  .item .handle { flex: none; margin-inline: -2px 2px; }
+  .item .handle { flex: none; margin: 6px 2px 0 -2px; } /* level with the menu, which takes 36px */
   .buttonshead { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
   .buttonshead h3 { flex: 1; margin: 0; }
   /* The image, and what is not on it: beside it if there is room, or else below. */
@@ -149,7 +149,14 @@ const STYLE = `
     border: 1px solid var(--divider-color); border-radius: 8px; cursor: pointer;
   }
   .item.sel { border-color: var(--primary-color); background: color-mix(in srgb, var(--primary-color) 12%, transparent); }
-  .item .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  /* The labels go below the name if they don't fit beside it. The handle and the menu stay at
+     the first line. */
+  .item .words { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+  .item .name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .item .labels { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+  .item .labels .chip { white-space: normal; overflow-wrap: anywhere; }
+  .item :is(.handle, .more) { align-self: flex-start; }
+  .item:has(.more) .words { box-sizing: border-box; min-height: 36px; padding-block: 8px; }
   .chip {
     font-size: 0.75em; padding: 1px 6px; border-radius: 10px; white-space: nowrap;
     background: var(--secondary-background-color); color: var(--secondary-text-color);
@@ -1888,11 +1895,11 @@ class QlickPanel extends HTMLElement {
     const chosen = this._button === b.id;
     return h("div", { class: `item ${chosen ? "sel" : ""}`, "data-button": b.id, onClick: () => this._pickButton(b.id) },
       own && this._cfg.own_buttons.length > 1 ? this._handle() : null,
-      h("span", { class: "name" }, b.label),
-      chosen ? h("span", { class: "note unsaved", hidden: true }, "Unsaved changes") : null,
-      state === "bad" ? h("span", { class: "chip bad", title: words, "data-problem": text }, h("ha-icon", { icon: "mdi:alert-circle" }), text) : null,
-      cls ? h("span", { class: cls, title: state === "switch" ? null : words }, text) : null,
-      untriggered && text ? this._noTrigger() : null, // it does something, but not yet from the remote
+      h("span", { class: "words" }, h("span", { class: "name" }, b.label), h("span", { class: "labels" },
+        chosen ? h("span", { class: "note unsaved", hidden: true }, "Unsaved changes") : null,
+        state === "bad" ? h("span", { class: "chip bad", title: words, "data-problem": text }, h("ha-icon", { icon: "mdi:alert-circle" }), text) : null,
+        cls ? h("span", { class: cls, title: state === "switch" ? null : words }, text) : null,
+        untriggered && text ? this._noTrigger() : null)), // it does something, but not yet from the remote
       own ? this._moreMenu(b.label, {
         Rename: { icon: "mdi:rename-box", run: () => this._startNaming("button", "rename", b.id, b.label) },
         Delete: { icon: "mdi:delete", danger: true, run: () => this._deleteButton(b) },

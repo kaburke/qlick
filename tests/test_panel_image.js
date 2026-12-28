@@ -107,6 +107,23 @@ const { openPanel } = require("./panel_page.js");
   await panel.locator(".aside .item").nth(1).click(); await wait();
   check("a click opens one", (await title()) === "Netflix on Lounge");
 
+  await q(() => {
+    const c = window.__cfgs.r1;
+    c.activities[1].name = "Listen to music in the whole house";
+    c.mappings.netflix = { switch: "music" };
+  });
+  await panel.locator("#remote").selectOption("r2"); await wait(100);
+  await panel.locator("#remote").selectOption("r1"); await wait(100);
+  r = await panel.locator('.aside .item[data-button="netflix"]').evaluate((e) => {
+    const [name, labels] = [".name", ".labels"].map((s) => e.querySelector(s).getBoundingClientRect());
+    return { below: labels.top >= name.bottom, name: name.height, wide: e.scrollWidth > e.clientWidth };
+  });
+  check("labels that don't fit beside a name go below it", r.below && r.name < 30 && !r.wide, JSON.stringify(r));
+  await q(() => { const c = window.__cfgs.r1; c.activities[1].name = "Music"; delete c.mappings.netflix; });
+  await panel.locator("#remote").selectOption("r2"); await wait(100);
+  await panel.locator("#remote").selectOption("r1"); await wait(100);
+  await panel.locator(".aside .item").nth(1).click(); await wait();
+
   // ---- the list ----
   const view = panel.locator(".viewbtn");
   check("there is a button for the list", (await view.textContent()) === "Show list");
