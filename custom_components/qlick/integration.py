@@ -17,13 +17,13 @@ from .coordinator import Coordinator
 from .definition import RemoteDefinition
 from .errors import ConfigError
 from .executor import ActionAdapter, Executor
-from .hair_importer import HairAdapter, HairImporter
 from .health_check import QlickRemoteHealthCheck, ReferenceAdapter
 from .input_selector import InputSelector, MediaAdapter
 from .listener import Listener, TriggerAdapter
 from .persistence import Persistence
 from .qlick_remote import QlickRemote
 from .tracker import DeviceTracker, PowerAdapter
+from .trigger_importer import TriggerImporter, TriggerSource
 
 
 class Qlick:
@@ -33,7 +33,7 @@ class Qlick:
         actions: ActionAdapter,
         triggers: TriggerAdapter,
         references: ReferenceAdapter,
-        hair: HairAdapter,
+        trigger_source: TriggerSource,
         offers: OfferAdapter,
         power: PowerAdapter,
         media: MediaAdapter,
@@ -47,7 +47,7 @@ class Qlick:
         self.coordinator = Coordinator(self.executor, self.devices, persistence)
         self.listener = Listener(triggers, self.coordinator)
         self.configurator = Configurator(self.listener, self.executor, persistence)
-        self.hair_importer = HairImporter(hair, self.configurator)
+        self.trigger_importer = TriggerImporter(trigger_source, self.configurator)
         self.action_suggester = ActionSuggester(offers, self.configurator)
         self.health_check = QlickRemoteHealthCheck(
             references, self.listener, self.executor, self.configurator

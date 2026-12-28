@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 from fakes import FakeAdapter, FakeStore, qlick_from, run
-from test_hair import HARMONY
 from test_runtime import GOOD
+from test_trigger_import import HARMONY
 from test_wiring import Connection, entry, hass_with
 
 from qlick import websocket_api

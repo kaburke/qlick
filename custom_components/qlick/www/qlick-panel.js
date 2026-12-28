@@ -157,6 +157,11 @@ const STYLE = `
   :is(.frow, .fhead) > span { overflow-wrap: anywhere; }
   :is(.frow, .fhead) select { min-width: 0; width: 100%; box-sizing: border-box; }
   .frow .error { margin: 0; grid-column: 1 / -1; }
+  :host(:not([narrow])) .import .frow { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 92px; }
+  :host([narrow]) .import .side { grid-column: 2; }
+  .side:empty { display: none; }
+  .frow .repeat { display: flex; align-items: center; gap: 4px; font-size: 0.8em; line-height: 1.2; cursor: pointer; }
+  .frow .repeat input { flex: none; min-width: 0; margin: 0; }
   [hidden] { display: none !important; }
 `;
 
@@ -214,7 +219,7 @@ class QlickPanel extends HTMLElement {
     this._busy = false;
     this._built = false;
     this._narrow = false;
-    this._hair = [];
+    this._source = [];
     this._imp = null;
     this._sug = null; // the suggested actions, while their box is shown: see _toggleSuggest
     this._tab = "activities";
@@ -480,7 +485,7 @@ class QlickPanel extends HTMLElement {
     const start = this._remotes.find((r) => r.id === wanted) || this._remotes[0];
     e.select.value = start.id;
     await this._openRemote(start.id);
-    await this._refreshHair();
+    await this._refreshSource();
   }
 
   async _openRemote(id) {
@@ -543,14 +548,14 @@ class QlickPanel extends HTMLElement {
 
   // -- importing triggers from HAIR ---------------------------------------------------
 
-  async _refreshHair() {
+  async _refreshSource() {
     try {
-      this._hair = (await this._hass.callWS({ type: "qlick/hair/remotes" })).remotes || [];
+      this._source = (await this._hass.callWS({ type: "qlick/import/remotes" })).remotes || [];
     } catch (err) {
-      this._hair = [];
+      this._source = [];
     }
-    this._els.importBtn.hidden = this._hair.length === 0;
-    if (!this._hair.length) this._closeImport();
+    this._els.importBtn.hidden = this._source.length === 0;
+    if (!this._source.length) this._closeImport();
   }
 
   _closeImport() {
@@ -564,9 +569,9 @@ class QlickPanel extends HTMLElement {
       return;
     }
     if (!this._canLeave()) return;
-    await this._refreshHair();
-    if (!this._hair.length) return;
-    this._imp = { hairId: this._hair[0].id, picks: {}, message: "", failed: {} };
+    await this._refreshSource();
+    if (!this._source.length) return;
+    this._imp = { sourceId: this._source[0].id, picks: {}, repeats: {}, message: "", failed: {} };
     await this._proposeImport();
   }
 
@@ -576,13 +581,13 @@ class QlickPanel extends HTMLElement {
     imp.failed = {};
     try {
       const { matches } = await this._hass.callWS({
-        type: "qlick/hair/propose", remote_id: this._remoteId, hair_id: imp.hairId,
+        type: "qlick/import/propose", remote_id: this._remoteId, source_id: imp.sourceId,
       });
       const bound = this._cfg.bindings || {};
       // Start from what matched by name. Leave buttons that already have a trigger alone.
       imp.picks = {};
-      for (const [button, entity] of Object.entries(matches || {})) {
-        if (!bound[button]?.length) imp.picks[button] = entity;
+      for (const [button, found] of Object.entries(matches || {})) {
+        if (!bound[button]?.length) imp.picks[button] = found;
       }
     } catch (err) {
       imp.picks = {};
@@ -597,14 +602,14 @@ class QlickPanel extends HTMLElement {
       this._els.imp.hidden = true;
       return;
     }
-    const hair = this._hair.find((r) => r.id === imp.hairId) || this._hair[0];
-    const remoteSel = h("select", { class: "hair-remote", onChange: (ev) => { imp.hairId = ev.target.value; this._proposeImport(); } },
-      this._hair.map((r) => h("option", { value: r.id }, r.name)));
-    remoteSel.value = hair.id;
-    const triggers = hair.triggers.map((t) => h("option", { value: t.entity_id }, t.name));
+    const source = this._importSource();
+    const remoteSel = h("select", { class: "source-remote", onChange: (ev) => { imp.sourceId = ev.target.value; this._proposeImport(); } },
+      this._source.map((r) => h("option", { value: r.id }, r.name)));
+    remoteSel.value = source.id;
+    const options = source.buttons.map((b) => h("option", { value: b.id }, b.name));
     this._renderFill(this._els.imp, imp, {
       title: "Import triggers from HAIR",
-      intro: "Pick a HAIR remote. Qlick matches its triggers to this remote's buttons by name. Check the matches, and correct any. Nothing changes until you press Import.",
+      intro: "Pick a HAIR remote. Qlick matches its triggers to this remote's buttons by name. Check the matches, and correct any. A button that repeats runs its actions again and again while you hold it. Nothing changes until you press Import.",
       verb: "Import",
       save: () => this._runImport(),
       close: () => this._closeImport(),
@@ -612,10 +617,32 @@ class QlickPanel extends HTMLElement {
         h("div", { class: "fhead source" }, h("span", {}, "HAIR remote"), remoteSel),
         this._fillColumns(() => null, (b) => {
           const has = !!this._cfg.bindings?.[b.id]?.length;
-          return this._fillRow(imp, b, triggers, has, has);
+          return this._fillRow(imp, b, options, has, has, () => this._repeatBox(b));
         }),
       ],
     });
+  }
+
+  _importSource() {
+    return this._source.find((r) => r.id === this._imp.sourceId) || this._source[0];
+  }
+
+  // Whether a button will repeat while it is held. If the source offers only one of the two,
+  // it is that one. Otherwise it is what was ticked, or else what is normal for the button.
+  // A button that switches would start its activity again and again.
+  _repeats(button) {
+    const imp = this._imp;
+    const picked = this._importSource().buttons.find((b) => b.id === imp.picks[button.id]);
+    const choice = !!picked?.can_press && picked.can_repeat && !this._isSwitch(button.id);
+    if (choice) return { choice, repeat: imp.repeats[button.id] ?? button.repeats };
+    return { choice, repeat: !!picked && !picked.can_press };
+  }
+
+  _repeatBox(button) {
+    const { choice, repeat } = this._repeats(button);
+    if (!choice) return null;
+    return h("label", { class: "repeat" }, h("input", { type: "checkbox", "data-repeat": button.id, checked: repeat,
+      "aria-label": `${button.label}: repeat while held`, onChange: (ev) => { this._imp.repeats[button.id] = ev.target.checked; } }), "Repeat while held");
   }
 
   // -- filling in many buttons at once: the import and the suggested actions ----------------
@@ -638,10 +665,14 @@ class QlickPanel extends HTMLElement {
   // One button and what to fill in: one of the options, or nothing (""). For a button that
   // `has` something already, nothing means that it keeps that, and if that is `removable`
   // here, there is a choice for it. Without any choice, it only says what the button has.
-  // A row that will change something is marked.
-  _fillRow(state, button, options, has, removable) {
+  // A row that will change something is marked. `extra` gives what belongs to the choice, if
+  // anything, and is asked again when that changes.
+  _fillRow(state, button, options, has, removable, extra) {
     if (!options.length && !removable) return this._textRow(button, has ? "Keep existing" : "None");
-    const mark = () => row.classList.toggle("change", !!state.picks[button.id]);
+    const mark = () => {
+      row.classList.toggle("change", !!state.picks[button.id]);
+      if (extra) side.replaceChildren(...[extra()].filter(Boolean));
+    };
     const select = h("select", { "data-button": button.id, "aria-label": button.label, onChange: (ev) => {
       state.picks[button.id] = ev.target.value;
       mark();
@@ -650,7 +681,8 @@ class QlickPanel extends HTMLElement {
     removable ? h("option", { value: REMOVE }, "None") : null, options.map((o) => o.cloneNode(true)));
     select.value = state.picks[button.id] || "";
     const error = state.failed[button.id];
-    const row = h("div", { class: "frow" }, h("span", { class: "lbl" }, button.label), select, error ? h("span", { class: "error" }, error) : null);
+    const side = extra ? h("span", { class: "side" }) : null;
+    const row = h("div", { class: "frow" }, h("span", { class: "lbl" }, button.label), select, side, error ? h("span", { class: "error" }, error) : null);
     mark();
     return row;
   }
@@ -683,10 +715,10 @@ class QlickPanel extends HTMLElement {
   }
 
   // Send what was chosen. What is refused stays chosen, with the reason beside it. Returns
-  // how many were saved if that was all of them.
-  async _sendFill(state, msg, done, render) {
+  // how many were saved if that was all of them. `toSend` makes what is sent of a choice.
+  async _sendFill(state, msg, done, render, toSend = (button, value) => value) {
     const picks = this._picked(state);
-    const sent = Object.fromEntries(Object.entries(picks).map(([b, v]) => [b, v === REMOVE ? null : v]));
+    const sent = Object.fromEntries(Object.entries(picks).map(([b, v]) => [b, v === REMOVE ? null : toSend(b, v)]));
     this._busy = true;
     this._renderFillBar(state);
     let saved = null;
@@ -712,7 +744,8 @@ class QlickPanel extends HTMLElement {
   async _runImport() {
     const imp = this._imp;
     if (!imp || this._busy) return;
-    const n = await this._sendFill(imp, { type: "qlick/hair/import", hair_id: imp.hairId }, "Imported", () => this._renderImport());
+    const n = await this._sendFill(imp, { type: "qlick/import/apply", source_id: imp.sourceId }, "Imported", () => this._renderImport(),
+      (id, picked) => ({ source_button: picked, repeat: this._repeats(this._cfg.remote.buttons.find((b) => b.id === id)).repeat }));
     if (n === null) return;
     this._closeImport();
     this._setGeneral("");

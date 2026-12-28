@@ -5,14 +5,16 @@ import asyncio
 import pytest
 from fakes import run
 from test_activities import remote_with
-from test_hair import make, trig
 from test_model import tiny
 from test_runtime import GOOD, build, make_qlick
+from test_trigger_import import make, src
 from test_wiring import Connection, entry, hass_with
 
 from qlick import websocket_api
 from qlick.errors import ConfigError
 from qlick.qlick_remote import QlickRemote
+from qlick.trigger_import import SourceRemote
+from qlick.trigger_importer import Pick
 
 TRIGGER = [{"trigger": "t"}]
 
@@ -134,13 +136,13 @@ def test_two_remotes_of_one_model_have_their_own():
     assert labels(two) == [] and not two.has_button("netflix")
 
 
-def test_the_hair_import_matches_them_too():
+def test_the_import_matches_them_too():
     q, adapter = make()
     remote = q.remote("r1")
     run(q.configurator.add_button(remote, "Netflix"))
-    adapter.hair[0]["triggers"].append(trig("netflix", "event.n"))
-    assert q.hair_importer.propose(remote, "h1")["netflix"] == "event.n"
-    assert run(q.hair_importer.apply(remote, "h1", {"netflix": "event.n"})) == {}
+    adapter.sources = [SourceRemote("h1", "Onkyo", (src("netflix", "n"),))]
+    assert q.trigger_importer.propose(remote, "h1") == {"netflix": "n"}
+    assert run(q.trigger_importer.apply(remote, "h1", {"netflix": Pick("n")})) == {}
     assert "netflix" in remote.bindings()
 
 

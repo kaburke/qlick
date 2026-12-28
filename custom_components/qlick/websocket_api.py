@@ -14,6 +14,7 @@ from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN, GLOBAL
 from .errors import ConfigError
+from .trigger_importer import Pick
 
 
 def _find(hass: HomeAssistant, connection: Any, msg: dict) -> tuple[Any, Any, str] | None:
@@ -391,28 +392,39 @@ async def _delete_activity(qlick: Any, remote: Any, activity_id: str) -> None:
     await qlick.configurator.delete_activity(remote, activity_id)
 
 
-@websocket_api.websocket_command({"type": f"{DOMAIN}/hair/remotes"})
+@websocket_api.websocket_command({"type": f"{DOMAIN}/import/remotes"})
 @websocket_api.require_admin
 @websocket_api.async_response
-async def ws_hair_remotes(hass: HomeAssistant, connection: Any, msg: dict) -> None:
+async def ws_import_remotes(hass: HomeAssistant, connection: Any, msg: dict) -> None:
     qlick = hass.data.get(DOMAIN)
     if qlick is None:
         connection.send_error(msg["id"], "not_ready", "Qlick is not set up")
         return
-    connection.send_result(msg["id"], {"remotes": qlick.hair_importer.hair_remotes()})
+    remotes = [
+        {
+            "id": remote.id,
+            "name": remote.name,
+            "buttons": [
+                {"id": b.id, "name": b.name, "can_press": bool(b.press), "can_repeat": bool(b.repeat)}
+                for b in remote.buttons
+            ],
+        }
+        for remote in qlick.trigger_importer.source_remotes()
+    ]
+    connection.send_result(msg["id"], {"remotes": remotes})
 
 
 @websocket_api.websocket_command(
-    {"type": f"{DOMAIN}/hair/propose", "remote_id": str, "hair_id": str}
+    {"type": f"{DOMAIN}/import/propose", "remote_id": str, "source_id": str}
 )
 @websocket_api.require_admin
 @websocket_api.async_response
-async def ws_hair_propose(hass: HomeAssistant, connection: Any, msg: dict) -> None:
+async def ws_import_propose(hass: HomeAssistant, connection: Any, msg: dict) -> None:
     if (found := _find(hass, connection, msg)) is None:
         return
     qlick, remote, _name = found
     try:
-        matches = qlick.hair_importer.propose(remote, msg["hair_id"])
+        matches = qlick.trigger_importer.propose(remote, msg["source_id"])
     except ConfigError as err:
         connection.send_error(msg["id"], "invalid_config", str(err))
         return
@@ -420,16 +432,25 @@ async def ws_hair_propose(hass: HomeAssistant, connection: Any, msg: dict) -> No
 
 
 @websocket_api.websocket_command(
-    {"type": f"{DOMAIN}/hair/import", "remote_id": str, "hair_id": str, "picks": dict}
+    {
+        "type": f"{DOMAIN}/import/apply",
+        "remote_id": str,
+        "source_id": str,
+        "picks": dict,  # {button: {"source_button": id, "repeat": bool}, or None}
+    }
 )
 @websocket_api.require_admin
 @websocket_api.async_response
-async def ws_hair_import(hass: HomeAssistant, connection: Any, msg: dict) -> None:
+async def ws_import_apply(hass: HomeAssistant, connection: Any, msg: dict) -> None:
     if (found := _find(hass, connection, msg)) is None:
         return
     qlick, remote, name = found
+    picks = {
+        button: pick and Pick(pick["source_button"], pick["repeat"])
+        for button, pick in msg["picks"].items()
+    }
     try:
-        failed = await qlick.hair_importer.apply(remote, msg["hair_id"], msg["picks"])
+        failed = await qlick.trigger_importer.apply(remote, msg["source_id"], picks)
     except ConfigError as err:
         connection.send_error(msg["id"], "invalid_config", str(err))
         return
@@ -482,9 +503,9 @@ async def ws_suggestions_apply(hass: HomeAssistant, connection: Any, msg: dict) 
 COMMANDS = (
     ws_suggestions_propose,
     ws_suggestions_apply,
-    ws_hair_remotes,
-    ws_hair_propose,
-    ws_hair_import,
+    ws_import_remotes,
+    ws_import_propose,
+    ws_import_apply,
     ws_remotes_list,
     ws_remote_get,
     ws_binding_set,

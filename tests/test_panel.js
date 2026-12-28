@@ -37,8 +37,9 @@ const check = (name, cond, extra = "") => {
       c.remote = { ...model, groups: [...model.groups, { id: "added", label: "Added buttons" }], buttons: [...model.buttons] };
     }
     window.__cfgs = cfgs;
-    window.__hair = [{ id: "h1", name: "Onkyo Ctrl Remote", triggers: [
-      { name: "Play", entity_id: "event.p" }, { name: "Five", entity_id: "event.f" }, { name: "Bad", entity_id: "event.bad" } ] }];
+    const source = (id, name, can_press, can_repeat) => ({ id, name, can_press, can_repeat });
+    window.__source = [{ id: "h1", name: "Onkyo Ctrl Remote", buttons: [
+      source("p", "Play", true, true), source("f", "Five", true, false), source("bad", "Bad", true, true), source("h", "Hold", false, true) ] }];
     window.__loaded = [];
     window.__hass = {
       states: {
@@ -117,14 +118,14 @@ const check = (name, cond, extra = "") => {
             delete c.bindings[msg.button]; delete c.mappings[msg.button];
             return out();
           }
-          case "qlick/hair/remotes": return { remotes: window.__hair };
-          case "qlick/hair/propose": return { matches: { play: "event.p", num_5: "event.f" } };
-          case "qlick/hair/import": {
+          case "qlick/import/remotes": return { remotes: window.__source };
+          case "qlick/import/propose": return { matches: { play: "p", num_5: "f" } };
+          case "qlick/import/apply": {
             const c = cfgs[msg.remote_id], failed = {};
             for (const [b, e] of Object.entries(msg.picks)) {
               if (e === null) delete c.bindings[b];
-              else if (e === "event.bad") failed[b] = "not a valid trigger";
-              else c.bindings[b] = [{ trigger: "state", entity_id: e }];
+              else if (e.source_button === "bad") failed[b] = "not a valid trigger";
+              else c.bindings[b] = [{ trigger: e.repeat ? "hold" : "press", of: e.source_button }];
             }
             return { ...out(), failed };
           }
@@ -730,10 +731,10 @@ const check = (name, cond, extra = "") => {
   r = await q(`(() => { const box = ${root}.querySelector(".import"); const sel = (b) => box.querySelector('select[data-button="' + b + '"]');
     return { open: !box.hidden, rows: box.querySelectorAll("select[data-button]").length, groups: [...box.querySelectorAll("h4")].map(e => e.textContent).join("|"), kept: sel("num_5").selectedOptions[0].textContent, stray: box.textContent.includes("null"), play: sel("play").value, five: sel("num_5").value, mute: sel("mute").value,
       go: box.querySelector("button.go").textContent, opts: [...sel("mute").options].map(o => o.textContent).join("|") }; })()`);
-  check("it opens with the name matches preselected, except for a button that has a trigger", r.open && r.rows === 40 && r.play === "event.p" && r.five === "" && r.kept === "Keep existing" && r.mute === "" && r.go === "Import 1 change", JSON.stringify(r));
+  check("it opens with the name matches preselected, except for a button that has a trigger", r.open && r.rows === 40 && r.play === "p" && r.five === "" && r.kept === "Keep existing" && r.mute === "" && r.go === "Import 1 change", JSON.stringify(r));
   check("it has the remote's groups, and no stray text", r.groups.includes("Volume and channel|") && !r.stray, JSON.stringify(r));
-  check("each row offers the HAIR remote's triggers", r.opts === "None|Play|Five|Bad", r.opts);
-  await choose('.import select[data-button="mute"]', "event.bad"); await choose('.import select[data-button="num_5"]', "event.f");
+  check("each row offers the buttons of the HAIR remote", r.opts === "None|Play|Five|Bad|Hold", r.opts);
+  await choose('.import select[data-button="mute"]', "bad"); await choose('.import select[data-button="num_5"]', "f");
   await click(".import button.go", 150);
   r = await q(`(() => { const box = ${root}.querySelector(".import"); return { open: !box.hidden, msg: box.querySelector(".error")?.textContent,
     bound: ${root}.querySelectorAll(".item .chip.bound").length, errs: [...box.querySelectorAll(".frow .error")].map(e => e.textContent).join(), go: box.querySelector("button.go").textContent }; })()`);
@@ -746,6 +747,28 @@ const check = (name, cond, extra = "") => {
   check("None marks a row to remove its trigger", (await changing(".import")) === "5" && (await text(".import button.go")) === "Import 1 change", await changing(".import"));
   await click(".import button.go", 150); r = await state(`(c) => JSON.stringify(Object.keys(c.r2.bindings))`);
   check("and removes it", !(await visible(".import")) && r === '["play"]' && (await text(".banner.done")) === "Imported 1 change from HAIR.", r + await text(".banner"));
+
+  // which buttons repeat while held
+  await q(`(() => { const c = window.__cfgs.r2; for (const b of c.remote.buttons) b.repeats = b.id === "vol_up" || b.id === "vol_down"; c.mappings.up = { switch: null }; })()`);
+  await remote("r1"); await remote("r2"); await tab("triggers"); await click(".bar .importbtn", 150);
+  const ticked = (b) => q(`${root}.querySelector('.import input[data-repeat="${b}"]')?.checked ?? null`);
+  const pickFor = (b, v) => choose(`.import select[data-button="${b}"]`, v);
+  check("there is nothing to tick for a button without a choice", (await ticked("vol_up")) === null && (await ticked("play")) === null);
+  for (const b of ["vol_up", "vol_down", "mute", "stop"]) await pickFor(b, "p");
+  await pickFor("up", "p"); await pickFor("down", "f"); await pickFor("left", "h");
+  r = {}; for (const b of ["vol_up", "vol_down", "mute", "stop", "up", "down", "left"]) r[b] = await ticked(b);
+  check("Repeat while held starts ticked where that is normal, and is not offered if there is no choice or for a switch button",
+    JSON.stringify(r) === '{"vol_up":true,"vol_down":true,"mute":false,"stop":false,"up":null,"down":null,"left":null}', JSON.stringify(r));
+  r = await q(`[...${root}.querySelectorAll(".import .frow .repeat")].map((e) => { const row = e.parentElement.parentElement; const a = e.getBoundingClientRect(), b = row.getBoundingClientRect(); return b.height <= 42 && a.right <= b.right && e.scrollWidth <= e.clientWidth; }).join()`);
+  check("the checkbox fits in its row", r === "true,true,true,true", r);
+  await click('.import input[data-repeat="vol_down"]'); await click('.import input[data-repeat="mute"]');
+  await pickFor("vol_down", ""); r = await ticked("vol_down"); await pickFor("vol_down", "p");
+  check("it goes with the choice, and keeps what was ticked", r === null && (await ticked("vol_down")) === false);
+  await click(".import button.go", 150);
+  r = await q(`JSON.stringify(window.__calls.filter((c) => c.type === "qlick/import/apply").at(-1).picks)`);
+  r = Object.entries(JSON.parse(r)).map(([b, p]) => `${b}:${p.source_button}:${p.repeat}`).sort().join(" ");
+  check("Import sends which buttons repeat", r === "down:f:false left:h:true mute:p:true num_5:f:false stop:p:false up:p:false vol_down:p:false vol_up:p:true", r);
+
   await click(".bar .importbtn", 150); await tab("actions");
   check("leaving the tab closes it too", !(await visible(".import")));
 

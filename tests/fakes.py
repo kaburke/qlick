@@ -59,7 +59,7 @@ class FakeAdapter:
         self.log = []
         self.scripts = []
         self.registrations = []
-        self.hair = []
+        self.sources = []
         self.offered = []
         self.power = {}  # what the entities say; one that is not here cannot tell
         self.follow = True  # whether the entities in `power` change when turned on or off
@@ -72,8 +72,8 @@ class FakeAdapter:
     def is_on(self, device):
         return self.power.get(device)
 
-    def hair_remotes(self):
-        return self.hair
+    def source_remotes(self):
+        return self.sources
 
     def offers(self):
         return self.offered
@@ -153,7 +153,7 @@ def qlick_from(adapter, persistence, definitions):
         actions=adapter,
         triggers=adapter,
         references=adapter,
-        hair=adapter,
+        trigger_source=adapter,
         offers=adapter,
         power=adapter,
         media=adapter,

@@ -7,7 +7,7 @@ package is the place to fix it. Each module covers one of them:
     scripts     validating action lists, and building and running their Scripts
     triggers    validating triggers and attaching them
     references  finding what triggers and scripts refer to that is not there
-    hair        reading HAIR's remotes from the registries
+    hair        the trigger source for HAIR, read from the registries
     offers      reading what the devices offer that a button can do
     power       reading whether a device is on
     media       reading and selecting the input of a media player

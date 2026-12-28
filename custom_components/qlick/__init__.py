@@ -47,7 +47,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         actions=HaScripts(hass),
         triggers=HaTriggers(hass),
         references=HaReferences(hass),
-        hair=HaHair(hass),
+        trigger_source=HaHair(hass),
         offers=HaOffers(hass),
         power=HaPower(hass),
         media=HaMedia(hass),
