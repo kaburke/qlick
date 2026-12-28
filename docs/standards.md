@@ -8,7 +8,7 @@ How we build any part of Qlick. A rule belongs here if it applies to something w
 - Work the way Home Assistant does in the same situation, unless there is a reason not to.
 - One Save for each thing being edited. It is always clear what that Save covers and whether anything is unsaved.
 - Never drop unsaved changes without asking.
-- Ask before deleting something the user made.
+- Ask before deleting something the user made, at the moment it is deleted. Until then, show beside it what will happen.
 - Show an error next to what caused it, and keep what the user entered.
 
 ## Code
