@@ -126,7 +126,7 @@ You see your remote as an image, set it up by clicking buttons, and tap the imag
 | S68 | I can hold a button such as volume on the remote card, and it repeats. | 4 | Done |
 | S69 | I can give Off and Help an icon, as I can an activity. | 3.1 | Done |
 | S70 | My own buttons on the remote card look illuminated, and show their icon if they have one. A button has the icon of the activity it switches to, or of Off or Help. | 3.1, 4 | Done |
-| S71 | I can choose how the buttons on a remote card light up. | 4 | Needs testing |
+| S71 | I can choose how the buttons on a remote card light up. | 4 | Done |
 
 ## Later, not yet scheduled
 
