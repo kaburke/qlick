@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 
 import pytest
-from fakes import FakeAdapter, FakeStore, qlick_from, run
+from fakes import FakeAdapter, FakeStore, drawn, qlick_from, run
 
 import qlick as pkg
 from qlick.ha import frontend
@@ -11,14 +11,14 @@ from qlick import config_flow, websocket_api
 from qlick.definition import parse_definition
 from qlick.persistence import Persistence
 
-DEFINITION = parse_definition(
+DEFINITION = parse_definition(drawn(
     {
         "id": "tiny",
         "name": "Tiny remote",
         "groups": [{"id": "g", "label": "Group"}],
         "buttons": [{"id": "a", "label": "A", "group": "g"}],
     }
-)
+))
 
 
 class Connection:

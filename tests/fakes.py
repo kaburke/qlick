@@ -19,6 +19,14 @@ def on(remote):
     return remote
 
 
+def drawn(data):
+    """The same definition data with a simple image: its buttons in one row."""
+    ids = [b.get("id") for b in data.get("buttons", [])]
+    keys = {i: {"box": [n * 20, 0, 10, 10]} for n, i in enumerate(ids)}
+    view = [0, 0, max(1, len(ids)) * 20, 10]
+    return {**data, "image": {"view": view, "outline": "M0,0H9V9Z", "keys": keys}}
+
+
 class FakeScript:
     def __init__(self, name, actions):
         self.name = name

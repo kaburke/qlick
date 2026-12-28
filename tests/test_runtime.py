@@ -1,7 +1,7 @@
 """Executor, Coordinator, Listener, Configurator and Qlick, with a fake adapter."""
 
 import pytest
-from fakes import FakeAdapter, FakeStore, on, qlick_from, run
+from fakes import FakeAdapter, FakeStore, drawn, on, qlick_from, run
 
 from qlick.websocket_api import payload
 from qlick.configurator import Configurator
@@ -14,14 +14,14 @@ from qlick.persistence import Persistence
 from qlick.qlick_remote import QlickRemote
 from qlick.tracker import DeviceTracker
 
-DEFINITION = parse_definition(
+DEFINITION = parse_definition(drawn(
     {
         "id": "tiny",
         "name": "Tiny remote",
         "groups": [{"id": "g", "label": "Group"}],
         "buttons": [{"id": b, "label": b.upper(), "group": "g"} for b in ("a", "b", "c")],
     }
-)
+))
 
 GOOD = [{"action": "light.turn_on"}]
 

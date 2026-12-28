@@ -4,7 +4,7 @@ import sys
 import types
 from types import SimpleNamespace
 
-from fakes import FakeAdapter, FakeStore, on, qlick_from, run
+from fakes import FakeAdapter, FakeStore, drawn, on, qlick_from, run
 
 from qlick.websocket_api import payload
 from qlick.definition import parse_definition
@@ -16,10 +16,10 @@ from qlick.tracker import DeviceTracker
 from qlick.coordinator import Coordinator
 from qlick.executor import Executor
 
-DEFINITION = parse_definition(
+DEFINITION = parse_definition(drawn(
     {"id": "tiny", "name": "Tiny", "groups": [{"id": "g", "label": "G"}],
      "buttons": [{"id": "a", "label": "A", "group": "g"}, {"id": "b", "label": "B", "group": "g"}]}
-)
+))
 
 
 def change(old, new, platform="state"):

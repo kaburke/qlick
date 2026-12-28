@@ -1,9 +1,10 @@
 """RemoteDefinition, QlickRemote and Persistence: plain data and rules, no I/O."""
 
+import json
 from pathlib import Path
 
 import pytest
-from fakes import FakeStore, on, run
+from fakes import FakeStore, drawn, on, run
 
 from qlick.const import GLOBAL
 from qlick.definition import load_definition, load_definitions, parse_definition
@@ -11,7 +12,7 @@ from qlick.errors import ConfigError
 from qlick.persistence import Persistence, migrate
 from qlick.qlick_remote import QlickRemote
 
-EMPTY = QlickRemote("r1", parse_definition({"id": "e", "name": "E", "groups": [], "buttons": []})).to_saved()
+EMPTY = QlickRemote("r1", parse_definition(drawn({"id": "e", "name": "E", "groups": [], "buttons": []}))).to_saved()
 
 REMOTES = Path(__file__).resolve().parent.parent / "custom_components" / "qlick" / "remotes"
 
@@ -27,7 +28,7 @@ def definition_data(**changes):
         ],
     }
     data.update(changes)
-    return data
+    return {**drawn(data), **changes}
 
 
 def tiny():
@@ -47,6 +48,47 @@ def test_the_harmony_one_definition_loads():
 def test_all_bundled_definitions_load_and_have_unique_ids():
     found = load_definitions(REMOTES)
     assert "harmony_one" in found
+
+
+def test_a_definition_file_is_named_after_its_id(tmp_path):
+    (tmp_path / "other.json").write_text(json.dumps(definition_data()))
+    with pytest.raises(ValueError, match="not the name of the file"):
+        load_definitions(tmp_path)
+
+
+def test_the_image_of_the_harmony_one():
+    image = load_definition(REMOTES / "harmony_one.json").image
+    assert len(image.keys) == 40
+    assert image.own_buttons.label == "Touchscreen"
+    boxes = [k.box for k in image.keys]
+    # No key lies over another one or over the touchscreen.
+    for i, a in enumerate([*boxes, image.own_buttons.box]):
+        for b in boxes[:i]:
+            assert (a.x + a.width <= b.x or b.x + b.width <= a.x
+                    or a.y + a.height <= b.y or b.y + b.height <= a.y), (a, b)
+
+
+def image_data(**changes):
+    return {**definition_data()["image"], **changes}
+
+
+@pytest.mark.parametrize(("image", "message"), [
+    (None, "something wrong with the image"),
+    (image_data(view=[0, 0, 40]), "four numbers"),
+    (image_data(view=[0, 0, 40, 0]), "a width and a height"),
+    (image_data(outline=None), "no 'outline'"),
+    (image_data(keys={"a": {"box": [0, 0, 5, 5]}}), "differ: b"),
+    (image_data(keys={"a": {}, "b": {}, "c": {}}), "differ: c"),
+    (image_data(keys={"a": {"box": [0, 0, 5, 5]}, "b": 5}), "something wrong with the key of button b"),
+    (image_data(keys={"a": {"box": [0, 0, 5, 5]}, "b": {"box": [39, 0, 5, 5]}}), "not inside the image"),
+    (image_data(keys={"a": {"box": [0, 0, 5, 5], "text": "A", "icon": "M0,0"}, "b": {}}), "a text and an icon"),
+    (image_data(keys={"a": {"box": [0, 0, 5, 5], "path": 5}, "b": {}}), "'path' of the key of button a"),
+    (image_data(own_buttons={"box": [0, 0, 5, 5]}), "needs a label"),
+    (image_data(own_buttons={"label": "Screen", "box": [0, 0, 99, 5]}), "not inside the image"),
+])
+def test_a_wrong_image_is_refused(image, message):
+    with pytest.raises(ValueError, match=message):
+        parse_definition(definition_data(image=image))
 
 
 def test_a_definition_is_immutable():
