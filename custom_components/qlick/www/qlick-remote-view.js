@@ -25,8 +25,8 @@ const NORMAL_TOUCH = 43;
 // The buttons that the user added, in pixels, because they have no size of their own.
 const OWN = { height: 42, gap: 7, padding: 6 };
 
-// The light around the keys, by how strong it is: how much of it there is, and how far it goes
-// beyond a key.
+// The light around the keys and the user's own buttons, by how strong it is: how much of it
+// there is, and how wide the line around a key is that is blurred.
 const GLOW = { none: [0, 0], soft: [0.35, 2], medium: [0.65, 3], strong: [1, 5] };
 const BLUR = 3.2;
 
@@ -59,21 +59,26 @@ const CARD_STYLE = `
   .screen, .below { display: grid; box-sizing: border-box; }
   .screen { position: absolute; background: #050506; border-radius: 9px; box-shadow: 0 0 0 1px #44464b; }
   .below { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px 0 0; }
-  .own { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; padding: 2px 4px; border: 1px solid; border-radius: 8px;
-    font: inherit; font-size: 12px; line-height: 1.15; overflow: hidden; overflow-wrap: anywhere; cursor: pointer;
+  .own { display: flex; align-items: center; justify-content: center; gap: 6px; position: relative; min-width: 0; padding: 2px 4px; border: 1px solid; border-radius: 8px;
+    font: inherit; font-size: 12px; line-height: 1.15; overflow-wrap: anywhere; cursor: pointer;
     touch-action: manipulation; -webkit-tap-highlight-color: transparent; --mdc-icon-size: 20px; }
   .own ha-icon { flex: none; display: flex; }
+  .own span { max-height: 100%; overflow: hidden; }
+  /* The same glow as around the keys: half of the line is outside the key, and a shadow's blur
+     is twice the deviation. Behind all buttons, so that no button is lit by the one beside it. */
+  .screen, .below { isolation: isolate; }
+  .own::before { content: ""; position: absolute; inset: -1px; z-index: -1; border-radius: inherit; --size: calc(var(--part) * var(--unit));
+    box-shadow: 0 0 calc(${2 * BLUR} * var(--size)) calc(var(--glow-width) / 2 * var(--size)) var(--light); }
   /* Two columns are too narrow for an icon beside a name. */
   .two .own { flex-direction: column; gap: 1px; padding: 1px 2px; font-size: 11px; line-height: 1.05; --mdc-icon-size: 16px; }
   .two .own ha-icon + span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .below .own { min-height: 48px; font-size: 14px; }
-  :host([data-look="edge"]) .own { border-color: color-mix(in srgb, var(--glow) 75%, transparent); color: #fff; text-shadow: 0 0 6px var(--glow);
+  :host([data-look="edge"]) .own { border-color: color-mix(in srgb, var(--glow) 75%, transparent); color: #fff; text-shadow: 0 0 6px var(--light);
     background: radial-gradient(ellipse, color-mix(in srgb, var(--glow) 26%, #1b1c1f), #141518 90%);
-    box-shadow: 0 0 7px color-mix(in srgb, var(--glow) 55%, transparent), inset 0 0 8px color-mix(in srgb, var(--glow) 22%, transparent); }
-  :host([data-look="edge"]) .own ha-icon { color: color-mix(in srgb, var(--glow) 70%, #fff); filter: drop-shadow(0 0 3px var(--glow)); }
+    box-shadow: inset 0 0 8px color-mix(in srgb, var(--light) 34%, transparent); }
+  :host([data-look="edge"]) .own ha-icon { color: color-mix(in srgb, var(--glow) 70%, #fff); filter: drop-shadow(0 0 3px var(--light)); }
   :host([data-look="surface"]) .own { border-color: transparent; color: #15161a; font-weight: 500;
-    background: radial-gradient(ellipse at 50% 35%, color-mix(in srgb, var(--glow) 25%, #fff), color-mix(in srgb, var(--glow) 60%, #d9dbe0)) border-box;
-    box-shadow: 0 0 8px color-mix(in srgb, var(--glow) 60%, transparent); }
+    background: radial-gradient(ellipse at 50% 35%, color-mix(in srgb, var(--glow) 25%, #fff), color-mix(in srgb, var(--glow) 60%, #d9dbe0)) border-box; }
   .own:focus-visible, .page:focus-visible { outline: 2px solid #18b4e0; }
   :host([data-look]) .own.lit, :host([data-look]) .own.lit ha-icon { background: #009ac7; color: #fff; }
   .page, .pages { position: absolute; color: #c4c4c8; font: inherit; }
@@ -274,7 +279,7 @@ export class RemoteView {
     this._scale = 1;
     this._holding = null; // the button that is held: { start, stop, id }
     this._wasHeld = false; // so that the click at the end of holding is not a tap
-    this.element = html("div", { class: "remoteview" });
+    this.element = html("div", { class: "remoteview", style: `--part: ${this._typical / 28}` });
     this._root = this.element.attachShadow({ mode: "open" });
     this._draw();
   }
@@ -302,7 +307,7 @@ export class RemoteView {
   set scale(scale) {
     this._scale = scale;
     Object.assign(this._stage.style, { width: `${this._image.view[2] * scale}px`, height: `${this._height * scale}px` });
-    this._stage.style.setProperty("--unit", `${scale}px`);
+    this.element.style.setProperty("--unit", `${scale}px`);
     this._drawOwn();
   }
 
@@ -313,8 +318,9 @@ export class RemoteView {
   // "surface".
   set light({ color, glow, look }) {
     const [opacity, width] = GLOW[glow];
+    const faded = `color-mix(in srgb, ${color} ${100 * opacity}%, transparent)`;
     Object.assign(this.element.dataset, { glow, look });
-    for (const [name, value] of Object.entries({ "--glow": color, "--glow-opacity": opacity, "--glow-width": width })) this.element.style.setProperty(name, value);
+    for (const [name, value] of Object.entries({ "--glow": color, "--light": faded, "--glow-opacity": opacity, "--glow-width": width })) this.element.style.setProperty(name, value);
   }
 
   // The user's own buttons, [{ id, name, icon }], in order. The icon is optional. For the
@@ -408,7 +414,7 @@ export class RemoteView {
     this._height = view[3] - shift;
     const gradient = (id, down, stops) => svg("linearGradient", { id, ...(down ? { x2: 0, y2: 1 } : {}) },
       stops.map(([offset, color]) => svg("stop", { offset, "stop-color": color })));
-    return svg("svg", { viewBox: [left, top, width, this._height].join(" "), style: `--part: ${this._typical / 28}` },
+    return svg("svg", { viewBox: [left, top, width, this._height].join(" ") },
       svg("defs", {}, gradient("key", true, [[0, "#56585e"], [1, "#2e3034"]]),
         gradient("body", false, [[0, "#0c0c0d"], [0.18, "#2b2c2f"], [0.82, "#202124"], [1, "#0c0c0d"]]),
         svg("filter", { id: "blur", filterUnits: "userSpaceOnUse", x: left, y: top, width, height: view[3] }, svg("feGaussianBlur", { stdDeviation: (BLUR * this._typical) / 28 })),

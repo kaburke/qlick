@@ -195,6 +195,28 @@ const WIDE = {
   await q(() => document.body.style.setProperty("--deep-purple-color", "rgb(1, 2, 3)"));
   await settings({ glow_color: "deep-purple" });
   check("a color of Home Assistant's own can be chosen by name", (await light()).glow === "rgb(1, 2, 3) 0.65", (await light()).glow);
+  // The glow of a key, from the image, and of an own button, from its shadow, in pixels.
+  const glows = () => card.locator(".remoteview").evaluate((e) => {
+    const root = e.shadowRoot, image = root.querySelector(".stage svg");
+    const scale = image.getBoundingClientRect().width / image.viewBox.baseVal.width;
+    const { strokeWidth, opacity } = getComputedStyle(root.querySelector(".glow"));
+    const key = [2 * root.querySelector("feGaussianBlur").stdDeviationX.baseVal * scale, (Number(strokeWidth.match(/[\d.]+/)[0]) / 2) * scale, Number(opacity)];
+    const shadow = getComputedStyle(root.querySelector(".own"), "::before").boxShadow;
+    const [, , blur, spread] = shadow.match(/-?[\d.]+px/g).map(parseFloat);
+    return { key, own: [blur, spread, Number(shadow.match(/\/ ([\d.]+)/)?.[1] ?? shadow.match(/rgba\(.*, ([\d.]+)\)/)?.[1] ?? 1)], shadow };
+  });
+  const alike = ({ key: a, own: b }) => a.every((v, i) => Math.abs(v - b[i]) < 0.05);
+  const seen = [];
+  for (const own_button_look of ["edge", "surface"]) {
+    for (const glow_strength of ["none", "soft", "medium", "strong"]) {
+      await settings({ glow_strength, own_button_look });
+      seen.push(await glows());
+    }
+  }
+  await card.locator("ha-icon-button").nth(0).dispatchEvent("click"); await wait(50);
+  seen.push(await glows());
+  await card.locator("ha-icon-button").nth(1).dispatchEvent("click"); await wait(50);
+  check("an own button has the same glow as the keys, in every strength, look and size", seen.every(alike) && new Set(seen.slice(0, 4).map((s) => s.shadow)).size === 4 && seen[8].own[0] < seen[7].own[0], JSON.stringify(seen.filter((s) => !alike(s))));
   await settings({ glow_strength: "none" });
   check("there can be no glow", (await light()).glow === "none");
   await card.locator(".own").first().click();
