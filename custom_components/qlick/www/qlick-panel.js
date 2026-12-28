@@ -139,7 +139,6 @@ const STYLE = `
   .banner.link:hover, .banner.link:focus-visible { background: var(--secondary-background-color); outline: none; }
   .banner { margin-bottom: 12px; padding: 8px 12px; border-radius: 8px;
     border: 1px solid var(--error-color, #db4437); font-size: 0.9em; overflow-wrap: anywhere; }
-  .banner.done { border-color: var(--primary-color); }
   .empty { padding: 24px 0; }
   a { color: var(--primary-color); }
   .import { margin-bottom: 16px; }
@@ -283,8 +282,30 @@ class QlickPanel extends HTMLElement {
     return err?.message || err?.code || JSON.stringify(err);
   }
 
-  _canLeave() {
-    return !this._dirty() || window.confirm("You have unsaved changes. Discard them?");
+  // Ask with Home Assistant's own dialog. The page goes on while it is open, so whoever asks
+  // waits for the answer, and then looks again at what may have changed. A second question
+  // meanwhile, such as from a double click, counts as a no.
+  async _ask({ title, text, yes, no, destructive = false }) {
+    if (this._asking) return false;
+    this._asking = true;
+    try {
+      const { showConfirmationDialog } = await this._cardHelpers();
+      return !!(await showConfirmationDialog(this, { title, text, confirmText: yes, dismissText: no, destructive }));
+    } catch (err) {
+      console.warn("Qlick: could not open Home Assistant's dialog", err);
+      return window.confirm(`${title}\n\n${text}`);
+    } finally {
+      this._asking = false;
+    }
+  }
+
+  // Say that something is done, for a few seconds, as Home Assistant does.
+  _toast(message) {
+    this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message }, bubbles: true, composed: true }));
+  }
+
+  async _canLeave() {
+    return !this._dirty() || this._ask({ title: "Unsaved changes", text: "If you leave, your changes are lost.", yes: "Leave", no: "Stay" });
   }
 
   // -- building --------------------------------------------------------------
@@ -360,6 +381,7 @@ class QlickPanel extends HTMLElement {
     for (const el of [e.banner, e.pick, e.tabs, e.problems, e.bar, e.imp, e.sug]) above.observe(el);
     this._addMenuButton();
     await this._ensureEditors();
+    this._cardHelpers().catch(() => {}); // so that the first question opens at once
     this._trigSel = this._makeDraftSelector("Trigger", { trigger: {} }, "triggers");
     this._actSel = this._makeDraftSelector("Action", { action: {} }, "actions");
     e.trigHold.append(this._trigSel);
@@ -393,6 +415,20 @@ class QlickPanel extends HTMLElement {
     await Promise.allSettled(calls.map((call) => Promise.resolve().then(call)));
   }
 
+  // Load one of Home Assistant's own pages, for what comes with it.
+  async _loadPage(component_name) {
+    const resolver = document.createElement("partial-panel-resolver");
+    const routes = resolver._getRoutes?.([{ component_name, url_path: "qlick-preload" }]);
+    await routes?.routes?.["qlick-preload"]?.load?.();
+  }
+
+  // What Home Assistant offers to custom cards. It comes with its dashboards, which are not
+  // loaded yet if this page was opened directly.
+  async _cardHelpers() {
+    if (!window.loadCardHelpers) await this._loadPage("lovelace");
+    return window.loadCardHelpers();
+  }
+
   async _ensureEditors() {
     await this._loadEditorText();
     if (!customElements.get("ha-selector")) {
@@ -409,9 +445,7 @@ class QlickPanel extends HTMLElement {
     if (!customElements.get("ha-selector")) {
       try {
         await customElements.whenDefined("partial-panel-resolver");
-        const resolver = document.createElement("partial-panel-resolver");
-        const routes = resolver.getRoutes?.([{ component_name: "config", url_path: "qlick-preload" }]);
-        await routes?.routes?.["qlick-preload"]?.load?.();
+        await this._loadPage("config");
       } catch (err) {
         console.warn("Qlick: could not preload the editors with the config panel", err);
       }
@@ -517,7 +551,7 @@ class QlickPanel extends HTMLElement {
   async _onPickRemote() {
     const id = this._els.select.value;
     if (id === this._remoteId) return;
-    if (!this._canLeave()) {
+    if (!(await this._canLeave())) {
       this._els.select.value = this._remoteId;
       return;
     }
@@ -537,15 +571,9 @@ class QlickPanel extends HTMLElement {
 
   _setGeneral(text) {
     this._errors.general = text;
-    this._showBanner(text);
-  }
-
-  // Above everything: an error, or that something is done.
-  _showBanner(text, done = false) {
     if (!this._els) return;
     this._els.banner.textContent = text;
     this._els.banner.hidden = !text;
-    this._els.banner.classList.toggle("done", done);
   }
 
   // -- importing triggers from HAIR ---------------------------------------------------
@@ -570,7 +598,7 @@ class QlickPanel extends HTMLElement {
       this._closeImport();
       return;
     }
-    if (!this._canLeave()) return;
+    if (!(await this._canLeave())) return;
     await this._refreshSource();
     if (!this._source.length) return;
     this._imp = { sourceId: this._source[0].id, picks: {}, repeats: {}, message: "", failed: {} };
@@ -750,7 +778,7 @@ class QlickPanel extends HTMLElement {
     if (n === null) return;
     this._closeImport();
     this._setGeneral("");
-    this._showBanner(`Imported ${n} change${n === 1 ? "" : "s"} from HAIR.`, true);
+    this._toast(`Imported ${n} change${n === 1 ? "" : "s"} from HAIR.`);
   }
 
   // -- suggesting actions for the buttons of an activity ------------------------------
@@ -765,7 +793,7 @@ class QlickPanel extends HTMLElement {
       this._closeSuggest();
       return;
     }
-    if (!this._canLeave()) return;
+    if (!(await this._canLeave())) return;
     this._loadDraft();
     this._renderEditorState();
     const scope = this._scope;
@@ -832,13 +860,13 @@ class QlickPanel extends HTMLElement {
 
   async _runSuggest() {
     const sug = this._sug;
-    if (!sug || this._busy || !this._canLeave()) return;
+    if (!sug || this._busy || !(await this._canLeave()) || sug !== this._sug) return;
     const scope = this._scope;
     const n = await this._sendFill(sug, { type: "qlick/suggestions/apply", activity_id: scope }, "Saved", () => this._renderSuggest());
     if (n === null) return;
     this._closeSuggest();
     this._setGeneral("");
-    this._showBanner(`Saved ${n} change${n === 1 ? "" : "s"} for ${this._activityName(scope)}.`, true);
+    this._toast(`Saved ${n} change${n === 1 ? "" : "s"} for ${this._activityName(scope)}.`);
   }
 
   // -- activities ------------------------------------------------------------------
@@ -1082,7 +1110,10 @@ class QlickPanel extends HTMLElement {
     const edit = this._edit;
     const names = edit.draft.buttons.filter((b) => this._hasActions(b)).map((b) => this._label(b));
     const listed = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
-    if (names.length && !window.confirm(`Saving deletes the actions of ${listed}, in every activity. Continue?`)) return;
+    if (names.length) {
+      const go = await this._ask({ title: "Delete actions?", text: `Saving deletes the actions of ${listed}, in every activity.`, yes: "Save", destructive: true });
+      if (!go || this._busy || edit !== this._edit) return;
+    }
     this._busy = true;
     edit.errors = {};
     this._renderSaving();
@@ -1289,16 +1320,16 @@ class QlickPanel extends HTMLElement {
 
   // The new activity, or the copy of this one, is opened. So what is being edited now has to
   // be saved or dropped first.
-  _newActivity(source) {
-    if (!this._canLeave()) return;
+  async _newActivity(source) {
+    if (!(await this._canLeave())) return;
     this._openActivity(this._activityId);
     this._renderAll();
     if (source) this._startNaming("activity", "copy", source.id, `${source.name} (Duplicate)`);
     else this._startNaming("activity");
   }
 
-  _newButton() {
-    if (!this._canLeave()) return;
+  async _newButton() {
+    if (!(await this._canLeave())) return;
     this._loadDraft();
     this._closeImport();
     this._startNaming("button");
@@ -1306,7 +1337,8 @@ class QlickPanel extends HTMLElement {
 
   async _deleteButton(button) {
     if (this._busy) return;
-    if (!window.confirm(`Delete the button "${button.label}", its triggers and what it does?`)) return;
+    if (!(await this._ask({ title: `Delete "${button.label}"?`, text: "This deletes the button, its triggers and what it does.", yes: "Delete", destructive: true }))) return;
+    if (this._busy) return;
     this._busy = true;
     const ok = await this._call({ type: "qlick/button/delete", button: button.id });
     this._busy = false;
@@ -1336,7 +1368,8 @@ class QlickPanel extends HTMLElement {
 
   async _deleteActivity(activity) {
     if (this._busy) return;
-    if (!window.confirm(`Delete the activity "${activity.name}", its actions and the switches to it?`)) return;
+    if (!(await this._ask({ title: `Delete "${activity.name}"?`, text: "This deletes the activity, its actions and the switches to it.", yes: "Delete", destructive: true }))) return;
+    if (this._busy) return;
     this._busy = true;
     const ok = await this._call({ type: "qlick/activity/delete", activity_id: activity.id });
     this._busy = false;
@@ -1373,7 +1406,7 @@ class QlickPanel extends HTMLElement {
     const button = chosen === undefined ? this._button : chosen;
     const target = activity === undefined ? this._activityId : activity;
     const moves = tab !== this._tab || button !== this._button || scope !== this._scope || target !== this._activityId;
-    if (moves && !this._canLeave()) {
+    if (moves && !(await this._canLeave())) {
       this._renderBar();
       return false;
     }

@@ -26,7 +26,17 @@ const check = (name, cond, extra = "") => {
     window.__calls = [];
     window.__answers = { confirm: true };
     window.__dialogs = [];
-    window.confirm = (t) => { window.__dialogs.push(t); return window.__answers.confirm; };
+    window.__params = [];
+    window.loadCardHelpers = async () => ({ showConfirmationDialog: async (el, params) => {
+      window.__dialogs.push(`${params.title} ${params.text}`);
+      window.__params.push([params.confirmText, params.dismissText || "Cancel", params.destructive].join());
+      if (window.__hold) await new Promise((answer) => { window.__answer = answer; });
+      return window.__answers.confirm;
+    } });
+    window.__native = [];
+    window.confirm = (t) => { window.__native.push(t); return false; };
+    window.__toasts = [];
+    window.addEventListener("hass-notification", (ev) => window.__toasts.push(ev.detail.message));
     const mk = (id, name) => ({ id, name, remote: model, activities: [], bindings: {}, mappings: {}, problems: [] });
     const cfgs = { r1: mk("r1", "Lounge"), r2: mk("r2", "Bedroom") };
     cfgs.r1.bindings.vol_up = [{ trigger: "button.pressed" }];
@@ -526,7 +536,7 @@ const check = (name, cond, extra = "") => {
   check("choosing a button with actions doesn't ask, but says that they will be deleted", (await q(`window.__dialogs.length`)) === 0 && (await notes("mute")) === "no trigger|actions will be deleted", await notes("mute"));
   r = await count(); await saveActivity();
   r = { sent: (await count()) - r, d: await q(`window.__dialogs.join()`) };
-  check("Save asks; declining saves nothing and keeps the change", r.sent === 0 && r.d === "Saving deletes the actions of Mute, in every activity. Continue?" && (await shown("music")) === "mute" && (await canSave()), JSON.stringify(r));
+  check("Save asks; declining saves nothing and keeps the change", r.sent === 0 && r.d === "Delete actions? Saving deletes the actions of Mute, in every activity." && (await shown("music")) === "mute" && (await canSave()), JSON.stringify(r));
   await click(".revertactivity"); await q(`window.__dialogs.length = 0`);
   await state(`(c) => { c.r2.repeating = ["play"]; }`); await remote("r1"); await remote("r2");
   await assign("music", "play");
@@ -537,7 +547,7 @@ const check = (name, cond, extra = "") => {
   await q(`window.__answers.confirm = true`);
   await assign("music", "stop"); await assign("music", "pause"); await saveActivity();
   r = await q(`window.__dialogs.join("|")`);
-  check("it asks once for all of them, and saves", /^Saving deletes the actions of \w+ and \w+, in every activity. Continue\?$/.test(r) && (await notes("stop")) === "no trigger" && !(await canSave()), r);
+  check("it asks once for all of them, and saves", /^Delete actions\? Saving deletes the actions of \w+ and \w+, in every activity\.$/.test(r) && (await notes("stop")) === "no trigger" && !(await canSave()), r);
   await state(`(c) => { for (const b of ["stop", "pause"]) delete c.r2.mappings[b]; }`); await remote("r1"); await remote("r2");
   await assign("music", "play");
   await click(".detail .remove");
@@ -618,7 +628,7 @@ const check = (name, cond, extra = "") => {
   r = await fills(".suggest");
   check("a refused one stays, with the reason, and what is saved is now kept", (await text(".suggest .error")).startsWith("Saved 2. 1 could not") && (await text(".suggest .frow .error")) === "not a valid action" && r.includes("Volume up: Keep existing|Volume down: Keep existing") && r.includes("Stop: Stop") && (await text(".suggest .go")) === "Save 1 change", r);
   await choose(row("stop"), ""); await choose(row("play"), "mp.box/play"); await click(".suggest .go", 100);
-  check("when all are saved, the box closes and says so", !(await visible(".suggest")) && (await text(".banner.done")) === "Saved 1 change for Watch TV.", await text(".banner"));
+  check("when all are saved, the box closes and says so", !(await visible(".suggest")) && (await q(`window.__toasts.at(-1)`)) === "Saved 1 change for Watch TV." && !(await visible(".banner")), await q(`window.__toasts.join()`));
   await click(".suggestbtn", 100); await choose(group("volch"), "amp"); before = await count(); await click(".suggest .cancel");
   check("Cancel closes it and saves nothing", !(await visible(".suggest")) && (await count()) === before);
   await click(".suggestbtn", 100); await choose(group("volch"), "amp"); await choose(row("mute"), "@remove"); await click(".suggest .go", 100);
@@ -759,7 +769,7 @@ const check = (name, cond, extra = "") => {
   await click(".bar .importbtn", 150); await choose('.import select[data-button="num_5"]', "@remove");
   check("None marks a row to remove its trigger", (await changing(".import")) === "5" && (await text(".import button.go")) === "Import 1 change", await changing(".import"));
   await click(".import button.go", 150); r = await state(`(c) => JSON.stringify(Object.keys(c.r2.bindings))`);
-  check("and removes it", !(await visible(".import")) && r === '["play"]' && (await text(".banner.done")) === "Imported 1 change from HAIR.", r + await text(".banner"));
+  check("and removes it", !(await visible(".import")) && r === '["play"]' && (await q(`window.__toasts.at(-1)`)) === "Imported 1 change from HAIR.", r + await q(`window.__toasts.join()`));
 
   // which buttons repeat while held
   await q(`(() => { const c = window.__cfgs.r2; for (const b of c.remote.buttons) b.repeats = b.id === "vol_up" || b.id === "vol_down"; c.mappings.up = { switch: null }; })()`);
@@ -787,6 +797,20 @@ const check = (name, cond, extra = "") => {
 
   r = await q(`(() => { try { return localStorage.getItem("qlick.lastRemote"); } catch (e) { return "unavailable"; } })()`);
   check("the chosen remote is remembered (or storage is unavailable without a crash)", r === "r2" || r === "unavailable", String(r));
+
+  // ---- the questions ----
+  await tab("actions"); await pick("clear"); await fire("actions", [{ action: "x.y" }]);
+  await q(`window.__params.length = 0; window.__dialogs.length = 0; window.__hold = true; window.__answers.confirm = true`);
+  await tab("triggers"); await remote("r1");
+  r = await q(`({ tab: ${root}.querySelector('[aria-selected="true"]').dataset.tab, remote: ${root}.querySelector("#remote").value, asked: window.__dialogs.length, how: window.__params.join() })`);
+  check("nothing happens until the answer, and a second question meanwhile is a no", r.tab === "actions" && r.remote === "r2" && r.asked === 1 && r.how === "Leave,Stay,false" && (await value("actions")).includes("x.y"), JSON.stringify(r));
+  await q(`window.__hold = false; window.__answer()`); await wait(80);
+  check("Leave drops the changes and goes on", (await q(`${root}.querySelector('[aria-selected="true"]').dataset.tab`)) === "triggers" && !(await canSaveButton()));
+  r = await q(`window.__native.length`);
+  await tab("actions"); await fire("actions", [{ action: "x.y" }]);
+  await q(`window.__helpers = window.loadCardHelpers; window.loadCardHelpers = undefined`); await tab("triggers");
+  check("without Home Assistant's dialog it asks with the browser's", r === 0 && (await q(`window.__native.join()`)).startsWith("Unsaved changes") && (await value("actions")).includes("x.y"), String(r));
+  await q(`window.loadCardHelpers = window.__helpers`); await revert();
 
   // The sidebar icon script: loaded in a fresh page, as Home Assistant loads it on every page.
   const ICON = fs.readFileSync(path.join(ROOT, "www", "qlick-icon.js"), "utf8");
