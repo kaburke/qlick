@@ -21,6 +21,8 @@ In the panel, choose a remote. It has three tabs:
 - **Actions**: what each button runs, for the activity chosen in **Actions for**, or for **Global (except Off)**.
 - **Triggers**: what counts as each button being pressed. It is the same in every activity. This is also where you add buttons of your own.
 
+In the last two, choose a button on the image of the remote. Its colour says what is set, and what the marks mean is beside the image. **Show list** shows the buttons in a list instead.
+
 What you edit is not saved until you press Save. In the **Activities** tab, one Save covers everything about the open activity: its buttons, devices and actions. The activity is outlined while it has unsaved changes. Adding, renaming, duplicating, reordering or deleting an activity happens at once, and so does adding, renaming or deleting a button. Whatever Home Assistant or Qlick refuses is reported next to it and stays unsaved. If a saved trigger or action stops being valid later (for example a deleted entity), the panel flags it (see "Problems shown in the panel") and the rest keeps working.
 
 Actions run with these variables: `trigger` (from the trigger that fired), `qlick_remote`, `qlick_button`, `qlick_source`.
@@ -37,13 +39,13 @@ Check what you get: a button entity called "Play-Pause" is suggested for both Pl
 
 ## Your own buttons
 
-If your remote has buttons that Qlick doesn't list, such as the soft buttons on a touchscreen, add them with **New button** in the **Triggers** tab. They are listed under **Added buttons** and work like any other button. Each name can be used once per remote. You can rename or delete the buttons you added, with the **⋮** menu beside each one, but not the ones that come with the remote model. Deleting a button deletes its triggers and what it does.
+If your remote has buttons that Qlick doesn't list, such as the soft buttons on a touchscreen, add them with **New button** in the **Triggers** tab. They are listed under **Added buttons** and work like any other button. Each name can be used once per remote. You can rename or delete the buttons you added, with the **⋮** menu beside each one, but not the ones that come with the remote model. Drag one by its handle to change the order, which is also their order on the [remote card](#the-remote-card). Deleting a button deletes its triggers and what it does.
 
 ## Activities
 
 Create activities in the **Activities** tab, and choose the buttons that start each one. A switch button does the same in every activity and in Off, and runs no actions. Making a button a switch button deletes its actions when you save, so the panel says so beside the button and asks before it saves.
 
-Each activity in the list has a **⋮** menu to rename, duplicate or delete it. A duplicate has the same devices, "When it starts" and "When it ends" actions, and button actions, and you can change it without changing the original. No button switches to it until you choose one. Drag an activity by its handle to change the order.
+Each activity in the list has a **⋮** menu to rename, duplicate or delete it. A duplicate has the same devices, "When it starts" and "When it ends" actions, and button actions, and you can change it without changing the original. No button switches to it until you choose one. Drag an activity by its handle to change the order. An activity can have an icon, which the panel shows on the buttons that switch to it.
 
 Any other button runs the action set for the current activity, or else its global one.
 
@@ -126,6 +128,20 @@ The entity is on from the moment an activity starts, and off when the switch to 
 
 The current activity is kept through a restart, a crash or a power cut.
 
+## The remote card
+
+The remote card puts a remote on a dashboard, to use like the real one. Edit the dashboard, press **Add card**, search for **Qlick remote** and choose the remote. If it isn't there right after installing or updating Qlick, reload the page.
+
+- **Tap a button** to do what the button on the remote does. A tap just beside a button counts for it too.
+- **Hold a volume, channel, page or arrow button** to repeat it. Each repeat waits until the last one is done.
+- **The line above the remote** shows the current activity, Off, or Switching… while a switch is running.
+- **The magnifying glasses** make the remote smaller or larger. The size is remembered on the device you use.
+- **Your own buttons** are on the remote's touchscreen, in the order they have in Qlick. If there are too many, the arrows beside it turn the pages. Without any, the touchscreen is left out.
+
+To start an activity from the card, tap the button that switches to it. If the remote has no button to spare, add one of your own and choose it for the activity. It needs no trigger to work on the card.
+
+Everyone who can open the dashboard can use the card, not only administrators.
+
 ## Importing triggers from HAIR
 
 If HAIR is installed, an **Import triggers from HAIR** button appears in the **Triggers** tab. Name your HAIR triggers like Qlick's buttons ("Play", "Volume up", "5" or "Five"). Choose the HAIR remote and Qlick matches triggers to buttons by name. Buttons you added yourself are matched too. A button that already has a trigger starts at **Keep existing**; choose another trigger to replace what it has, or **None** to remove it. Correct any match, then import. Each import saves ordinary triggers, like any you set by hand. Qlick reads HAIR's entities from Home Assistant's registries and never changes anything in HAIR.
@@ -164,7 +180,7 @@ Add a JSON file to `custom_components/qlick/remotes/` with `id`, `name`, `groups
 
 ## Tests
 
-`python -m pytest tests` (Python, with stand-ins for Home Assistant) and `node tests/test_panel.js` (the panel in headless Chromium with a fake backend and fake editors). Neither runs inside a real Home Assistant.
+`python -m pytest tests` (Python, with stand-ins for Home Assistant) and `node tests/test_panel.js`, `node tests/test_panel_image.js` and `node tests/test_card.js` (the panel and the remote card in headless Chromium with a fake backend and fake editors). None of them run inside a real Home Assistant.
 
 ## Status
 

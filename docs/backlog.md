@@ -112,18 +112,18 @@ You see your remote as an image, set it up by clicking buttons, and tap the imag
 
 | # | Story | Feature List | Status |
 | --- | --- | --- | --- |
-| S13 | The Harmony One has an image and a list of button positions, built by hand. | 8 | Not started |
-| S14 | A remote card shows the image and the current activity, or “Switching...” during a switch, and tapping a button runs its mapped action. | 4 | Not started |
-| S15 | The setup panel lets me click a button on the image and edit its trigger, action and scope. | 3.2, 3.3 | Not started |
-| S17 | Buttons that have a mapping are marked on the image. | 3.3 | Not started |
-| S18 | I can switch activity from the remote card. | 4 | Not started |
-| S59 | I can give each activity an icon. | 3.1 | Not started |
-| S19 | A button briefly shows feedback when it fires. | 4 | Not started |
-| S64 | I can reorder a remote’s own buttons. | 3.2 | Not started |
-| S65 | I can switch between the image and the list of buttons in the setup panel. | 3.2 | Not started |
-| S66 | My own buttons are on the remote card, in the order I gave them. | 4, 8 | Not started |
-| S67 | I can use the remote card comfortably on a phone, and make the remote larger or smaller. | 4 | Not started |
-| S68 | I can hold a button such as volume on the remote card, and it repeats. | 4 | Not started |
+| S13 | The Harmony One has an image and a list of button positions, built by hand. | 8 | Needs testing |
+| S14 | A remote card shows the image and the current activity, or “Switching...” during a switch, and tapping a button runs its mapped action. | 4 | Needs testing |
+| S15 | The setup panel lets me click a button on the image and edit its trigger, action and scope. | 3.2, 3.3 | Needs testing |
+| S17 | Buttons that have a mapping are marked on the image. | 3.3 | Needs testing |
+| S18 | I can switch activity from the remote card. | 4 | Needs testing |
+| S59 | I can give each activity an icon. | 3.1 | Needs testing |
+| S19 | A button briefly shows feedback when it fires. | 4 | Needs testing |
+| S64 | I can reorder a remote’s own buttons. | 3.2 | Needs testing |
+| S65 | I can switch between the image and the list of buttons in the setup panel. | 3.2 | Needs testing |
+| S66 | My own buttons are on the remote card, in the order I gave them. | 4, 8 | Needs testing |
+| S67 | I can use the remote card comfortably on a phone, and make the remote larger or smaller. | 4 | Needs testing |
+| S68 | I can hold a button such as volume on the remote card, and it repeats. | 4 | Needs testing |
 
 ## Later, not yet scheduled
 
