@@ -32,7 +32,7 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 - Add a remote from Home Assistant’s device settings: choose a supported remote model, give the remote a name, and optionally an area. The remote then appears as a device.
 - Rename or delete a remote in the same place. Deleting a remote removes its configuration.
 - One setup panel, opened from Home Assistant’s sidebar, configures the activities, actions and triggers of every remote.
-- Import triggers from a HAIR remote, as a one-time fill, not a link.
+- Import triggers from a HAIR remote, as a one-time fill, not a link. A button can be set to repeat while it is held.
 - A change is checked when I save it. One that is refused changes nothing.
 - Whatever in a remote’s setup isn’t working is reported in the panel, with what it concerns.
 - Add, rename and delete a remote’s own buttons, for buttons that aren’t in its definition.
@@ -148,7 +148,7 @@ Reloading, disabling or deleting the remote in Home Assistant cancels a running 
 
 - Dependence on other activity or remote integrations.
 - Built-in knowledge of specific device brands: devices are turned on and off through their Home Assistant entities.
-- Separate triggers for hold and double-press. For now, a button press is a button press.
+- A different action for holding or double-pressing a button. Holding a button can only repeat its action.
 - Remembering per-activity state, such as the last volume, for now.
 - Identifying raw IR signals. IR remotes use a separate integration such as HAIR to turn signals into triggers. Any source that produces a Home Assistant trigger works.
 - Sharing one mapping between several remotes.
