@@ -611,6 +611,10 @@ const check = (name, cond, extra = "") => {
   check("what the editor writes into its own list is not an edit", (await q(`window.__dialogs.length`)) === r && !(await marked()));
   await fire("actions", [{ action: "s.vol_up", x: 1 }]);
   check("what it reports is", (await canSaveButton()) && (await marked()));
+  await q(`window.__told = []; document.addEventListener("hass-notification", (ev) => window.__told.push(ev.detail.message))`);
+  for (const detail of [{ message: "Successfully deleted", action: { text: "Undo" } }, { message: "Copied" }])
+    await q(`${editorOf("actions")}.dispatchEvent(new CustomEvent("hass-notification", { detail: ${JSON.stringify(detail)}, bubbles: true, composed: true }))`);
+  check("the editor's message about a delete is not shown, and others are", (await q(`window.__told.join()`)) === "Copied");
   await save(); await writeInto(editorOf("actions")); await pick("vol_down");
   check("nor is it an edit after a Save", (await q(`window.__dialogs.length`)) === r);
   const phaseEditor = `${panel("startup")}.querySelector("ha-selector")`;

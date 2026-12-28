@@ -432,6 +432,12 @@ class QlickPanel extends HTMLElement {
       el.value = value;
       onValue(copy(value));
     });
+    // After a delete, Home Assistant's editors say "Successfully deleted", with an Undo that
+    // the page around them has to carry out. Here nothing is deleted until Save, and Revert
+    // brings it back. Their other messages, such as errors, have no such button.
+    el.addEventListener("hass-notification", (ev) => {
+      if (ev.detail?.action) ev.stopPropagation();
+    });
     return el;
   }
 
