@@ -121,7 +121,7 @@ def test_a_hair_button_is_pressed_by_its_signal_and_repeats_with_its_button_too(
     assert got.repeat == (PRESSED, {
         "trigger": "button.held",
         "target": {"entity_id": "event.held"},
-        "options": {"interval": {"milliseconds": 300}},
+        "options": {"interval": {"milliseconds": 50}},
     })
 
 
@@ -277,3 +277,20 @@ def test_a_command_about_an_unknown_source_remote_is_an_error():
     run(websocket_api.ws_import_propose(hass, conn, {"id": 2, "remote_id": "r1", "source_id": "nope"}))
     run(websocket_api.ws_import_apply(hass, conn, {"id": 3, "remote_id": "r1", "source_id": "nope", "picks": {}}))
     assert conn.errors == ["invalid_config", "invalid_config"]
+
+
+def test_a_switch_button_that_repeats_is_a_problem():
+    q, _ = make()
+    r, c = q.remote("r1"), q.configurator
+
+    def problems():
+        return [(p["where"], p["category"]) for p in q.health_check.problems(r)]
+
+    held = {"trigger": "button.held", "target": {"entity_id": "event.x"}, "options": {"interval": {"milliseconds": 50}}}
+    run(c.set_binding(r, "up", [{"trigger": "press"}, held]))
+    assert problems() == []
+    run(c.set_switch(r, "up", None))
+    assert problems() == [("bindings.up", "repeats")]
+    for harmless in ({**held, "enabled": False}, {**held, "options": {}}, {"trigger": "press"}):
+        run(c.set_binding(r, "up", [harmless]))
+        assert problems() == []

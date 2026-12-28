@@ -130,9 +130,9 @@ The current activity is kept through a restart, a crash or a power cut.
 
 If HAIR is installed, an **Import triggers from HAIR** button appears in the **Triggers** tab. Name your HAIR triggers like Qlick's buttons ("Play", "Volume up", "5" or "Five"). Choose the HAIR remote and Qlick matches triggers to buttons by name. Buttons you added yourself are matched too. A button that already has a trigger starts at **Keep existing**; choose another trigger to replace what it has, or **None** to remove it. Correct any match, then import. Each import saves ordinary triggers, like any you set by hand. Qlick reads HAIR's entities from Home Assistant's registries and never changes anything in HAIR.
 
-A button with **Repeat while held** ticked runs its actions again and again until you let it go. It starts ticked for the volume, channel, page and arrow buttons. The choice is there once a HAIR trigger is chosen, but not for a button that switches activity. For a button that already has triggers, choose its HAIR trigger again to get it. It needs HAIR 1.6.0 or newer. With some remotes and receivers, HAIR only hears that a button was held when you let it go, so it can't repeat; HAIR's documentation describes a hold receiver for those.
+A button with **Repeat while held** ticked runs its actions again and again until you let it go. It starts ticked for the volume, channel, page and arrow buttons. The choice is there once a HAIR trigger is chosen. Don't tick it for a switch button: holding that could start its activity again and again. For a button that already has triggers, choose its HAIR trigger again to get it. It needs HAIR 1.6.0 or newer. With some remotes and receivers, HAIR only hears that a button was held when you let it go, so it can't repeat; HAIR's documentation describes a hold receiver for those.
 
-The triggers that an import sets are a state trigger on the HAIR trigger's `<name> - Signal` event entity, and for a button that repeats also a "Button held" trigger on its `<name> - Button` entity, with an interval of 300 milliseconds. You can change them in the **Triggers** tab.
+The triggers that an import sets are a state trigger on the HAIR trigger's `<name> - Signal` event entity, and for a button that repeats also a "Button held" trigger on its `<name> - Button` entity, with an interval of 50 milliseconds. You can change them in the **Triggers** tab. Repeats run one after the other, so if an action takes longer than the interval, the rest still run after you let go. Then choose a longer interval.
 
 ## What counts as a press
 
@@ -147,6 +147,7 @@ When something is wrong, the panel lists one line per button and category at the
 | missing entity / device / area / floor / label in trigger or action | Home Assistant accepted the configuration, but something it refers to is not there. It is a warning: the button is still active, but it will not do what you meant. |
 | bad trigger / bad action | Home Assistant refuses the saved configuration when Qlick starts, so it is not active. |
 | not on this remote | The button is not in the remote's definition file, so it is not active. |
+| repeats while held, but it is a switch button | The button has a "Button held" trigger with an interval, so holding it can start its activity again and again. Remove that trigger, or its interval. |
 
 What Qlick checks is what Home Assistant itself reports that a trigger or action refers to (the same lists it uses for scripts), looked up in the state machine and the device, area, floor and label registries. An entity is missing when it has no state, which is the case when it is deleted or disabled; an entity that is unavailable still has a state and is not flagged. Templates are not checked.
 

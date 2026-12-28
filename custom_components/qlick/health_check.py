@@ -3,8 +3,8 @@
 A query service. It is read-only and holds no state: it reports, and never changes or
 refuses anything. Checking a change before it is saved is the Configurator's job.
 
-It merges two sources: what the Configurator could not make live at startup, and what
-the live triggers and scripts refer to that is not there any more.
+It merges what the Configurator could not make live at startup, what the live triggers
+and scripts refer to that is not there any more, and settings that don't go together.
 """
 
 from __future__ import annotations
@@ -16,6 +16,16 @@ from .executor import Executor, owner_for, phase_owner_for
 from .listener import Listener
 from .problems import make_problem
 from .qlick_remote import QlickRemote
+
+
+def repeats(trigger: Any) -> bool:
+    """Whether a trigger is a "Button held" that repeats. No other kind says that it does."""
+    return (
+        isinstance(trigger, dict)
+        and trigger.get("trigger") == "button.held"
+        and trigger.get("enabled") is not False
+        and bool((trigger.get("options") or {}).get("interval"))
+    )
 
 
 class ReferenceAdapter(Protocol):
@@ -42,6 +52,15 @@ class QlickRemoteHealthCheck:
         known = {(p["where"], p["category"]) for p in problems}
         return problems + [
             p for p in self._missing(remote) if (p["where"], p["category"]) not in known
+        ] + self._repeating_switches(remote)
+
+    @staticmethod
+    def _repeating_switches(remote: QlickRemote) -> list[dict[str, Any]]:
+        mappings = remote.mappings()
+        return [
+            make_problem(f"bindings.{button}", "repeats")
+            for button, triggers in remote.bindings().items()
+            if "switch" in mappings.get(button, {}) and any(repeats(t) for t in triggers)
         ]
 
     def _missing(self, remote: QlickRemote) -> list[dict[str, Any]]:

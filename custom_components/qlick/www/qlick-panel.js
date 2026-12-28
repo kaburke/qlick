@@ -156,6 +156,8 @@ const STYLE = `
   .frow.change select { border-color: var(--primary-color); box-shadow: 0 0 0 1px var(--primary-color); }
   :is(.frow, .fhead) > span { overflow-wrap: anywhere; }
   :is(.frow, .fhead) select { min-width: 0; width: 100%; box-sizing: border-box; }
+  /* Outside the border, which says whether the row changes something. */
+  :is(.frow, .fhead) select:focus-visible { outline: 1px solid var(--secondary-text-color); outline-offset: 3px; }
   .frow .error { margin: 0; grid-column: 1 / -1; }
   :host(:not([narrow])) .import .frow { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 92px; }
   :host([narrow]) .import .side { grid-column: 2; }
@@ -629,11 +631,10 @@ class QlickPanel extends HTMLElement {
 
   // Whether a button will repeat while it is held. If the source offers only one of the two,
   // it is that one. Otherwise it is what was ticked, or else what is normal for the button.
-  // A button that switches would start its activity again and again.
   _repeats(button) {
     const imp = this._imp;
     const picked = this._importSource().buttons.find((b) => b.id === imp.picks[button.id]);
-    const choice = !!picked?.can_press && picked.can_repeat && !this._isSwitch(button.id);
+    const choice = !!picked?.can_press && picked.can_repeat;
     if (choice) return { choice, repeat: imp.repeats[button.id] ?? button.repeats };
     return { choice, repeat: !!picked && !picked.can_press };
   }

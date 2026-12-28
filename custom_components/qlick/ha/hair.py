@@ -20,7 +20,7 @@ from ..trigger_import import SourceButton, SourceRemote
 SIGNAL_SUFFIX = " - Signal"
 # The Button's unique id is the Signal's with this after it. Names can be changed by the user.
 BUTTON_ID_SUFFIX = "_button"
-REPEAT_INTERVAL_MS = 300
+REPEAT_INTERVAL_MS = 50
 
 
 def button_name(entity_name: str, device_name: str = "") -> str | None:

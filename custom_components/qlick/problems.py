@@ -12,6 +12,9 @@ Categories:
         Home Assistant refuses the saved trigger or action, so it is not active
     not_on_remote
         the button is not on this remote's definition file, so it is not active
+    repeats
+        a trigger repeats while the button is held, but the button is a switch button,
+        so holding it can start its activity again and again
 """
 
 from __future__ import annotations
@@ -35,6 +38,7 @@ _TEXT = {
     "missing_label": "missing label in {kind}",
     "bad": "bad {kind}",
     "not_on_remote": "not on this remote",
+    "repeats": "repeats while held, but it is a switch button",
 }
 
 

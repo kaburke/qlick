@@ -757,10 +757,10 @@ const check = (name, cond, extra = "") => {
   for (const b of ["vol_up", "vol_down", "mute", "stop"]) await pickFor(b, "p");
   await pickFor("up", "p"); await pickFor("down", "f"); await pickFor("left", "h");
   r = {}; for (const b of ["vol_up", "vol_down", "mute", "stop", "up", "down", "left"]) r[b] = await ticked(b);
-  check("Repeat while held starts ticked where that is normal, and is not offered if there is no choice or for a switch button",
-    JSON.stringify(r) === '{"vol_up":true,"vol_down":true,"mute":false,"stop":false,"up":null,"down":null,"left":null}', JSON.stringify(r));
+  check("Repeat while held starts ticked where that is normal, also for a switch button, and is not offered if there is no choice",
+    JSON.stringify(r) === '{"vol_up":true,"vol_down":true,"mute":false,"stop":false,"up":false,"down":null,"left":null}', JSON.stringify(r));
   r = await q(`[...${root}.querySelectorAll(".import .frow .repeat")].map((e) => { const row = e.parentElement.parentElement; const a = e.getBoundingClientRect(), b = row.getBoundingClientRect(); return b.height <= 42 && a.right <= b.right && e.scrollWidth <= e.clientWidth; }).join()`);
-  check("the checkbox fits in its row", r === "true,true,true,true", r);
+  check("the checkbox fits in its row", r === "true,true,true,true,true", r);
   await click('.import input[data-repeat="vol_down"]'); await click('.import input[data-repeat="mute"]');
   await pickFor("vol_down", ""); r = await ticked("vol_down"); await pickFor("vol_down", "p");
   check("it goes with the choice, and keeps what was ticked", r === null && (await ticked("vol_down")) === false);
