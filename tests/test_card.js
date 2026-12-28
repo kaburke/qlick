@@ -10,7 +10,7 @@ const WIDE = {
 
 (async () => {
   const { browser, page, errors, asked } = await openPage({
-    viewport: { width: 390, height: 800 }, definitions: { "wide.json": WIDE },
+    viewport: { width: 390, height: 800 }, hasTouch: true, definitions: { "wide.json": WIDE },
     html: "<html><head><meta name='viewport' content='width=device-width'></head><body style='margin: 0; --header-height: 0px'></body></html>",
   });
   await page.evaluate(() => {
@@ -128,6 +128,25 @@ const WIDE = {
   await wait(300);
   check("so does closing the dashboard", r > 0 && (await sent()).length === 0, r);
   await page.mouse.up();
+
+  // ---- with a finger ----
+  await fresh();
+  const touch = await page.context().newCDPSession(page);
+  const finger = (type, x, y) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+  const press = async (id, moves, ms) => {
+    const at = await shape(id);
+    const [x, y] = [at.x + at.width / 2, at.y + at.height / 2];
+    await finger("touchStart", x, y); await wait(ms);
+    for (const dy of moves) await finger("touchMove", x, y + dy);
+    await wait(200); await finger("touchEnd"); await wait(100);
+    return { sent: (await sent()).length, scrolled: await q(() => { const y = scrollY; scrollTo(0, 0); return y; }) };
+  };
+  r = await press("vol_up", [], 800);
+  check("holding repeats with a finger too", r.sent >= 4 && r.scrolled === 0, JSON.stringify(r));
+  r = await press("vol_up", [-5, -15, -40, -80], 800);
+  check("a finger that moves while it holds does not scroll the page", r.sent >= 4 && r.scrolled === 0, JSON.stringify(r));
+  r = await press("vol_up", [-5, -15, -40, -80, -120], 20);
+  check("swiping over a button scrolls, and presses nothing", r.sent === 0 && r.scrolled > 50, JSON.stringify(r));
 
   // ---- own buttons ----
   const own = (n) => Array.from({ length: n }, (_, i) => ({ id: `own_${i}`, name: `Own ${i}` }));
