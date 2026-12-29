@@ -50,7 +50,8 @@ async function openPanel({ view } = {}) {
       loadBackendTranslation: async (c) => { window.__loaded.push("backend:" + c); },
       callWS: async (msg) => {
         window.__calls.push(JSON.parse(JSON.stringify(msg)));
-        const fail = (m) => { throw { code: "invalid_config", message: m }; };
+        const fail = (m, part = "config") => { throw { code: `invalid_${part}`, message: m }; };
+        const isBad = (lists) => Object.keys(lists).find((g) => JSON.stringify(lists[g]).includes("bad"));
         const out = () => JSON.parse(JSON.stringify(cfgs[msg.remote_id]));
         switch (msg.type) {
           case "qlick/remotes/list":
@@ -153,9 +154,10 @@ async function openPanel({ view } = {}) {
             return { ...out(), failed };
           }
           case "qlick/binding/set": {
-            if (JSON.stringify(msg.triggers).includes("bad")) fail("bindings." + msg.button + ": not a valid trigger");
+            if (window.__refuse) fail("That button does not exist.");
+            if (isBad(msg.triggers)) fail("bindings." + msg.button + ": not a valid trigger", isBad(msg.triggers));
             const { bindings } = cfgs[msg.remote_id];
-            if (msg.triggers.length) (bindings[msg.button] ||= {})[msg.gesture] = msg.triggers; else delete bindings[msg.button]?.[msg.gesture];
+            bindings[msg.button] = { ...bindings[msg.button], ...msg.triggers };
             return out();
           }
           case "qlick/switch/set":
@@ -166,9 +168,9 @@ async function openPanel({ view } = {}) {
             delete cfgs[msg.remote_id].mappings[msg.button];
             return out();
           case "qlick/actions/set": {
-            if (JSON.stringify(msg.actions).includes("bad")) fail("mappings.global." + msg.button + ": not a valid action");
+            if (isBad(msg.actions)) fail("mappings.global." + msg.button + ": not a valid action", isBad(msg.actions));
             const { actions } = (cfgs[msg.remote_id].mappings[msg.button] ||= { actions: {} });
-            if (msg.actions.length) (actions[msg.gesture] ||= {})[msg.scope] = msg.actions; else delete actions[msg.gesture]?.[msg.scope];
+            for (const [g, list] of Object.entries(msg.actions)) (actions[g] ||= {})[msg.scope] = list;
             return out();
           }
         }

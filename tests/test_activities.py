@@ -97,7 +97,7 @@ def test_a_copy_and_the_original_are_independent():
     remote = remote_with(config=FULL)
     remote.copy_activity("tv", "Movies")
     remote.set_activity_devices("movies", [])
-    remote.set_actions("a", [], "movies")
+    remote.set_actions("a", {"press": []}, "movies")
     remote.delete_activity("movies")
     assert remote.to_saved() == remote_with(config=FULL).to_saved()
 
@@ -357,7 +357,7 @@ def test_a_button_has_the_icon_of_what_it_switches_to():
     remote = remote_with("TV")
     seen = []
     remote.subscribe(lambda: seen.append(remote.button_icon("a")))
-    remote.set_actions("a", GOOD)
+    remote.set_actions("a", {"press": GOOD})
     assert remote.button_icon("a") is None
     for target in ("tv", None, CURRENT):
         remote.set_switch("a", target)

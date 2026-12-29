@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from .const import PRESS
+from .errors import ConfigError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -109,6 +110,33 @@ class Executor:
         If the list is not valid, whatever script was kept before stays in place.
         """
         await self._ensure(owner, actions)
+
+    async def validate_all(self, parts: dict[str, tuple[str, list[dict[str, Any]]]]) -> None:
+        """The same for several lists, {part: (owner, actions)}, all of them or none.
+
+        If one is not valid, every script that was kept before stays in place. The error says
+        which part it is.
+        """
+        async with self._lock:
+            new: dict[str, _Kept] = {}
+            try:
+                for part, (owner, actions) in parts.items():
+                    cached = self._scripts.get(owner)
+                    if cached is None or cached.fingerprint != _fingerprint(actions):
+                        try:
+                            new[owner] = await self._make(owner, actions)
+                        except ConfigError as err:
+                            err.part = part
+                            raise
+            except BaseException:
+                for kept in new.values():
+                    await self._adapter.unload_script(kept.script)
+                raise
+            replaced = {owner: self._scripts.get(owner) for owner in new}
+            self._scripts.update(new)
+            for owner, old in replaced.items():
+                if old is not None:
+                    await self._let_go(owner, old)
 
     async def run(
         self,
@@ -221,9 +249,12 @@ class Executor:
             cached = self._scripts.get(owner)
             if cached is not None and cached.fingerprint == fingerprint:
                 return cached
-            validated = await self._adapter.validate_actions(actions)
-            script = self._adapter.build_script(validated, f"Qlick {owner}")
-            kept = self._scripts[owner] = _Kept(fingerprint, script)
+            kept = await self._make(owner, actions)
+            self._scripts[owner] = kept
             if cached is not None:
                 await self._let_go(owner, cached)
             return kept
+
+    async def _make(self, owner: str, actions: list[dict[str, Any]]) -> _Kept:
+        validated = await self._adapter.validate_actions(actions)
+        return _Kept(_fingerprint(actions), self._adapter.build_script(validated, f"Qlick {owner}"))

@@ -4,7 +4,12 @@ from __future__ import annotations
 
 
 class ConfigError(Exception):
-    """A change that Qlick refuses. The message is shown to the person."""
+    """A change that Qlick refuses. The message is shown to the person.
+
+    `part` says which part of the change it is about, if the change has several: the gesture.
+    """
+
+    part: str | None = None
 
     def __init__(self, message: str, path: str = "") -> None:
         super().__init__(message)

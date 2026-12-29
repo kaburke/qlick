@@ -205,7 +205,7 @@ def test_missing_things_show_up_as_problems_in_the_payload():
     q, remote = qlick_with(adapter)
     run(q.configurator.set_binding(remote, "a", {"press": [{"trigger": "state", "entity_id": "event.gone"}]}))
     run(q.configurator.set_binding(remote, "b", {"press": [{"trigger": "state", "entity_id": "event.fine"}]}))
-    run(q.configurator.set_actions(remote, "a", [{"action": "light.turn_on", "target": {"area_id": "attic"}}]))
+    run(q.configurator.set_actions(remote, "a", {"press": [{"action": "light.turn_on", "target": {"area_id": "attic"}}]}))
     problems = payload(q, q.remote("r1"), "Lounge")["problems"]
     assert [(p["where"], p["button"], p["kind"], p["category"], p["text"]) for p in problems] == [
         ("bindings.a.press", "a", "trigger", "missing_entity", "missing entity in trigger"),

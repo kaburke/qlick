@@ -29,7 +29,7 @@ def test_a_hold_runs_the_first_that_has_actions():
     remote.activate("tv")
     order = [("global", PRESS), ("tv", PRESS), ("global", HOLD), ("tv", HOLD)]  # the last one wins
     for scope, gesture in order:
-        remote.set_actions("a", does(f"{scope}.{gesture}"), scope, gesture)
+        remote.set_actions("a", {gesture: does(f"{scope}.{gesture}")}, scope)
         assert ran(remote, HOLD) == f"{scope}.{gesture}"
         found = remote.resolve("a", HOLD)
         assert (found.scope, found.gesture) == (scope, gesture)
@@ -38,13 +38,13 @@ def test_a_hold_runs_the_first_that_has_actions():
 
 def test_a_press_never_runs_the_actions_of_a_hold():
     remote = on(remote_with("TV"))
-    remote.set_actions("a", does("h.h"), "global", HOLD)
+    remote.set_actions("a", {HOLD: does("h.h")})
     assert remote.resolve("a", PRESS) is None and ran(remote, HOLD) == "h.h"
 
 
 def test_in_off_a_hold_runs_nothing_either():
     remote = remote_with("TV")
-    remote.set_actions("a", does("h.h"), "global", HOLD)
+    remote.set_actions("a", {HOLD: does("h.h")})
     assert remote.resolve("a", HOLD) is None
 
 
@@ -56,18 +56,18 @@ def test_a_switch_button_switches_when_it_is_held_too():
 
 def test_clearing_one_keeps_the_other():
     remote = remote_with()
-    remote.set_actions("a", does("p.p"))
-    remote.set_actions("a", does("h.h"), "global", HOLD)
-    remote.set_actions("a", [])
+    remote.set_actions("a", {"press": does("p.p")})
+    remote.set_actions("a", {HOLD: does("h.h")})
+    remote.set_actions("a", {"press": []})
     assert remote.mappings() == {"a": {"actions": {HOLD: {"global": does("h.h")}}}}
-    remote.set_actions("a", [], "global", HOLD)
+    remote.set_actions("a", {HOLD: []})
     assert remote.mappings() == {}
 
 
 def test_an_unknown_gesture_is_refused():
     remote = remote_with()
     with pytest.raises(ConfigError):
-        remote.set_actions("a", does("x.x"), "global", "double")
+        remote.set_actions("a", {"double": does("x.x")})
     with pytest.raises(ConfigError):
         remote.set_binding("a", {"double": [{"trigger": "t"}]})
     assert remote.mappings() == {} and remote.bindings() == {}
@@ -75,7 +75,7 @@ def test_an_unknown_gesture_is_refused():
 
 def test_an_activity_takes_its_holds_along_when_it_is_copied_or_deleted():
     remote = remote_with("TV")
-    remote.set_actions("a", does("h.h"), "tv", HOLD)
+    remote.set_actions("a", {HOLD: does("h.h")}, "tv")
     remote.copy_activity("tv", "Movies")
     assert remote.action_lists()["a"] == {HOLD: {"tv": does("h.h"), "movies": does("h.h")}}
     remote.delete_activity("tv")
@@ -89,8 +89,8 @@ def test_each_trigger_runs_its_own_gesture():
     adapter, _s, persistence, _e, _co, _l, configurator = build()
     remote = on(remote_with("TV"))
     run(configurator.set_binding(remote, "a", {PRESS: [{"trigger": "p"}], HOLD: [{"trigger": "h"}]}))
-    run(configurator.set_actions(remote, "a", does("p.p"), "global", PRESS))
-    run(configurator.set_actions(remote, "a", does("h.h"), "global", HOLD))
+    run(configurator.set_actions(remote, "a", {PRESS: does("p.p")}))
+    run(configurator.set_actions(remote, "a", {HOLD: does("h.h")}))
     live = {r.triggers[0]["trigger"]: r for r in adapter.live()}
     run(live["h"].fire())
     run(live["p"].fire())
@@ -103,10 +103,29 @@ def test_if_one_of_two_is_refused_both_stay_as_they_were():
     remote = remote_with()
     before = {PRESS: [{"trigger": "p"}], HOLD: [{"trigger": "h"}]}
     run(configurator.set_binding(remote, "a", before))
-    with pytest.raises(ConfigError):
+    with pytest.raises(ConfigError) as err:
         run(configurator.set_binding(remote, "a", {PRESS: [{"trigger": "new"}], HOLD: [{"trigger": "bad"}]}))
+    assert err.value.part == HOLD
     assert remote.bindings() == {"a": before}
     assert sorted(r.triggers[0]["trigger"] for r in adapter.live()) == ["h", "p"]
+
+
+def test_the_same_goes_for_two_action_lists():
+    adapter, store, _p, executor, _co, _l, configurator = build()
+    remote = on(remote_with("TV"))
+    before = {PRESS: does("p.p"), HOLD: does("h.h")}
+    run(configurator.set_actions(remote, "a", before))
+    saved = len(store.delayed)
+    for refused, change in ((HOLD, {PRESS: does("new.p"), HOLD: does("bad.h")}), (PRESS, {PRESS: does("bad.p"), HOLD: does("new.h")})):
+        with pytest.raises(ConfigError) as err:
+            run(configurator.set_actions(remote, "a", change))
+        assert err.value.part == refused
+    assert remote.action_lists()["a"] == {PRESS: {"global": does("p.p")}, HOLD: {"global": does("h.h")}}
+    assert len(store.delayed) == saved
+    assert [(s.actions, s.unloaded) for s in adapter.scripts] == [(does("p.p"), False), (does("h.h"), False), (does("new.p"), True)]
+    run(configurator.set_actions(remote, "a", {PRESS: does("new.p"), HOLD: []}))
+    assert remote.action_lists()["a"] == {PRESS: {"global": does("new.p")}}
+    assert [s.actions for s in adapter.scripts if not s.unloaded] == [does("new.p")]
 
 
 def test_setting_one_leaves_the_other_alone():
@@ -141,7 +160,7 @@ def test_version_7_data_becomes_what_a_press_does():
 def test_both_are_there_after_a_restart_and_what_is_unknown_is_left_out():
     remote = remote_with("TV")
     remote.set_binding("a", {PRESS: [{"trigger": "p"}], HOLD: [{"trigger": "h"}]})
-    remote.set_actions("a", does("h.h"), "tv", HOLD)
+    remote.set_actions("a", {HOLD: does("h.h")}, "tv")
     saved = remote.to_saved()
     assert QlickRemote("r1", remote.definition, saved).to_saved() == saved
     saved["bindings"]["a"]["double"] = [{"trigger": "d"}]

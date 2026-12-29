@@ -23,7 +23,7 @@ In the panel, choose a remote. It has three tabs:
 
 In the last two, choose a button on the image of the remote. How it looks says what is set, and what that means is beside the image. **Show list** shows the buttons in a list instead.
 
-What you edit is not saved until you press Save. In the **Activities** tab, one Save covers everything about the open activity: its buttons, devices and actions. The activity is outlined while it has unsaved changes. Adding, renaming, duplicating, reordering or deleting an activity happens at once, and so does adding, renaming or deleting a button. Whatever Home Assistant or Qlick refuses is reported next to it and stays unsaved. If a saved trigger or action stops being valid later (for example a deleted entity), the panel flags it (see "Problems shown in the panel") and the rest keeps working.
+What you edit is not saved until you press Save. In the **Activities** tab, one Save covers everything about the open activity: its buttons, devices and actions. The activity is outlined while it has unsaved changes. In the other two, one Save covers the open button's Press and Hold: if one of them is refused, neither is saved. Adding, renaming, duplicating, reordering or deleting an activity happens at once, and so does adding, renaming or deleting a button. Whatever Home Assistant or Qlick refuses is reported next to it and stays unsaved. If a saved trigger or action stops being valid later (for example a deleted entity), the panel flags it (see "Problems shown in the panel") and the rest keeps working.
 
 Actions run with these variables: `trigger` (from the trigger that fired), `qlick_remote`, `qlick_button`, `qlick_source`.
 

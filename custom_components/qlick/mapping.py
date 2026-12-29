@@ -62,10 +62,9 @@ class Mapping(ABC):
         """What a gesture does while `current` is the current activity (None is Off)."""
 
     @abstractmethod
-    def with_actions(
-        self, scope: str, actions: ActionList, gesture: str = PRESS
-    ) -> Mapping | None:
-        """This mapping with another action list in one place. An empty list clears it."""
+    def with_actions(self, scope: str, actions: dict[str, ActionList]) -> Mapping | None:
+        """This mapping with other action lists in one scope, for the gestures that are given.
+        An empty list clears one."""
 
     @abstractmethod
     def without_switch(self) -> Mapping | None:
@@ -91,9 +90,7 @@ class SwitchMapping(Mapping):
     def resolve(self, current: str | None, gesture: str = PRESS) -> Resolved | None:
         return ResolvedSwitch(self.target)
 
-    def with_actions(
-        self, scope: str, actions: ActionList, gesture: str = PRESS
-    ) -> Mapping | None:
+    def with_actions(self, scope: str, actions: dict[str, ActionList]) -> Mapping | None:
         raise ConfigError(
             "That button switches activity, so it runs no actions. "
             "Remove it in the Activities tab first."
@@ -130,11 +127,12 @@ class ActionMapping(Mapping):
             wanted = GESTURES[wanted]
         return None
 
-    def with_actions(
-        self, scope: str, actions: ActionList, gesture: str = PRESS
-    ) -> Mapping | None:
-        lists = {**self.actions.get(gesture, {}), scope: copy.deepcopy(actions)}
-        return _action_mapping({**self.actions, gesture: lists})
+    def with_actions(self, scope: str, actions: dict[str, ActionList]) -> Mapping | None:
+        changed = {
+            gesture: {**self.actions.get(gesture, {}), scope: copy.deepcopy(wanted)}
+            for gesture, wanted in actions.items()
+        }
+        return _action_mapping({**self.actions, **changed})
 
     def without_switch(self) -> Mapping | None:
         return self

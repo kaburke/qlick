@@ -112,28 +112,30 @@ def test_set_mapping_replies_with_the_new_state():
     run(q.async_add_remote("r1", "tiny"))
     hass = hass_with(entry("r1"), qlick=q)
     conn = Connection()
-    msg = {"id": 5, "remote_id": "r1", "button": "a", "actions": GOOD}
+    msg = {"id": 5, "remote_id": "r1", "button": "a", "actions": {"press": GOOD}}
     run(websocket_api.ws_actions_set(hass, conn, msg))
     assert conn.results[0][1]["mappings"] == {"a": {"actions": {"press": {"global": GOOD}}}}
     assert conn.results[0][1]["name"] == "Lounge"
 
 
-def test_a_refused_change_returns_invalid_config_and_saves_nothing():
+def test_a_refused_change_says_which_part_it_was_and_saves_nothing():
     q, _ = make_qlick()
     run(q.async_add_remote("r1", "tiny"))
     hass = hass_with(entry("r1"), qlick=q)
     conn = Connection()
-    run(websocket_api.ws_actions_set(hass, conn, {"id": 5, "remote_id": "r1", "button": "a", "actions": [{"action": "bad.x"}]}))
-    run(websocket_api.ws_binding_set(hass, conn, {"id": 6, "remote_id": "r1", "button": "a", "triggers": [{"trigger": "bad"}]}))
-    assert [e[1] for e in conn.errors] == ["invalid_config", "invalid_config"]
-    assert q.remote("r1").to_saved()["mappings"] == {}
+    run(websocket_api.ws_actions_set(hass, conn, {"id": 5, "remote_id": "r1", "button": "a", "actions": {"press": GOOD, "hold": [{"action": "bad.x"}]}}))
+    run(websocket_api.ws_binding_set(hass, conn, {"id": 6, "remote_id": "r1", "button": "a", "triggers": {"press": [{"trigger": "bad"}], "hold": [{"trigger": "t"}]}}))
+    run(websocket_api.ws_binding_set(hass, conn, {"id": 7, "remote_id": "r1", "button": "zzz", "triggers": {"press": []}}))
+    assert [e[1] for e in conn.errors] == ["invalid_hold", "invalid_press", "invalid_config"]
+    saved = q.remote("r1").to_saved()
+    assert saved["mappings"] == {} and saved["bindings"] == {}
 
 
 def test_set_binding_replies_with_the_new_state():
     q, adapter = make_qlick()
     run(q.async_add_remote("r1", "tiny"))
     conn = Connection()
-    msg = {"id": 5, "remote_id": "r1", "button": "a", "triggers": [{"trigger": "t"}]}
+    msg = {"id": 5, "remote_id": "r1", "button": "a", "triggers": {"press": [{"trigger": "t"}]}}
     run(websocket_api.ws_binding_set(hass_with(entry("r1"), qlick=q), conn, msg))
     assert conn.results[0][1]["bindings"] == {"a": {"press": [{"trigger": "t"}]}}
     assert len(adapter.live()) == 1
@@ -204,7 +206,7 @@ def test_entry_points_start_stop_and_remove_a_remote(monkeypatch):
     assert run(pkg.async_setup_entry(hass, e)) is True
     assert q.remote("r1") is not None and devices == [("r1", "tiny")]
     assert hass.config_entries.forwarded == ("r1", ["remote"])
-    run(q.configurator.set_actions(q.remote("r1"), "a", GOOD))
+    run(q.configurator.set_actions(q.remote("r1"), "a", {"press": GOOD}))
     hass.config_entries.unloads = False
     assert run(pkg.async_unload_entry(hass, e)) is False
     assert q.remote("r1") is not None

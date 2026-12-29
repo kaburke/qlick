@@ -12,7 +12,7 @@ from typing import Any
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
-from .const import DOMAIN, GLOBAL, PRESS
+from .const import DOMAIN, GLOBAL
 from .errors import ConfigError
 from .trigger_importer import Pick
 
@@ -60,11 +60,15 @@ async def _change(
     msg: dict,
     change: Callable[[], Awaitable[Any]],
 ) -> None:
-    """Run a configuration change. Reply with the new state, or the error."""
+    """Run a configuration change. Reply with the new state, or the error.
+
+    The error's code is "invalid_config", or "invalid_" and the part of the change that was
+    refused, such as "invalid_hold". Either way nothing is changed.
+    """
     try:
         await change()
     except ConfigError as err:
-        connection.send_error(msg["id"], "invalid_config", str(err))
+        connection.send_error(msg["id"], f"invalid_{err.part or 'config'}", str(err))
         return
     connection.send_result(msg["id"], payload(qlick, remote, name))
 
@@ -109,8 +113,7 @@ async def ws_remote_get(hass: HomeAssistant, connection: Any, msg: dict) -> None
         "type": f"{DOMAIN}/binding/set",
         "remote_id": str,
         "button": str,
-        "gesture": str,
-        "triggers": list,
+        "triggers": dict,  # {gesture: [trigger, ...]}, for the gestures that change
     }
 )
 @websocket_api.require_admin
@@ -125,7 +128,7 @@ async def ws_binding_set(hass: HomeAssistant, connection: Any, msg: dict) -> Non
             connection,
             msg,
             lambda: qlick.configurator.set_binding(
-                remote, msg["button"], {msg.get("gesture", PRESS): msg["triggers"]}
+                remote, msg["button"], msg["triggers"]
             ),
         )
 
@@ -135,9 +138,8 @@ async def ws_binding_set(hass: HomeAssistant, connection: Any, msg: dict) -> Non
         "type": f"{DOMAIN}/actions/set",
         "remote_id": str,
         "button": str,
-        "actions": list,
+        "actions": dict,  # {gesture: [action, ...]}, for the gestures that change
         "scope": str,
-        "gesture": str,
     }
 )
 @websocket_api.require_admin
@@ -156,7 +158,6 @@ async def ws_actions_set(hass: HomeAssistant, connection: Any, msg: dict) -> Non
                 msg["button"],
                 msg["actions"],
                 msg.get("scope", GLOBAL),
-                msg.get("gesture", PRESS),
             ),
         )
 

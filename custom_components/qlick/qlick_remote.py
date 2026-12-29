@@ -399,11 +399,9 @@ class QlickRemote:
         for button, mapping in list(self._mappings.items()):
             if not self.has_button(button):
                 continue
-            copied: Mapping | None = mapping
-            for gesture, lists in mapping.action_lists().items():
-                if copied is not None and (actions := lists.get(activity_id)):
-                    copied = copied.with_actions(activity.id, actions, gesture)
-            self._replace(button, copied)
+            lists = mapping.action_lists().items()
+            if actions := {g: by_scope[activity_id] for g, by_scope in lists if activity_id in by_scope}:
+                self._replace(button, mapping.with_actions(activity.id, actions))
         self._publish()
         return activity
 
@@ -604,23 +602,23 @@ class QlickRemote:
             self._replace(button, mapping.without_switch())
             self._publish()
 
-    def _with_actions(self, button: Any, actions: Any, scope: str, gesture: str) -> Mapping | None:
+    def _with_actions(self, button: Any, actions: dict[str, Any], scope: str) -> Mapping | None:
         button = self._check_button(button)
         self._check_scope(scope)
-        self._check_gesture(gesture)
-        if not is_step_list(actions):
-            raise ConfigError("Actions must be a list of steps.", f"mappings.{scope}.{button}")
+        for gesture, wanted in actions.items():
+            self._check_gesture(gesture)
+            if not is_step_list(wanted):
+                raise ConfigError(
+                    "Actions must be a list of steps.", f"mappings.{scope}.{button}.{gesture}"
+                )
         mapping = self._mappings.get(button, ActionMapping({}))
-        return mapping.with_actions(scope, actions, gesture)
+        return mapping.with_actions(scope, actions)
 
-    def check_actions(
-        self, button: Any, actions: Any, scope: str = GLOBAL, gesture: str = PRESS
-    ) -> None:
-        """A switch button is refused too: it runs no actions."""
-        self._with_actions(button, actions, scope, gesture)
+    def check_actions(self, button: Any, actions: dict[str, Any], scope: str = GLOBAL) -> None:
+        """`actions` has a list for each gesture that changes. A switch button is refused too:
+        it runs no actions."""
+        self._with_actions(button, actions, scope)
 
-    def set_actions(
-        self, button: Any, actions: Any, scope: str = GLOBAL, gesture: str = PRESS
-    ) -> None:
-        """Set what a button runs for one gesture in one scope. An empty list clears it."""
-        self._replace(button, self._with_actions(button, actions, scope, gesture))
+    def set_actions(self, button: Any, actions: dict[str, Any], scope: str = GLOBAL) -> None:
+        """Set what a button runs for the given gestures in one scope. An empty list clears one."""
+        self._replace(button, self._with_actions(button, actions, scope))

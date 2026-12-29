@@ -128,7 +128,7 @@ def test_a_new_remote_resolves_nothing():
 
 def test_a_global_mapping_resolves():
     remote = QlickRemote("r1", tiny())
-    remote.set_actions("a", [{"action": "x.y"}])
+    remote.set_actions("a", {"press": [{"action": "x.y"}]})
     found = on(remote).resolve("a")
     assert found.scope == GLOBAL
     assert found.actions == [{"action": "x.y"}]
@@ -137,7 +137,7 @@ def test_a_global_mapping_resolves():
 
 def test_resolve_hands_out_copies():
     remote = QlickRemote("r1", tiny())
-    remote.set_actions("a", [{"action": "x.y"}])
+    remote.set_actions("a", {"press": [{"action": "x.y"}]})
     on(remote).resolve("a").actions.append({"action": "tampered"})
     assert on(remote).resolve("a").actions == [{"action": "x.y"}]
 
@@ -145,16 +145,16 @@ def test_resolve_hands_out_copies():
 def test_the_input_is_copied_on_the_way_in():
     remote = QlickRemote("r1", tiny())
     actions = [{"action": "x.y"}]
-    remote.set_actions("a", actions)
+    remote.set_actions("a", {"press": actions})
     actions.append({"action": "later"})
     assert on(remote).resolve("a").actions == [{"action": "x.y"}]
 
 
 def test_an_empty_list_clears_a_mapping_and_a_binding():
     remote = QlickRemote("r1", tiny())
-    remote.set_actions("a", [{"action": "x.y"}])
+    remote.set_actions("a", {"press": [{"action": "x.y"}]})
     remote.set_binding("a", {"press": [{"trigger": "t"}]})
-    remote.set_actions("a", [])
+    remote.set_actions("a", {"press": []})
     remote.set_binding("a", {"press": []})
     assert remote.to_saved() == EMPTY
     assert on(remote).resolve("a") is None
@@ -163,7 +163,7 @@ def test_an_empty_list_clears_a_mapping_and_a_binding():
 def test_a_button_that_is_not_on_the_remote_is_refused():
     remote = QlickRemote("r1", tiny())
     with pytest.raises(ConfigError):
-        remote.set_actions("zzz", [{"action": "x.y"}])
+        remote.set_actions("zzz", {"press": [{"action": "x.y"}]})
     with pytest.raises(ConfigError):
         remote.set_binding("zzz", {"press": [{"trigger": "t"}]})
     assert remote.to_saved() == EMPTY
@@ -171,11 +171,11 @@ def test_a_button_that_is_not_on_the_remote_is_refused():
 
 def test_the_wrong_shape_is_refused_and_changes_nothing():
     remote = QlickRemote("r1", tiny())
-    remote.set_actions("a", [{"action": "x.y"}])
+    remote.set_actions("a", {"press": [{"action": "x.y"}]})
     before = remote.to_saved()
     for bad in ("text", [1, 2], {"action": "x"}):
         with pytest.raises(ConfigError):
-            remote.set_actions("a", bad)
+            remote.set_actions("a", {"press": bad})
         with pytest.raises(ConfigError):
             remote.set_binding("a", {"press": bad})
     assert remote.to_saved() == before
@@ -184,19 +184,19 @@ def test_the_wrong_shape_is_refused_and_changes_nothing():
 def test_a_scope_that_is_not_an_activity_is_refused():
     remote = QlickRemote("r1", tiny())
     with pytest.raises(ConfigError):
-        remote.set_actions("a", [{"action": "x.y"}], scope="watch_tv")
+        remote.set_actions("a", {"press": [{"action": "x.y"}]}, scope="watch_tv")
 
 
 def test_check_changes_nothing():
     remote = QlickRemote("r1", tiny())
-    remote.check_actions("a", [{"action": "x.y"}])
+    remote.check_actions("a", {"press": [{"action": "x.y"}]})
     remote.check_binding("a", {"press": [{"trigger": "t"}]})
     assert remote.to_saved() == EMPTY
 
 
 def test_configuration_round_trips():
     remote = QlickRemote("r1", tiny())
-    remote.set_actions("a", [{"action": "x.y"}])
+    remote.set_actions("a", {"press": [{"action": "x.y"}]})
     remote.set_binding("a", {"press": [{"trigger": "t"}]})
     again = QlickRemote("r1", tiny(), remote.to_saved())
     assert again.to_saved() == remote.to_saved()
@@ -206,7 +206,7 @@ def test_configuration_round_trips():
 def test_two_remotes_of_one_model_are_independent():
     definition = tiny()
     one, two = QlickRemote("r1", definition), QlickRemote("r2", definition)
-    one.set_actions("a", [{"action": "x.y"}])
+    one.set_actions("a", {"press": [{"action": "x.y"}]})
     assert on(two).resolve("a") is None
     assert one.definition is two.definition
 

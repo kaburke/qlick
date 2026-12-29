@@ -138,8 +138,8 @@ def test_every_button_is_included_except_switch_buttons():
     q, remote, _ = remote_and(SHIELD)
     remote.set_switch("off", None)
     remote.set_switch("up", CURRENT)
-    remote.set_actions("ok", GOOD)
-    remote.set_actions("back", GOOD, "watch")
+    remote.set_actions("ok", {"press": GOOD})
+    remote.set_actions("back", {"press": GOOD}, "watch")
     found = q.action_suggester.propose(remote, "watch")["groups"]
     matched = {b for g in found for d in g["devices"] for b in d["matches"]}
     assert matched == {"ok", "back", "vol_up", "play", "pause", "skip_forward", "num_5"}
@@ -160,9 +160,9 @@ def test_the_chosen_ones_become_ordinary_actions_of_that_activity():
 
 def test_a_choice_replaces_the_activitys_own_action_and_leaves_the_global_one():
     q, remote, _ = remote_and(SHIELD)
-    remote.set_actions("ok", GOOD)
-    remote.set_actions("ok", GOOD, "watch")
-    remote.set_actions("ok", GOOD, "music")
+    remote.set_actions("ok", {"press": GOOD})
+    remote.set_actions("ok", {"press": GOOD}, "watch")
+    remote.set_actions("ok", {"press": GOOD}, "music")
     assert run(q.action_suggester.apply(remote, "watch", {"ok": "button.shield_2"})) == {}
     assert remote.mappings()["ok"]["actions"]["press"] == {
         "global": GOOD, "music": GOOD, "watch": [{"action": "button.press", "target": {"entity_id": "button.shield_2"}}]}
@@ -170,9 +170,9 @@ def test_a_choice_replaces_the_activitys_own_action_and_leaves_the_global_one():
 
 def test_none_removes_the_activitys_own_action():
     q, remote, _ = remote_and(SHIELD)
-    remote.set_actions("ok", GOOD)
-    remote.set_actions("ok", GOOD, "watch")
-    remote.set_actions("up", GOOD, "watch")
+    remote.set_actions("ok", {"press": GOOD})
+    remote.set_actions("ok", {"press": GOOD}, "watch")
+    remote.set_actions("up", {"press": GOOD}, "watch")
     assert run(q.action_suggester.apply(remote, "watch", {"ok": None, "up": None})) == {}
     assert remote.mappings() == {"ok": {"actions": {"press": {"global": GOOD}}}}
     assert q.persistence.get("r1")["mappings"] == remote.mappings()

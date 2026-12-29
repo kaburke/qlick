@@ -54,9 +54,9 @@ def test_several_buttons_can_switch_to_the_same_activity():
 def test_a_switch_replaces_the_buttons_actions_in_every_activity():
     adapter, _s, persistence, _e, _co, _l, configurator = build()
     remote = remote_with("TV")
-    run(configurator.set_actions(remote, "a", GOOD))
-    run(configurator.set_actions(remote, "a", GOOD, "tv"))
-    run(configurator.set_actions(remote, "b", GOOD))
+    run(configurator.set_actions(remote, "a", {"press": GOOD}))
+    run(configurator.set_actions(remote, "a", {"press": GOOD}, "tv"))
+    run(configurator.set_actions(remote, "b", {"press": GOOD}))
     run(configurator.set_switch(remote, "a", "tv"))
     assert persistence.get("r1")["mappings"] == {"a": {"switch": "tv"}, "b": {"actions": {"press": {"global": GOOD}}}}
     assert [s.unloaded for s in adapter.scripts] == [True, True, False]
@@ -78,19 +78,19 @@ def test_a_switch_button_takes_no_actions_until_the_switch_is_cleared():
     saved = len(store.delayed)
     for actions in (GOOD, []):
         with pytest.raises(ConfigError, match="switches activity"):
-            run(configurator.set_actions(remote, "a", actions))
+            run(configurator.set_actions(remote, "a", {"press": actions}))
     assert remote.mappings() == {"a": {"switch": "tv"}}
     assert adapter.scripts == [] and len(store.delayed) == saved
     run(configurator.clear_switch(remote, "a"))
     assert remote.mappings() == {}
-    run(configurator.set_actions(remote, "a", GOOD))
+    run(configurator.set_actions(remote, "a", {"press": GOOD}))
     assert remote.mappings() == {"a": {"actions": {"press": {"global": GOOD}}}}
 
 
 def test_clearing_a_switch_never_touches_actions():
     *_, configurator = build()
     remote = remote_with("TV")
-    remote.set_actions("a", GOOD)
+    remote.set_actions("a", {"press": GOOD})
     run(configurator.clear_switch(remote, "a"))
     run(configurator.clear_switch(remote, "b"))
     assert remote.mappings() == {"a": {"actions": {"press": {"global": GOOD}}}}
@@ -117,7 +117,7 @@ def test_switches_round_trip():
 def test_help_is_a_switch_that_no_activity_owns():
     *_, configurator = build()
     remote = remote_with("TV")
-    run(configurator.set_actions(remote, "a", GOOD))
+    run(configurator.set_actions(remote, "a", {"press": GOOD}))
     run(configurator.set_switch(remote, "a", CURRENT))
     assert remote.mappings() == {"a": {"switch": "@current"}}
     assert QlickRemote("r1", tiny(), remote.to_saved()).to_saved() == remote.to_saved()

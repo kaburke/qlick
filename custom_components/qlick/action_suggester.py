@@ -12,6 +12,7 @@ from typing import Any, Protocol
 
 from .activity import Activity
 from .configurator import Configurator
+from .const import PRESS
 from .errors import ConfigError
 from .qlick_remote import QlickRemote
 from .suggestions import Offer, choices, suggest
@@ -80,7 +81,7 @@ class ActionSuggester:
                 if chosen is not None and chosen not in known:
                     raise ConfigError("Home Assistant no longer offers this.")
                 actions = [] if chosen is None else [known[chosen].action]
-                await self._configurator.set_actions(remote, button, actions, activity_id)
+                await self._configurator.set_actions(remote, button, {PRESS: actions}, activity_id)
             except ConfigError as err:
                 failed[button] = err.message
         return failed

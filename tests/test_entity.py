@@ -237,8 +237,8 @@ def test_send_command_presses_buttons_in_order():
 def test_send_command_with_a_hold_time_holds_the_buttons():
     ent, remote, adapter = make_entity("TV")
     remote.activate("tv")
-    remote.set_actions("a", [{"action": "p.p"}])
-    remote.set_actions("a", [{"action": "h.h"}], "global", "hold")
+    remote.set_actions("a", {"press": [{"action": "p.p"}]})
+    remote.set_actions("a", {"hold": [{"action": "h.h"}]})
     for hold_secs in (0, 0.0, 0.1, 1):  # Home Assistant always sends it; 0 is its default
         run(ent.async_send_command(["a"], hold_secs=hold_secs))
     run(ent.async_send_command(["a"]))
@@ -247,7 +247,7 @@ def test_send_command_with_a_hold_time_holds_the_buttons():
 
 def test_an_unknown_button_is_refused_before_anything_is_pressed():
     ent, remote, adapter = make_entity("TV")
-    remote.set_actions("a", GOOD)
+    remote.set_actions("a", {"press": GOOD})
     with pytest.raises(ServiceValidationError):
         run(ent.async_send_command(["a", "zzz"], delay_secs=0))
     assert adapter.scripts == []

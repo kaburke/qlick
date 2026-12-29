@@ -124,24 +124,27 @@ class Configurator:
         self,
         remote: QlickRemote,
         button: str,
-        actions: list[dict[str, Any]],
+        actions: dict[str, list[dict[str, Any]]],
         scope: str = GLOBAL,
-        gesture: str = PRESS,
     ) -> None:
-        """Set what a button runs for one gesture in one scope. An empty list clears it."""
-        remote.check_actions(button, actions, scope, gesture)
-        owner = owner_for(remote.id, scope, button, gesture)
-        if actions:
-            await self._executor.validate(owner, actions)
+        """Set what a button runs in one scope for the given gestures, all of them or none. An
+        empty list clears one."""
+        remote.check_actions(button, actions, scope)
+        owners = {gesture: owner_for(remote.id, scope, button, gesture) for gesture in actions}
+        await self._executor.validate_all(
+            {gesture: (owners[gesture], wanted) for gesture, wanted in actions.items() if wanted}
+        )
         try:
-            remote.set_actions(button, actions, scope, gesture)
+            remote.set_actions(button, actions, scope)
         except ConfigError:  # the button or activity changed in the meantime
-            await self._executor.discard(owner)
+            for owner in owners.values():
+                await self._executor.discard(owner)
             raise
         self._persistence.save(remote.id, remote.to_saved())
-        self._clear(remote.id, f"mappings.{scope}.{button}.{gesture}")
-        if not actions:
-            await self._executor.discard(owner)
+        for gesture, wanted in actions.items():
+            self._clear(remote.id, f"mappings.{scope}.{button}.{gesture}")
+            if not wanted:
+                await self._executor.discard(owners[gesture])
 
     async def set_switch(self, remote: QlickRemote, button: str, target: str | None) -> None:
         """Make a button switch to an activity, or to Off (None). Its actions go."""

@@ -13,8 +13,8 @@ SHARED, OWN = [{"action": "shared.run"}], [{"action": "own.run"}]
 
 def two_activities():
     remote = remote_with("TV", "Music")
-    remote.set_actions("a", SHARED)
-    remote.set_actions("a", OWN, "tv")
+    remote.set_actions("a", {"press": SHARED})
+    remote.set_actions("a", {"press": OWN}, "tv")
     return remote
 
 
@@ -52,8 +52,8 @@ def test_each_activity_runs_its_own_script():
 def test_a_broken_mapping_in_an_activity_does_not_fall_back():
     adapter, _s, _p, _e, coordinator, *_ = build()
     remote = remote_with("TV")
-    remote.set_actions("a", SHARED)
-    remote.set_actions("a", [{"action": "bad.x"}], "tv")
+    remote.set_actions("a", {"press": SHARED})
+    remote.set_actions("a", {"press": [{"action": "bad.x"}]}, "tv")
     assert run(coordinator.press(on(remote), "a")) == {"mapped": True, "scope": "tv", "error": True}
     assert adapter.scripts == []
 
@@ -61,7 +61,7 @@ def test_a_broken_mapping_in_an_activity_does_not_fall_back():
 def test_clearing_an_activitys_mapping_brings_the_global_one_back():
     *_, configurator = build()
     remote = two_activities()
-    run(configurator.set_actions(remote, "a", [], "tv"))
+    run(configurator.set_actions(remote, "a", {"press": []}, "tv"))
     remote.activate("tv")
     assert remote.resolve("a").scope == "global"
 
@@ -71,7 +71,7 @@ def test_the_command_takes_a_scope_and_problems_name_it():
     remote = run(q.async_add_remote("r1", "tiny"))
     run(q.configurator.add_activity(remote, "TV"))
     hass, conn = hass_with(entry("r1"), qlick=q), Connection()
-    msg = {"id": 1, "remote_id": "r1", "button": "a", "actions": GOOD, "scope": "tv"}
+    msg = {"id": 1, "remote_id": "r1", "button": "a", "actions": {"press": GOOD}, "scope": "tv"}
     run(websocket_api.ws_actions_set(hass, conn, msg))
     assert conn.results[-1][1]["mappings"] == {"a": {"actions": {"press": {"tv": GOOD}}}}
     run(websocket_api.ws_actions_set(hass, conn, {**msg, "scope": "nope"}))

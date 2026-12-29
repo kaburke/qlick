@@ -30,7 +30,7 @@ def test_an_added_button_works_like_any_other():
     assert labels(remote) == ["My Netflix"]
     assert [b.id for b in remote.buttons()][-1] == "my_netflix"
     run(configurator.set_binding(remote, "my_netflix", {"press": TRIGGER}))
-    run(configurator.set_actions(remote, "my_netflix", GOOD, "tv"))
+    run(configurator.set_actions(remote, "my_netflix", {"press": GOOD}, "tv"))
     remote.activate("tv")
     run(adapter.live()[0].fire())
     assert adapter.scripts[0].runs
@@ -92,7 +92,7 @@ def test_deleting_removes_its_triggers_mapping_and_scripts():
     run(configurator.add_button(remote, "Netflix"))
     run(configurator.set_binding(remote, "netflix", {"press": TRIGGER}))
     for scope in ("global", "tv"):
-        run(configurator.set_actions(remote, "netflix", GOOD, scope))
+        run(configurator.set_actions(remote, "netflix", {"press": GOOD}, scope))
     run(configurator.delete_button(remote, "netflix"))
     assert adapter.live() == [] and all(s.unloaded for s in adapter.scripts)
     saved = persistence.get("r1")

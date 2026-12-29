@@ -285,6 +285,7 @@ class QlickPanel extends HTMLElement {
     this._draft = perGesture(() => []);
     this._saved = perGesture(() => []);
     this._errors = perGesture(() => "");
+    this._refused = false; // whether the last Save was, and nothing was edited since
     this._general = ""; // the error at the top of the page
     this._status = "";
     this._busy = false;
@@ -574,6 +575,7 @@ class QlickPanel extends HTMLElement {
       const editor = this._makeSelector("", selector, (value) => {
         this._draft[gesture] = value;
         this._errors[gesture] = "";
+        this._refused = false;
         this._status = "";
         this._renderEditorState();
       });
@@ -1590,6 +1592,7 @@ class QlickPanel extends HTMLElement {
 
   _loadDraft() {
     this._errors = perGesture(() => "");
+    this._refused = false;
     this._status = "";
     const kind = this._kind();
     this._saved = perGesture((g) => copy(kind === "triggers" ? this._triggersOf(this._button, g) : this._actionsOf(this._button, g, this._scope)));
@@ -1609,22 +1612,29 @@ class QlickPanel extends HTMLElement {
 
   // -- saving --------------------------------------------------------------------
 
-  // Save Press and Hold. If one is refused, it stays unsaved and says why, and the other is saved.
+  // Save Press and Hold together. If one is refused, it says why, and neither is saved.
   async _save() {
     if (this._busy || !this._button) return;
     this._busy = true;
     this._errors = perGesture(() => "");
+    this._refused = false;
     this._status = "";
-    this._renderEditorState();
-    const about = this._kind() === "triggers" ? { type: "qlick/binding/set", button: this._button }
-      : { type: "qlick/actions/set", button: this._button, scope: this._scope };
-    for (const gesture of Object.keys(GESTURES).filter((g) => this._buttonDirty(g))) {
-      const wanted = copy(this._draft[gesture]);
-      if (await this._call({ ...about, gesture, [this._kind()]: wanted })) this._saved[gesture] = wanted;
-      else this._errors[gesture] = this._general;
-    }
     this._setGeneral("");
-    if (!Object.values(this._errors).some(Boolean)) this._status = "Saved.";
+    this._renderEditorState();
+    const kind = this._kind();
+    const wanted = Object.fromEntries(Object.keys(GESTURES).filter((g) => this._buttonDirty(g)).map((g) => [g, copy(this._draft[g])]));
+    try {
+      this._cfg = await this._hass.callWS({ type: kind === "triggers" ? "qlick/binding/set" : "qlick/actions/set", remote_id: this._remoteId,
+        button: this._button, ...(kind === "actions" ? { scope: this._scope } : {}), [kind]: wanted });
+      Object.assign(this._saved, wanted);
+      this._status = "Saved.";
+    } catch (err) {
+      // The code says which one was refused. Anything else is about the button as a whole.
+      const gesture = Object.keys(GESTURES).find((g) => err?.code === `invalid_${g}`);
+      if (gesture) this._errors[gesture] = this._errorText(err);
+      else this._setGeneral(this._errorText(err));
+      this._refused = true;
+    }
     this._busy = false;
     this._renderAll();
   }
@@ -2036,7 +2046,7 @@ class QlickPanel extends HTMLElement {
       note.hidden = !note.textContent;
       error.textContent = this._errors[gesture];
     }
-    const state = this._busy ? "Saving..." : Object.values(this._errors).some(Boolean) ? "Not everything could be saved. See above."
+    const state = this._busy ? "Saving..." : this._refused ? "Nothing was saved. See above."
       : dirty ? "Unsaved changes" : this._status;
     this._showSaveBar(e.saveBar, `${def.label}: ${onTriggers ? "triggers" : `actions in ${where}`}`, state,
       onTriggers ? "Save triggers" : "Save actions", dirty);

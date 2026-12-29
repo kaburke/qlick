@@ -102,13 +102,17 @@ class Listener:
         removes one.
 
         All the new triggers are registered before the old ones are released, so if any of
-        them is refused (ConfigError) the old ones stay in place.
+        them is refused (ConfigError, with the gesture as its part) the old ones stay in place.
         """
         new: dict[str, tuple[Callable[[], None], list[Any]]] = {}
         try:
             for gesture, wanted in triggers.items():
                 if wanted:
-                    new[gesture] = await self._attach(remote, button, gesture, wanted)
+                    try:
+                        new[gesture] = await self._attach(remote, button, gesture, wanted)
+                    except ConfigError as err:
+                        err.part = gesture
+                        raise
         except BaseException:
             for detach, _ in new.values():
                 self._release(detach)

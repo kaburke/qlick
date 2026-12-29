@@ -457,7 +457,7 @@ def test_during_a_switch_action_buttons_do_nothing_and_the_old_activity_stays_cu
     async def go():
         adapter = off()
         q, remote = await home(adapter, "r1")
-        remote.set_actions("a", GOOD)
+        remote.set_actions("a", {"press": GOOD})
         seen = []
         remote.subscribe(lambda: seen.append((remote.switching, remote.current_activity)))
         await q.coordinator.switch(remote, "idle")
