@@ -111,7 +111,7 @@ const STYLE = `
   .gesture { margin-top: 16px; }
   .gesture h4 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 2px; font-size: 1.15em;
     text-transform: none; letter-spacing: 0; color: var(--primary-text-color); }
-  .gesture .note { margin-bottom: 8px; }
+  .gesture ha-selector { display: block; margin-top: 8px; }
   .editor :is(h3, h4) .chip { font-weight: 400; }
   button.link { background: none; color: var(--primary-color); padding: 0; }
   .sw { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
