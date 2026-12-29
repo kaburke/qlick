@@ -3,7 +3,8 @@
  * It depends only on the remote's entity and on the definition of its model. The entity's
  * attributes say which model it is, which buttons the user added and what the current
  * activity is. A tap uses the entity's own action, remote.send_command, for every button, so
- * it does exactly what the physical button does. The drawing is the Remote view's.
+ * it does exactly what the physical button does. So does holding a button, with `hold_secs`.
+ * What a button has for holding is not the card's business. The drawing is the Remote view's.
  *
  * The integration has every page load this script (ha/frontend.py), so nobody has to add it
  * to their dashboards' resources.
@@ -15,6 +16,8 @@ const SIZE_STEP = 0.05;
 // The time from one press to the next while a button is held, in ms. The next one also waits
 // until the last one is done, so nothing is left to run when the button is let go.
 const REPEAT = 100;
+// What says that a button is held. The entity only looks whether it is more than 0.
+const HOLD_SECS = 1;
 
 // How the buttons light up, by setting of the card: what can be chosen, and what counts if
 // nothing is. The color is a name from Home Assistant's own color field, or any CSS color.
@@ -180,7 +183,7 @@ class QlickRemoteCard extends HTMLElement {
       const { RemoteView, loadDefinition } = await loadView();
       const definition = await loadDefinition(model);
       if (model !== this._model) return; // the card shows another remote by now
-      this._view = new RemoteView(definition, { press: (id) => this._press(id).catch(() => {}), hold: (id, signal) => this._repeat(id, signal) });
+      this._view = new RemoteView(definition, { press: (id) => this._press(id).catch(() => {}), hold: (id, { repeats, signal }) => (repeats ? this._repeat(id, signal) : this._press(id, true).catch(() => {})) });
     } catch (err) {
       this._failed = `The remote could not be shown: ${err.message}. Reload the page.`;
       this._say(this._failed);
@@ -236,15 +239,15 @@ class QlickRemoteCard extends HTMLElement {
   // -- pressing --
 
   // Home Assistant shows a message if it fails.
-  _press(id) {
-    return this._hass.callService("remote", "send_command", { entity_id: this._config.entity, command: [id] });
+  _press(id, held = false) {
+    return this._hass.callService("remote", "send_command", { entity_id: this._config.entity, command: [id], ...(held ? { hold_secs: HOLD_SECS } : {}) });
   }
 
   async _repeat(id, signal) {
     while (!signal.aborted) {
       const pause = new Promise((done) => setTimeout(done, REPEAT));
       try {
-        await this._press(id);
+        await this._press(id, true);
       } catch (_) {
         return; // one message is enough
       }

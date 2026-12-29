@@ -226,12 +226,23 @@ def test_send_command_presses_buttons_in_order():
     ent, remote, _ = make_entity()
     pressed = []
 
-    async def press(_remote, button, source, context=None):
-        pressed.append((button, source))
+    async def press(_remote, button, source, context=None, gesture=None):
+        pressed.append((button, source, gesture))
 
     ent._coordinator = SimpleNamespace(press=press)
     run(ent.async_send_command(["a", "b"], num_repeats=2, delay_secs=0))
-    assert pressed == [(b, "entity") for b in ("a", "b", "a", "b")]
+    assert pressed == [(b, "entity", "press") for b in ("a", "b", "a", "b")]
+
+
+def test_send_command_with_a_hold_time_holds_the_buttons():
+    ent, remote, adapter = make_entity("TV")
+    remote.activate("tv")
+    remote.set_actions("a", [{"action": "p.p"}])
+    remote.set_actions("a", [{"action": "h.h"}], "global", "hold")
+    for hold_secs in (0, 0.0, 0.1, 1):  # Home Assistant always sends it; 0 is its default
+        run(ent.async_send_command(["a"], hold_secs=hold_secs))
+    run(ent.async_send_command(["a"]))
+    assert {s.name.split("/")[-1]: len(s.runs) for s in adapter.scripts} == {"press": 3, "hold": 2}
 
 
 def test_an_unknown_button_is_refused_before_anything_is_pressed():

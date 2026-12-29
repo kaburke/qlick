@@ -15,8 +15,10 @@ from typing import Any
 from homeassistant.components.remote import (
     ATTR_ACTIVITY,
     ATTR_DELAY_SECS,
+    ATTR_HOLD_SECS,
     ATTR_NUM_REPEATS,
     DEFAULT_DELAY_SECS,
+    DEFAULT_HOLD_SECS,
     DEFAULT_NUM_REPEATS,
     RemoteEntity,
     RemoteEntityFeature,
@@ -27,7 +29,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DOMAIN
+from .const import DOMAIN, HOLD, PRESS
 from .coordinator import Coordinator
 from .integration import Qlick
 from .qlick_remote import QlickRemote
@@ -117,16 +119,21 @@ class QlickRemoteEntity(RemoteEntity):
         await self._coordinator.switch(self._remote, None, self._context)
 
     async def async_send_command(self, command: Iterable[str], **kwargs: Any) -> None:
-        """Press buttons, given by id, in order. The same as pressing them by hand."""
+        """Press buttons, given by id, in order. The same as pressing them by hand.
+
+        With `hold_secs` above 0 they are held. How long makes no difference: a button only
+        has actions for a press and for a hold.
+        """
         buttons = list(command)
         for button in buttons:
             if not self._remote.has_button(button):
                 raise ServiceValidationError(f"This remote has no button called {button}.")
         presses = buttons * kwargs.get(ATTR_NUM_REPEATS, DEFAULT_NUM_REPEATS)
         delay = kwargs.get(ATTR_DELAY_SECS, DEFAULT_DELAY_SECS)
+        gesture = HOLD if kwargs.get(ATTR_HOLD_SECS, DEFAULT_HOLD_SECS) > 0 else PRESS
         for i, button in enumerate(presses):
             if i:
                 await asyncio.sleep(delay)
             await self._coordinator.press(
-                self._remote, button, "entity", context=self._context
+                self._remote, button, "entity", context=self._context, gesture=gesture
             )

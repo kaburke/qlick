@@ -22,7 +22,7 @@ const WIDE = {
       entities: { "remote.tv": { entity_id: "remote.tv", platform: "other" }, "remote.lounge": { entity_id: "remote.lounge", platform: "qlick" } },
       states: attributes ? { "remote.lounge": { state, attributes } } : {},
       callService: async (domain, service, data) => {
-        window.__sent.push([domain, service, data.entity_id, ...data.command].join(" "));
+        window.__sent.push([domain, service, data.entity_id, ...data.command, ...(data.hold_secs > 0 ? ["held"] : [])].join(" "));
         await new Promise((done) => setTimeout(done, window.__delay));
         if (window.__refuse) throw new Error("refused");
       },
@@ -99,14 +99,16 @@ const WIDE = {
   check("the keyboard works too", (await sent()).join() === "remote send_command remote.lounge ok");
 
   // ---- holding ----
-  const hold = async (id, ms, then = () => page.mouse.up()) => {
-    const at = await shape(id);
+  let last; // what was sent, without the entity
+  const holdAt = async (at, ms, then = () => page.mouse.up()) => {
     await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
     await page.mouse.down(); await wait(ms); await then(); await wait(50);
-    return (await sent()).length;
+    last = (await sent()).map((s) => s.split(" ").slice(3).join(" "));
+    return last.length;
   };
+  const hold = async (id, ...more) => holdAt(await shape(id), ...more);
   r = await hold("vol_up", 1000);
-  check("holding a button that normally repeats repeats it", r >= 4 && r <= 9, r);
+  check("holding a button that normally repeats repeats it, as held", r >= 4 && r <= 9 && last.every((s) => s === "vol_up held"), last.join());
   await wait(400);
   check("letting go ends that, and nothing stays lit", (await sent()).length === 0 && (await card.locator(".lit").count()) === 0);
   await q(() => { window.__delay = 300; });
@@ -115,8 +117,12 @@ const WIDE = {
   await wait(400);
   check("so nothing is left to run after letting go", (await sent()).length === 0);
   await q(() => { window.__delay = 0; });
-  check("any other button is pressed once, when it is let go", (await hold("play", 700)) === 1);
-  check("a short press of a repeating one too", (await hold("vol_up", 100)) === 1);
+  check("any other button is held once, and letting go is not a press", (await hold("play", 1200)) === 1 && last.join() === "play held", last.join());
+  r = 0;
+  await hold("play", 600, async () => { r = await q(() => window.__sent.length); await page.mouse.up(); });
+  check("before it is let go", r === 1, r);
+  check("a tap that takes a little longer is still a press", (await hold("play", 350)) === 1 && last.join() === "play", last.join());
+  check("a short press of a repeating one too", (await hold("vol_up", 100)) === 1 && last.join() === "vol_up", last.join());
   r = await hold("vol_up", 600, () => page.mouse.move(2, 2));
   await wait(300);
   check("leaving the button ends it", r > 0 && (await sent()).length === 0, r);
@@ -147,6 +153,8 @@ const WIDE = {
   check("a finger that moves while it holds does not scroll the page", r.sent >= 4 && r.scrolled === 0, JSON.stringify(r));
   r = await press("vol_up", [-5, -15, -40, -80, -120], 20);
   check("swiping over a button scrolls, and presses nothing", r.sent === 0 && r.scrolled > 50, JSON.stringify(r));
+  r = await press("play", [], 800);
+  check("holding any other button with a finger holds it once", r.sent === 1, JSON.stringify(r));
 
   // ---- own buttons ----
   const own = (n) => Array.from({ length: n }, (_, i) => ({ id: `own_${i}`, name: `Own ${i}` }));
@@ -157,6 +165,10 @@ const WIDE = {
   check("in one column while they fit, without pages", r === 1 && (await card.locator(".page").count()) === 0, r);
   await card.locator(".own").nth(1).click();
   check("tapping one presses it and lights it", (await sent()).join() === "remote send_command remote.lounge own_1" && (await card.locator(".own.lit").count()) === 1);
+  await holdAt(await card.locator(".own").nth(2).boundingBox(), 800);
+  check("holding one holds it", last.join() === "own_2 held" && (await card.locator(".own.lit").count()) === 0, last.join());
+  await card.locator(".own").nth(2).focus(); await page.keyboard.press("Enter"); await wait(50);
+  check("the keyboard presses one, also after holding it", (await sent()).join() === "remote send_command remote.lounge own_2");
   await show({ own_buttons: own(11) });
   r = await card.locator(".screen").evaluate((e) => getComputedStyle(e).gridTemplateColumns.split(" ").length);
   check("in two if not, and more than that makes pages", r === 2 && (await card.locator(".own").count()) === 8 && (await card.locator(".pages").textContent()) === "1 / 2", r);

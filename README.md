@@ -140,7 +140,7 @@ Each remote also has a `remote` entity, for dashboards and automations:
 
 - `remote.turn_on` starts an activity, given by name or id in `activity`. With none given, it starts the last one used, even if it was interrupted, or else the first.
 - `remote.turn_off` switches to Off, which ends the current activity.
-- `remote.send_command` presses buttons, given by id (for example `vol_up`) in `command`, just like the physical buttons.
+- `remote.send_command` presses buttons, given by id (for example `vol_up`) in `command`, just like the physical buttons. With `hold_secs` above 0, it holds them, for their [Hold](#press-and-hold) actions. How long makes no difference.
 
 The entity is on from the moment an activity starts, and off when the switch to Off has finished. Its `switching` attribute is true while a switch is running, and `current_activity` changes when the switch has finished.
 
@@ -151,7 +151,7 @@ The current activity is kept through a restart, a crash or a power cut.
 The remote card puts a remote on a dashboard, to use like the real one. Edit the dashboard, press **Add card**, search for **Qlick remote** and choose the remote. If it isn't there right after installing or updating Qlick, reload the page.
 
 - **Tap a button** to do what the button on the remote does. A tap just beside a button counts for it too.
-- **Hold a volume, channel, page or arrow button** to repeat it. Each repeat waits until the last one is done.
+- **Hold a button** for half a second to use its [Hold](#press-and-hold). A volume, channel, page or arrow button starts sooner, and repeats until you let go. Each repeat waits until the last one is done.
 - **The line above the remote** shows the current activity, Off, or Switching… while a switch is running.
 - **The magnifying glasses** make the remote smaller or larger. The size is remembered on the device you use.
 - **Your own buttons** are on the remote's touchscreen, in the order they have in Qlick. If there are too many, the arrows beside it turn the pages. Without any, the touchscreen is left out. One that switches to an activity, Off or Help shows its icon, if you gave it one.

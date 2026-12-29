@@ -32,9 +32,12 @@ const OWN = { height: 42, gap: 7, padding: 6 };
 const GLOW = { none: [0, 0, 0.55], soft: [0.35, 2, 0.7], medium: [0.65, 3, 0.85], strong: [1, 5, 1] };
 const BLUR = 3.2;
 
-// How long a key is lit after a tap, and how long to hold one before it repeats, in ms.
+// How long a button is lit after a tap, in ms.
 const LIT = 350;
-const HOLD = 300;
+// How long a touch is before it counts as holding the button, in ms. One that normally repeats
+// starts sooner. For any other, holding can do something else than a tap, so a slow tap may not
+// count: 500 is what Home Assistant's own cards use.
+const HOLD = { repeating: 300, other: 500 };
 
 // The rest is relative to a typical key, because every definition has its own units.
 const REACH = 0.5; // how far beyond a key a tap still counts for it
@@ -61,7 +64,7 @@ const CARD_STYLE = `
   .screen, .below { display: grid; box-sizing: border-box; }
   .screen { position: absolute; background: #050506; border-radius: 9px; box-shadow: 0 0 0 1px #44464b; }
   .below { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px 0 0; }
-  .own { display: flex; align-items: center; justify-content: center; gap: 6px; position: relative; min-width: 0; padding: 2px 4px; border: 1px solid; border-radius: 8px;
+  .own { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; display: flex; align-items: center; justify-content: center; gap: 6px; position: relative; min-width: 0; padding: 2px 4px; border: 1px solid; border-radius: 8px;
     font: inherit; font-size: 12px; line-height: 1.15; overflow-wrap: anywhere; cursor: pointer;
     touch-action: manipulation; -webkit-tap-highlight-color: transparent; --mdc-icon-size: 20px; }
   .own ha-icon { flex: none; display: flex; }
@@ -264,8 +267,9 @@ export function sampleKey(mark) {
 // -- the view ---------------------------------------------------------------------------------
 
 export class RemoteView {
-  /* `press(id)` is called when a button is tapped or clicked. `hold(id, signal)`, if it is
-   * given, when a button that normally repeats is held; the signal says when it is let go.
+  /* `press(id)` is called when a button is tapped or clicked. `hold(id, { repeats, signal })`,
+   * if it is given, is called instead when a button is held: `repeats` says whether it is one
+   * that normally repeats, and the signal when it is let go.
    * `flat` chooses the panel's style. The user's own buttons are only drawn in the card's
    * style: the panel shows them beside the image. */
   constructor(definition, { flat = false, press, hold = null }) {
@@ -280,7 +284,7 @@ export class RemoteView {
     this._own = [];
     this._page = 0;
     this._scale = 1;
-    this._holding = null; // the button that is held: { start, stop, id }
+    this._holding = null; // the button that is held: { id, repeats, start, stop }
     this._wasHeld = false; // so that the click at the end of holding is not a tap
     this.element = html("div", { class: "remoteview", style: `--part: ${this._typical / 28}` });
     this._root = this.element.attachShadow({ mode: "open" });
@@ -485,39 +489,43 @@ export class RemoteView {
 
   _listen() {
     const image = this._stage.querySelector("svg");
-    image.addEventListener("click", (ev) => {
-      if (this._wasHeld) {
+    // Where a button can be, and which one is there for a tap or a touch.
+    const ownAt = (ev) => {
+      const own = ev.target.closest(".own");
+      return own && { id: own.dataset.button, repeats: false };
+    };
+    const places = [[image, (ev) => this._keyAt(ev)], [this._screen, ownAt], [this._below, ownAt]];
+    for (const [place, buttonAt] of places) {
+      place.addEventListener("click", (ev) => {
+        const held = this._wasHeld && ev.detail > 0; // the keyboard's click has no detail
         this._wasHeld = false;
-        return;
-      }
-      const key = this._keyAt(ev);
-      if (key) this._tap(key.id);
-    });
+        const button = !held && buttonAt(ev);
+        if (button) this._tap(button.id);
+      });
+    }
     image.addEventListener("keydown", (ev) => {
       const key = ev.target.closest?.(".key");
       if (!key || ev.repeat || (ev.key !== "Enter" && ev.key !== " ")) return;
       ev.preventDefault();
       this._tap(key.dataset.button);
     });
-    for (const place of [this._screen, this._below]) {
-      place.addEventListener("click", (ev) => {
-        const own = ev.target.closest(".own");
-        if (own) this._tap(own.dataset.button);
-      });
-    }
     if (!this._hold) return;
-    image.addEventListener("pointerdown", (ev) => {
-      this._letGo();
-      this._wasHeld = false;
-      const key = ev.isPrimary && ev.button === 0 && this._keyAt(ev);
-      if (key?.repeats) this._holding = { id: key.id, start: setTimeout(() => this._startHold(), HOLD) };
-    });
-    // The browser cancels the pointer when it starts to scroll.
-    for (const end of ["pointerup", "pointercancel", "pointerleave"]) image.addEventListener(end, () => this._letGo());
-    // While a button repeats, a finger that moves a little may not scroll the page, and a
-    // long press may not open a menu.
-    image.addEventListener("touchmove", (ev) => { if (this._holding?.stop && ev.cancelable) ev.preventDefault(); }, { passive: false });
-    image.addEventListener("contextmenu", (ev) => { if (this._holding) ev.preventDefault(); });
+    for (const [place, buttonAt] of places) {
+      place.addEventListener("pointerdown", (ev) => {
+        this._letGo();
+        this._wasHeld = false;
+        const button = ev.isPrimary && ev.button === 0 && buttonAt(ev);
+        if (!button) return;
+        const { id, repeats } = button;
+        this._holding = { id, repeats, start: setTimeout(() => this._startHold(), repeats ? HOLD.repeating : HOLD.other) };
+      });
+      // The browser cancels the pointer when it starts to scroll.
+      for (const end of ["pointerup", "pointercancel", "pointerleave"]) place.addEventListener(end, () => this._letGo());
+      // While a button is held, a finger that moves a little may not scroll the page, and a
+      // long press may not open a menu.
+      place.addEventListener("touchmove", (ev) => { if (this._holding?.stop && ev.cancelable) ev.preventDefault(); }, { passive: false });
+      place.addEventListener("contextmenu", (ev) => { if (this._holding) ev.preventDefault(); });
+    }
   }
 
   _tap(id) {
@@ -526,10 +534,11 @@ export class RemoteView {
   }
 
   _startHold() {
-    this._holding.stop = new AbortController();
+    const { id, repeats } = this._holding;
+    const stop = this._holding.stop = new AbortController();
     this._wasHeld = true;
-    this._light(this._holding.id);
-    this._hold(this._holding.id, this._holding.stop.signal);
+    this._light(id);
+    this._hold(id, { repeats, signal: stop.signal });
   }
 
   _letGo() {
