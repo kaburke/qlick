@@ -123,8 +123,11 @@ def test_a_hair_button_offers_its_signal_and_what_its_button_adds():
     assert got.sets == {
         "press": {"press": [PRESSED]},
         "repeat": {"press": [PRESSED], "hold": [{**held, "options": {"interval": {"milliseconds": 50}}}]},
-        # the Signal would also fire at the start of a hold
-        "hold": {"press": [{"trigger": "button.pressed", "target": {"entity_id": "event.held"}}], "hold": [held]},
+        # the Signal would also fire at the start of a hold; the options are what HA's editor would add
+        "hold": {
+            "press": [{"trigger": "button.pressed", "target": {"entity_id": "event.held"}, "options": {"press_count": "1"}}],
+            "hold": [{**held, "options": {}}],
+        },
     }
 
 

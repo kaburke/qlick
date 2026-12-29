@@ -48,7 +48,10 @@ def source_button(name: str, signal: str, button: str | None) -> SourceButton:
         held = {"trigger": "button.held", **target}
         repeating = {**held, "options": {"interval": {"milliseconds": REPEAT_INTERVAL_MS}}}
         sets[Choice.REPEAT] = {PRESS: [heard], HOLD: [repeating]}
-        sets[Choice.HOLD] = {PRESS: [{"trigger": "button.pressed", **target}], HOLD: [held]}
+        # HA's trigger editor adds these default options when it opens a trigger without them, and
+        # the button would then show as unsaved.
+        pressed = {"trigger": "button.pressed", **target, "options": {"press_count": "1"}}
+        sets[Choice.HOLD] = {PRESS: [pressed], HOLD: [{**held, "options": {}}]}
     return SourceButton(signal, name, sets)
 
 
