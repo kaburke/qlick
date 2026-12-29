@@ -14,12 +14,12 @@ shows them.
 Saved form (one per remote):
 
     {
-      "version": 7,
+      "version": 8,
       "buttons": [{"id": "netflix", "label": "Netflix"}, ...],
       "activities": [<see activity.py>, ...],
       "icons": {"off": "mdi:power", "help": "mdi:help-circle"},      or null for no icon
-      "bindings": {"vol_up": [<trigger in the editor's format>, ...]},
-      "mappings": {"vol_up": {"actions": {"global": [<action>, ...]}},
+      "bindings": {"vol_up": {"press": [<trigger in the editor's format>, ...]}},
+      "mappings": {"vol_up": {"actions": {"press": {"global": [<action>, ...]}}},
                    "tv": {"switch": "watch_tv"}},
       "state": {"current_activity": "watch_tv", "last_activity": "watch_tv"}
     }
@@ -27,7 +27,7 @@ Saved form (one per remote):
 "state" is not configuration: it changes when the remote is used. A current_activity
 of null is Off.
 
-What a button does is a Mapping (see `mapping.py`), at most one per button.
+A button can be used in more than one way, called a gesture: see GESTURES in const.py. What a button does is a Mapping (see `mapping.py`), at most one per button.
 """
 
 from __future__ import annotations
@@ -49,12 +49,12 @@ from .activity import (
     is_ready_rule,
     parse_activities,
 )
-from .const import GLOBAL, STORAGE_VERSION
+from .const import GESTURES, GLOBAL, PRESS, STORAGE_VERSION
 from .definition import Button, Group, RemoteDefinition
 from .errors import ConfigError
 from .mapping import (
     CURRENT,
-    ActionList,
+    ActionLists,
     ActionMapping,
     Mapping,
     Resolved,
@@ -75,6 +75,8 @@ ICON_KEYS = {None: "off", CURRENT: "help"}  # by the target of a switch button
 
 # The heading for the remote's own buttons.
 OWN_GROUP = Group("added", "Added buttons")
+
+TriggerList = list[dict[str, Any]]
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -104,11 +106,12 @@ class QlickRemote:
         self._icons: dict[str, str | None] = {
             key: icon if is_icon(icon := icons.get(key)) else None for key in FIRST_ICONS
         } if isinstance(icons, dict) else dict(FIRST_ICONS)
-        self._bindings: dict[str, list[dict[str, Any]]] = {
-            str(button): copy.deepcopy(triggers)
-            for button, triggers in _section(saved, "bindings").items()
-            if triggers and is_step_list(triggers)
-        }
+        # By button and then by gesture, without what is empty.
+        self._bindings: dict[str, dict[str, TriggerList]] = {}
+        for button, by_gesture in _section(saved, "bindings").items():
+            for gesture, triggers in by_gesture.items() if isinstance(by_gesture, dict) else ():
+                if gesture in GESTURES and triggers and is_step_list(triggers):
+                    self._bindings.setdefault(str(button), {})[gesture] = copy.deepcopy(triggers)
         ids = {a.id for a in self._activities}
         self._mappings: dict[str, Mapping] = {
             str(button): mapping
@@ -189,16 +192,16 @@ class QlickRemote:
         activity = self.activity(resolved.target)
         return activity.icon if activity is not None else None
 
-    def bindings(self) -> dict[str, list[dict[str, Any]]]:
-        """A copy of the trigger bindings, keyed by button id."""
+    def bindings(self) -> dict[str, dict[str, TriggerList]]:
+        """A copy of the trigger bindings, keyed by button id and then gesture."""
         return copy.deepcopy(self._bindings)
 
     def mappings(self) -> dict[str, dict[str, Any]]:
         """The saved form of each mapping, keyed by button id."""
         return {button: mapping.to_dict() for button, mapping in self._mappings.items()}
 
-    def action_lists(self) -> dict[str, dict[str, ActionList]]:
-        """A copy of every action list, keyed by button id and then scope."""
+    def action_lists(self) -> dict[str, ActionLists]:
+        """A copy of every action list, keyed by button id, then gesture and then scope."""
         found = {button: m.action_lists() for button, m in self._mappings.items()}
         return {button: lists for button, lists in found.items() if lists}
 
@@ -336,12 +339,12 @@ class QlickRemote:
 
     # -- resolving a press -----------------------------------------------------
 
-    def resolve(self, button: str) -> Resolved | None:
-        """What a press of this button does now: run actions, switch, or None."""
+    def resolve(self, button: str, gesture: str = PRESS) -> Resolved | None:
+        """What using this button does now: run actions, switch, or None."""
         mapping = self._mappings.get(button)
         # During a switch, only switch buttons work, just as in Off.
         current = None if self._switching else self._current
-        return mapping.resolve(current) if mapping is not None else None
+        return mapping.resolve(current, gesture) if mapping is not None else None
 
     # -- changing the configuration ---------------------------------------------
     #
@@ -394,8 +397,13 @@ class QlickRemote:
         activity = self.check_copy_activity(activity_id, name)
         self._activities.append(activity)
         for button, mapping in list(self._mappings.items()):
-            if self.has_button(button) and (actions := mapping.action_lists().get(activity_id)):
-                self._replace(button, mapping.with_actions(activity.id, actions))
+            if not self.has_button(button):
+                continue
+            copied: Mapping | None = mapping
+            for gesture, lists in mapping.action_lists().items():
+                if copied is not None and (actions := lists.get(activity_id)):
+                    copied = copied.with_actions(activity.id, actions, gesture)
+            self._replace(button, copied)
         self._publish()
         return activity
 
@@ -541,18 +549,27 @@ class QlickRemote:
             raise ConfigError("That button is not on this remote.", str(button))
         return button
 
-    def check_binding(self, button: Any, triggers: Any) -> list[dict[str, Any]]:
+    @staticmethod
+    def _check_gesture(gesture: Any) -> None:
+        if gesture not in GESTURES:
+            raise ConfigError("A button can't be used like that.", str(gesture))
+
+    def check_binding(self, button: Any, triggers: dict[str, Any]) -> dict[str, TriggerList]:
+        """`triggers` has a list for each gesture that changes."""
         button = self._check_button(button)
-        path = f"bindings.{button}"
-        if not is_step_list(triggers):
-            raise ConfigError("Triggers must be a list of triggers.", path)
+        for gesture, wanted in triggers.items():
+            self._check_gesture(gesture)
+            if not is_step_list(wanted):
+                raise ConfigError(
+                    "Triggers must be a list of triggers.", f"bindings.{button}.{gesture}"
+                )
         return copy.deepcopy(triggers)
 
-    def set_binding(self, button: Any, triggers: Any) -> None:
-        """Store the triggers for a button. An empty list removes the binding."""
-        triggers = self.check_binding(button, triggers)
-        if triggers:
-            self._bindings[button] = triggers
+    def set_binding(self, button: Any, triggers: dict[str, Any]) -> None:
+        """Store the triggers of a button for the given gestures. An empty list removes them."""
+        changed = {**self._bindings.get(button, {}), **self.check_binding(button, triggers)}
+        if kept := {gesture: found for gesture, found in changed.items() if found}:
+            self._bindings[button] = kept
         else:
             self._bindings.pop(button, None)
 
@@ -587,17 +604,23 @@ class QlickRemote:
             self._replace(button, mapping.without_switch())
             self._publish()
 
-    def _with_actions(self, button: Any, actions: Any, scope: str) -> Mapping | None:
+    def _with_actions(self, button: Any, actions: Any, scope: str, gesture: str) -> Mapping | None:
         button = self._check_button(button)
         self._check_scope(scope)
+        self._check_gesture(gesture)
         if not is_step_list(actions):
             raise ConfigError("Actions must be a list of steps.", f"mappings.{scope}.{button}")
-        return self._mappings.get(button, ActionMapping({})).with_actions(scope, actions)
+        mapping = self._mappings.get(button, ActionMapping({}))
+        return mapping.with_actions(scope, actions, gesture)
 
-    def check_actions(self, button: Any, actions: Any, scope: str = GLOBAL) -> None:
+    def check_actions(
+        self, button: Any, actions: Any, scope: str = GLOBAL, gesture: str = PRESS
+    ) -> None:
         """A switch button is refused too: it runs no actions."""
-        self._with_actions(button, actions, scope)
+        self._with_actions(button, actions, scope, gesture)
 
-    def set_actions(self, button: Any, actions: Any, scope: str = GLOBAL) -> None:
-        """Set what a button runs in one scope. An empty list clears it."""
-        self._replace(button, self._with_actions(button, actions, scope))
+    def set_actions(
+        self, button: Any, actions: Any, scope: str = GLOBAL, gesture: str = PRESS
+    ) -> None:
+        """Set what a button runs for one gesture in one scope. An empty list clears it."""
+        self._replace(button, self._with_actions(button, actions, scope, gesture))

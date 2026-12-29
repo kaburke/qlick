@@ -56,8 +56,8 @@ def test_the_listener_drops_them_before_the_action():
     adapter = FakeAdapter()
     ex = Executor(adapter)
     listener = Listener(adapter, Coordinator(ex, DeviceTracker(adapter), Persistence(FakeStore())))
-    remote = on(QlickRemote("r1", DEFINITION, {"mappings": {"a": {"actions": {"global": [{"action": "x.y"}]}}}}))
-    run(listener.bind(remote, "a", [{"trigger": "state", "entity_id": "event.e"}]))
+    remote = on(QlickRemote("r1", DEFINITION, {"mappings": {"a": {"actions": {"press": {"global": [{"action": "x.y"}]}}}}}))
+    run(listener.bind(remote, "a", {"press": [{"trigger": "state", "entity_id": "event.e"}]}))
     reg = adapter.live()[0]
     run(reg.fire(change("unavailable", "2026-12-22T05:00:00")))
     run(reg.fire(change("2026-12-22T05:00:00", "unavailable")))
@@ -203,14 +203,14 @@ def test_missing_things_show_up_as_problems_in_the_payload():
     adapter.missing_in_triggers = lambda validated: ["missing_entity", "missing_device"] if "gone" in str(validated) else []
     adapter.missing_in_script = lambda script: ["missing_area"] if "attic" in str(script.actions) else []
     q, remote = qlick_with(adapter)
-    run(q.configurator.set_binding(remote, "a", [{"trigger": "state", "entity_id": "event.gone"}]))
-    run(q.configurator.set_binding(remote, "b", [{"trigger": "state", "entity_id": "event.fine"}]))
+    run(q.configurator.set_binding(remote, "a", {"press": [{"trigger": "state", "entity_id": "event.gone"}]}))
+    run(q.configurator.set_binding(remote, "b", {"press": [{"trigger": "state", "entity_id": "event.fine"}]}))
     run(q.configurator.set_actions(remote, "a", [{"action": "light.turn_on", "target": {"area_id": "attic"}}]))
     problems = payload(q, q.remote("r1"), "Lounge")["problems"]
     assert [(p["where"], p["button"], p["kind"], p["category"], p["text"]) for p in problems] == [
-        ("bindings.a", "a", "trigger", "missing_entity", "missing entity in trigger"),
-        ("bindings.a", "a", "trigger", "missing_device", "missing device in trigger"),
-        ("mappings.global.a", "a", "action", "missing_area", "missing area in action"),
+        ("bindings.a.press", "a", "trigger", "missing_entity", "missing entity in trigger"),
+        ("bindings.a.press", "a", "trigger", "missing_device", "missing device in trigger"),
+        ("mappings.global.a.press", "a", "action", "missing_area", "missing area in action"),
     ]
     adapter.missing_in_triggers = lambda validated: []
     adapter.missing_in_script = lambda script: []
@@ -221,23 +221,23 @@ def test_refused_and_missing_problems_can_both_be_on_one_button():
     adapter = FakeAdapter()
     adapter.missing_in_triggers = lambda validated: ["missing_entity"]
     q = qlick_from(adapter, Persistence(FakeStore({"version": 1, "remotes": {"r1": {
-        "bindings": {"a": [{"trigger": "state", "entity_id": "event.e"}], "ghost": [{"trigger": "state", "entity_id": "event.e"}]},
-        "mappings": {"a": {"actions": {"global": [{"action": "bad.thing"}]}}, "ghost": {"actions": {"global": [{"action": "x.y"}]}}}}}})), {"tiny": DEFINITION})
+        "bindings": {"a": {"press": [{"trigger": "state", "entity_id": "event.e"}]}, "ghost": {"press": [{"trigger": "state", "entity_id": "event.e"}]}},
+        "mappings": {"a": {"actions": {"press": {"global": [{"action": "bad.thing"}]}}}, "ghost": {"actions": {"press": {"global": [{"action": "x.y"}]}}}}}}})), {"tiny": DEFINITION})
     run(q.async_load())
     run(q.async_add_remote("r1", "tiny"))
     got = {(p["where"], p["category"]) for p in payload(q, q.remote("r1"), "Lounge")["problems"]}
     assert got == {
-        ("bindings.a", "missing_entity"),
-        ("mappings.global.a", "bad"),
-        ("bindings.ghost", "not_on_remote"),
-        ("mappings.global.ghost", "not_on_remote"),
+        ("bindings.a.press", "missing_entity"),
+        ("mappings.global.a.press", "bad"),
+        ("bindings.ghost.press", "not_on_remote"),
+        ("mappings.global.ghost.press", "not_on_remote"),
     }
 
 
 def test_a_problem_names_the_button_and_the_category_in_short_words():
     from qlick.problems import make_problem
 
-    p = make_problem("mappings.global.menu", "bad", "Invalid thing")
+    p = make_problem("mappings.global.menu.press", "bad", "Invalid thing")
     assert (p["button"], p["kind"], p["text"], p["message"]) == ("menu", "action", "bad action", "Invalid thing")
-    assert make_problem("bindings.num_5", "not_on_remote")["text"] == "not on this remote"
-    assert make_problem("bindings.num_5", "missing_label")["text"] == "missing label in trigger"
+    assert make_problem("bindings.num_5.press", "not_on_remote")["text"] == "not on this remote"
+    assert make_problem("bindings.num_5.press", "missing_label")["text"] == "missing label in trigger"

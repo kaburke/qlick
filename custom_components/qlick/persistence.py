@@ -7,7 +7,7 @@ touches this file, so removing a remote must delete its section here.
 The store is passed in, so this class needs no Home Assistant code to be tested.
 Anything with `async_load`, `async_delay_save` and `async_save` works.
 
-    {"version": 7, "remotes": {"<remote id>": <that QlickRemote's saved form>}}
+    {"version": 8, "remotes": {"<remote id>": <that QlickRemote's saved form>}}
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import copy
 import logging
 from typing import Any, Protocol
 
-from .const import GLOBAL, SAVE_DELAY, STORAGE_VERSION
+from .const import GLOBAL, PRESS, SAVE_DELAY, STORAGE_VERSION
 from .errors import ConfigError
 
 _LOGGER = logging.getLogger(__name__)
@@ -42,6 +42,7 @@ def migrate(old_version: int, data: dict[str, Any]) -> dict[str, Any]:
     shutdown actions.
     Version 6: each activity also has an icon, or null.
     Version 7: Off and Help also have an icon, or null.
+    Version 8: triggers and actions are kept by gesture. All there were become those of a press.
     """
     if old_version > STORAGE_VERSION:
         raise ConfigError(
@@ -64,6 +65,13 @@ def migrate(old_version: int, data: dict[str, Any]) -> dict[str, Any]:
         if old_version < 7:
             # What the panel showed for them until now.
             remote.setdefault("icons", {"off": "mdi:power", "help": "mdi:help-circle"})
+        if old_version < 8:
+            bindings, mappings = remote.get("bindings"), remote.get("mappings")
+            if isinstance(bindings, dict):
+                remote["bindings"] = {button: {PRESS: found} for button, found in bindings.items()}
+            for mapping in mappings.values() if isinstance(mappings, dict) else ():
+                if isinstance(mapping, dict) and "actions" in mapping:
+                    mapping["actions"] = {PRESS: mapping["actions"]}
             remote["version"] = STORAGE_VERSION
     data["version"] = STORAGE_VERSION
     return data

@@ -10,7 +10,7 @@ const { openPanel } = require("./panel_page.js");
   const root = "window.__p.shadowRoot";
   const click = async (sel, ms = 60) => { await q(`${root}.querySelector(${JSON.stringify(sel)}).click()`); await wait(ms); };
   const choose = async (sel, value) => { await q(`(() => { const s = ${root}.querySelector(${JSON.stringify(sel)}); s.value = ${JSON.stringify(value)}; s.dispatchEvent(new Event("change")); })()`); await wait(80); };
-  const editor = { triggers: 0, actions: 1 };
+  const editor = { triggers: 0, holdTriggers: 1, actions: 2, holdActions: 3 };
   const report = (el, value) => q(`${el}.dispatchEvent(new CustomEvent("value-changed", { detail: { value: ${JSON.stringify(value)} }, bubbles: true }))`);
   const editorOf = (which) => `${root}.querySelectorAll(".grid section ha-selector")[${editor[which]}]`;
   const fire = (which, value) => report(editorOf(which), value);
@@ -36,15 +36,15 @@ const { openPanel } = require("./panel_page.js");
   r = await q(`(() => { const r = ${root}; return { title: r.querySelector("h1").textContent, opts: [...r.querySelectorAll("#remote option")].map(o => o.textContent).join("|"),
     buttons: r.querySelectorAll(".item").length, selectors: r.querySelectorAll(".grid ha-selector").length, model: r.querySelector(".pick .note").textContent,
     tabs: [...r.querySelectorAll(".tabs button")].map(t => t.textContent + ":" + t.getAttribute("aria-selected")).join("|") }; })()`);
-  check("panel renders the remotes, the model, the buttons and two editors", r.title === "Qlick" && r.opts === "Lounge|Bedroom" && r.buttons === 40 && r.selectors === 2 && r.model.includes("Harmony One"), JSON.stringify(r));
+  check("panel renders the remotes, the model, the buttons and an editor for each gesture", r.title === "Qlick" && r.opts === "Lounge|Bedroom" && r.buttons === 40 && r.selectors === 4 && r.model.includes("Harmony One"), JSON.stringify(r));
   check("three tabs, opening on Activities", r.tabs === "Activities:true|Actions:false|Triggers:false", r.tabs);
   check("the empty message is hidden", !(await visible(".empty")));
   check("the Activities tab shows only the activities", (await visible(".acts")) && !(await visible(".item")) && !(await visible("#scope")));
   await tab("actions"); await pick("vol_up");
-  check("the Actions tab has the scope choice and only the action editor", (await visible("#scope")) && !(await visible(".acts")) && (await q(`[...${root}.querySelectorAll(".grid section ha-selector")].map(s => !s.closest("[hidden]")).join()`)) === "false,true");
+  check("the Actions tab has the scope choice and only the action editor", (await visible("#scope")) && !(await visible(".acts")) && (await q(`[...${root}.querySelectorAll(".grid section ha-selector")].map(s => !s.closest("[hidden]")).join()`)) === "false,false,true,true");
   await tab("triggers");
-  check("the Triggers tab has no scope choice and only the trigger editor", !(await visible("#scope")) && (await q(`[...${root}.querySelectorAll(".grid section ha-selector")].map(s => !s.closest("[hidden]")).join()`)) === "true,false");
-  check("the button stays selected across tabs, with its trigger loaded", (await text(".grid section:nth-of-type(2) h3")) === "Volume up on Lounge" && (await value("triggers")).includes("button.pressed"));
+  check("the Triggers tab has no scope choice and only the trigger editor", !(await visible("#scope")) && (await q(`[...${root}.querySelectorAll(".grid section ha-selector")].map(s => !s.closest("[hidden]")).join()`)) === "true,true,false,false");
+  check("the button stays selected across tabs, with its trigger loaded", (await text(".grid section:nth-of-type(2) h3 .name")) === "Volume up on Lounge" && (await value("triggers")).includes("button.pressed"));
   check("the Save bar names the button and its triggers", (await status()) === "Volume up: triggers" && (await text(".savebutton")) === "Save triggers" && !(await marked()), await status());
   await tab("actions");
   check("or its actions", (await status()) === "Volume up: actions in Global (except Off)" && (await text(".savebutton")) === "Save actions", await status());
@@ -62,7 +62,7 @@ const { openPanel } = require("./panel_page.js");
   check("the bar says Saved and the highlight goes", (await status()) === "Volume up: actions in Global (except Off) \u2013 Saved." && !(await marked()) && !(await canSaveButton()), await status());
   await fire("actions", [{ bad: 1 }]); await save();
   r = await q(`[...${root}.querySelectorAll(".grid section .error")].map(e => e.textContent).join("")`);
-  check("a refused action shows its message and stays unsaved", r.includes("not a valid action") && (await canSaveButton()) && (await marked()) && (await status()).includes("could not be saved"), r);
+  check("a refused action shows its message and stays unsaved", r.includes("not a valid action") && (await canSaveButton()) && (await marked()) && (await status()).includes("Not everything could be saved"), r);
   await fire("actions", [{ bad: 2 }]);
   check("editing it again clears the message", (await status()).endsWith("Unsaved changes") && (await q(`[...${root}.querySelectorAll(".grid section .error")].map(e => e.textContent).join("")`)) === "", await status());
   await fire("actions", [{ bad: 1 }]); await save();
@@ -365,7 +365,7 @@ const { openPanel } = require("./panel_page.js");
   check("a refused switch shows why and stays unsaved", (await partError("buttons")) === "That activity does not exist." && (await shown("music")) === "num_3" && (await canSave()));
   await click(".revertactivity");
   check("Revert takes it away again", (await shown("music")) === "" && (await offered("music")).includes("num_3"));
-  await state(`(c) => { c.r2.mappings.mute = { actions: { global: [{ action: "g.g" }] } }; }`); await remote("r1"); await remote("r2");
+  await state(`(c) => { c.r2.mappings.mute = { actions: { press: { global: [{ action: "g.g" }] } } }; }`); await remote("r1"); await remote("r2");
   await q(`window.__answers.confirm = false; window.__dialogs.length = 0`);
   const notes = (b) => q(`[...${root}.querySelectorAll('.detail [data-switch="${b}"] .chip')].map((e) => e.textContent).join("|")`);
   await assign("music", "mute");
@@ -379,7 +379,7 @@ const { openPanel } = require("./panel_page.js");
   check("a button that repeats says so before it is saved", (await notes("play")) === "no trigger|repeats while held", await notes("play"));
   await saveActivity(); await click(".detail .remove"); await saveActivity();
   check("a button without actions is saved without asking", (await q(`window.__dialogs.length`)) === 0 && (await shown("music")) === "" && !(await canSave()));
-  await state(`(c) => { delete c.r2.repeating; for (const b of ["stop", "pause"]) c.r2.mappings[b] = { actions: { global: [{ action: "g.g" }] } }; }`); await remote("r1"); await remote("r2");
+  await state(`(c) => { delete c.r2.repeating; for (const b of ["stop", "pause"]) c.r2.mappings[b] = { actions: { press: { global: [{ action: "g.g" }] } } }; }`); await remote("r1"); await remote("r2");
   await q(`window.__answers.confirm = true`);
   await assign("music", "stop"); await assign("music", "pause"); await saveActivity();
   r = await q(`window.__dialogs.join("|")`);
@@ -400,11 +400,11 @@ const { openPanel } = require("./panel_page.js");
   await tab("actions"); await pick("mute");
   r = await q(`[...${root}.querySelectorAll("#scope option")].map(o => o.textContent).join("|")`);
   check("the scopes are global and the activities, without Off", r === "Global (except Off)|Watch TV|Radio", r);
-  check("a set action without a trigger is marked", (await chips("mute")) === "bound:set|shared:no trigger", await chips("mute"));
+  check("a set action without a trigger is marked", (await chips("mute")) === "bound:press|shared:no trigger", await chips("mute"));
   await choose("#scope", "watch_tv");
   r = await text(".grid section:nth-of-type(2)");
-  check("in an activity the action starts empty and says the global one runs", (await value("actions")) === "[]" && r.includes("Action in Watch TV") && r.includes("the global action runs"), r);
-  check("the button list shows it uses the global action", (await chips("mute")).startsWith("shared:global"), await chips("mute"));
+  check("in an activity the action starts empty and says the global one runs", (await value("actions")) === "[]" && r.includes("Actions in Watch TV") && r.includes("the global Press actions run"), r);
+  check("the button list shows it uses the global action", (await chips("mute")).startsWith("shared:global press"), await chips("mute"));
   await fire("actions", [{ action: "w.w" }]);
   await q(`window.__answers.confirm = false`); await choose("#scope", "global");
   r = await q(`${root}.querySelector("#scope").value`);
@@ -412,7 +412,36 @@ const { openPanel } = require("./panel_page.js");
   check("declining the discard prompt keeps the scope", r === "watch_tv", r);
   await save();
   r = await state(`(c) => JSON.stringify(c.r2.mappings.mute)`);
-  check("it is saved for that activity only", r === JSON.stringify({ actions: { global: [{ action: "g.g" }], watch_tv: [{ action: "w.w" }] } }), r);
+  check("it is saved for that activity only", r === JSON.stringify({ actions: { press: { global: [{ action: "g.g" }], watch_tv: [{ action: "w.w" }] } } }), r);
+
+  // ---- press and hold ----
+  const notesOf = () => q(`[...${root}.querySelectorAll(".editor .gesture")].filter(e => !e.closest("[hidden]")).map(e => e.querySelector("h4").textContent + ":" + (e.querySelector(".note").hidden ? "" : e.querySelector(".note").textContent)).join("|")`);
+  await state(`(c) => { c.r2.bindings.ok = { press: [{ trigger: "t" }] }; c.r2.mappings.ok = { actions: { press: { global: [{ action: "g.p" }] }, hold: { global: [{ action: "g.h" }] } } }; }`);
+  await remote("r1"); await remote("r2"); await pick("ok");
+  check("a button has its actions for Press and for Hold", (await value("actions")).includes("g.p") && (await value("holdActions")).includes("g.h") && (await chips("ok")) === "bound:press|bound:hold|shared:no Hold trigger", await chips("ok"));
+  check("Hold says that its trigger is missing", (await notesOf()) === "Press:|Holdno Hold trigger: Set it in Triggers", await notesOf());
+  await choose("#scope", "watch_tv"); await pick("ok");
+  check("in an activity, each one can run its global actions", (await chips("ok")) === "shared:global press|shared:global hold|shared:no Hold trigger" && (await notesOf()).startsWith("Press:Nothing is set here, so the global Press actions run.|Holdno Hold trigger:Nothing is set here, so the global Hold actions run. Set it"), await notesOf());
+  await click(".editor .link");
+  check("the link opens its triggers, where Hold has none", !(await visible("#scope")) && (await chips("ok")) === "bound:press|shared:no Hold trigger" && (await notesOf()).endsWith("|Holdno Hold trigger:What counts as this button being held, in any activity."), await notesOf());
+  await fire("triggers", [{ trigger: "bad" }]); await fire("holdTriggers", [{ trigger: "h" }]);
+  check("Hold with a trigger says what happens if both fire", (await notesOf()).endsWith("If the trigger for Press also fires when you hold the button, both run."), await notesOf());
+  before = await count(); await save();
+  sent = (await calls()).slice(before).map((c) => `${c.gesture}:${c.triggers[0].trigger}`).join();
+  r = await q(`[...${root}.querySelectorAll(".editor .triggerbox .error")].map(e => e.textContent).join("|")`);
+  check("one Save sends both; the refused one says why and the other is saved", sent === "press:bad,hold:h" && r === "bindings.ok: not a valid trigger|" && (await chips("ok")) === "bound:press|bound:hold" && (await canSaveButton()), sent + r);
+  before = await count(); await save();
+  check("saving again sends only what is still unsaved", (await count()) === before + 1 && (await last()).gesture === "press");
+  await revert(); await tab("actions"); await pick("ok");
+  check("with both triggers nothing is missing", (await chips("ok")) === "shared:global press|shared:global hold", await chips("ok"));
+  await fire("holdActions", [{ action: "w.h" }]); await save();
+  sent = await last();
+  check("Hold is saved for the activity, and Press still runs the global actions", sent.type === "qlick/actions/set" && sent.gesture === "hold" && sent.scope === "watch_tv" && (await chips("ok")) === "shared:global press|bound:hold", JSON.stringify(sent));
+  await state(`(c) => { delete c.r2.mappings.ok; }`); await remote("r1"); await remote("r2"); await pick("ok");
+  check("without any actions, both say so", (await notesOf()) === "Press:Nothing is set.|Hold:Nothing is set, so holding it does the same as a press." && (await chips("ok")) === "", await notesOf());
+  await state(`(c) => { delete c.r2.bindings.ok; }`); await remote("r1"); await remote("r2"); await pick("ok");
+  check("a button without any trigger says so beside its name", (await text(".editor h3 .chip")) === "no trigger");
+  await tab("actions"); await pick("mute"); await choose("#scope", "watch_tv");
 
   // ---- suggesting actions ----
   await q(`window.__proposed = { groups: [
@@ -430,7 +459,7 @@ const { openPanel } = require("./panel_page.js");
   await choose("#scope", "global");
   check("suggesting needs an activity", !(await visible(".suggestbtn")));
   // Mute has a global action and an action for the activity here, and Volume down a global one.
-  await state(`(c) => { c.r2.mappings.vol_down = { actions: { global: [{ action: "g.d" }] } }; c.r2.mappings.ch_up = { switch: null }; }`); await remote("r1"); await remote("r2");
+  await state(`(c) => { c.r2.mappings.vol_down = { actions: { press: { global: [{ action: "g.d" }] } } }; c.r2.mappings.ch_up = { switch: null }; }`); await remote("r1"); await remote("r2");
   await choose("#scope", "watch_tv"); await click(".suggestbtn", 100);
   r = await q(`[...${root}.querySelectorAll(".suggest .fhead")].map(g => g.textContent + (g.querySelector("select")?.value ?? "-")).join("|")`);
   check("each group starts blank", (await visible(".suggest")) && (await text(".suggest h3")) === "Suggest actions for Watch TV" && r === "Power and screen-|Navigation-|Volume and channelNoneOnkyo (Onkyo AVR)Shield|PlaybackNoneShield|KeypadNo matching device-" && (await text(".suggest .go")) === "Save 0 changes" && await q(`${root}.querySelector(".suggest .go").disabled`), r);
@@ -460,7 +489,7 @@ const { openPanel } = require("./panel_page.js");
   check("an existing action can be replaced, and one can be left out", (await text(".suggest .go")) === "Save 3 changes" && (await fills(".suggest")).includes("Volume down: Turn down the volume") && (await fills(".suggest")).includes("Play: None"), await fills(".suggest"));
   await click(".suggest .go", 100);
   sent = await last();
-  check("one button saves them, for this activity", sent.type === "qlick/suggestions/apply" && sent.activity_id === "watch_tv" && JSON.stringify(sent.picks) === '{"vol_up":"mp.amp/up","vol_down":"mp.amp/down","stop":"mp.box/stop"}' && (await chips("vol_up")).startsWith("bound:set"), JSON.stringify(sent));
+  check("one button saves them, for this activity", sent.type === "qlick/suggestions/apply" && sent.activity_id === "watch_tv" && JSON.stringify(sent.picks) === '{"vol_up":"mp.amp/up","vol_down":"mp.amp/down","stop":"mp.box/stop"}' && (await chips("vol_up")).startsWith("bound:press"), JSON.stringify(sent));
   r = await fills(".suggest");
   check("a refused one stays, with the reason, and what is saved is now kept", (await text(".suggest .error")).startsWith("Saved 2. 1 could not") && (await text(".suggest .frow .error")) === "not a valid action" && r.includes("Volume up: Keep existing|Volume down: Keep existing") && r.includes("Stop: Stop") && (await text(".suggest .go")) === "Save 1 change", r);
   await choose(row("stop"), ""); await choose(row("play"), "mp.box/play"); await click(".suggest .go", 100);
@@ -469,7 +498,7 @@ const { openPanel } = require("./panel_page.js");
   check("Cancel closes it and saves nothing", !(await visible(".suggest")) && (await count()) === before);
   await click(".suggestbtn", 100); await choose(group("volch"), "amp"); await choose(row("mute"), "@remove"); await click(".suggest .go", 100);
   sent = await last(); r = await state(`(c) => JSON.stringify(c.r2.mappings.mute)`);
-  check("None removes the activity's own action, and leaves the global one", JSON.stringify(sent.picks) === '{"mute":null}' && r === '{"actions":{"global":[{"action":"g.g"}]}}', JSON.stringify(sent.picks) + r);
+  check("None removes the activity's own action, and leaves the global one", JSON.stringify(sent.picks) === '{"mute":null}' && r === '{"actions":{"press":{"global":[{"action":"g.g"}]}}}', JSON.stringify(sent.picks) + r);
   await click(".suggestbtn", 100); await choose(group("volch"), "amp");
   check("a global action can't be removed here", !(await q(`!!${root}.querySelector('${row("mute")} option[value="@remove"]')`)));
   await click(".suggest .cancel"); await pick("vol_up");
@@ -501,15 +530,15 @@ const { openPanel } = require("./panel_page.js");
   await q(`window.__answers.confirm = true`); await click(".suggestbtn", 100);
   await tab("triggers");
   check("leaving the tab closes it", !(await visible(".suggest")));
-  await state(`(c) => { for (const b of ["vol_up", "vol_down", "play", "ch_up"]) delete c.r2.mappings[b]; c.r2.mappings.mute.actions.watch_tv = [{ action: "w.w" }]; }`); await remote("r1"); await remote("r2");
+  await state(`(c) => { for (const b of ["vol_up", "vol_down", "play", "ch_up"]) delete c.r2.mappings[b]; c.r2.mappings.mute.actions.press.watch_tv = [{ action: "w.w" }]; }`); await remote("r1"); await remote("r2");
   await tab("actions"); await choose("#scope", "watch_tv");
 
   // ---- problems ----
-  await state(`(c) => { c.r2.bindings.mute = [{ trigger: "state", entity_id: "event.gone" }]; c.r2.problems = [
-    { where: "bindings.mute", button: "mute", kind: "trigger", scope: null, category: "missing_entity", text: "missing entity in trigger" },
-    { where: "mappings.watch_tv.mute", button: "mute", kind: "action", scope: "watch_tv", category: "bad", text: "bad action" },
-    { where: "mappings.watch_tv.mute", button: "mute", kind: "action", scope: "watch_tv", category: "missing_device", text: "missing device in action" },
-    { where: "bindings.ghost", button: "ghost", kind: "trigger", scope: null, category: "not_on_remote", text: "not on this remote" }]; }`);
+  await state(`(c) => { c.r2.bindings.mute = { press: [{ trigger: "state", entity_id: "event.gone" }] }; c.r2.problems = [
+    { where: "bindings.mute.press", button: "mute", kind: "trigger", scope: null, category: "missing_entity", text: "missing entity in trigger" },
+    { where: "mappings.watch_tv.mute.press", button: "mute", kind: "action", scope: "watch_tv", category: "bad", text: "bad action" },
+    { where: "mappings.watch_tv.mute.press", button: "mute", kind: "action", scope: "watch_tv", category: "missing_device", text: "missing device in action" },
+    { where: "bindings.ghost.press", button: "ghost", kind: "trigger", scope: null, category: "not_on_remote", text: "not on this remote" }]; }`);
   await pick("mute"); // the problems refresh, without reloading the remote
   r = await q(`[...${root}.querySelectorAll(".banner[data-problem]")].map(l => l.textContent + ":" + l.classList.contains("link")).join("|")`);
   check("selecting a button again refreshes the problems; each line names its button and activity",
@@ -518,7 +547,7 @@ const { openPanel } = require("./panel_page.js");
   check("an action with problems gets a red label with an icon and its categories", r === "chip bad:bad action; missing device in action:1", r);
   await remote("r1"); await remote("r2"); // load the trigger set above
   await click(".banner.link");
-  check("clicking a trigger's problem opens it on the Triggers tab", (await visible(".grid section")) && !(await visible("#scope")) && (await chips("mute")) === "bad:set", await chips("mute"));
+  check("clicking a trigger's problem opens it on the Triggers tab", (await visible(".grid section")) && !(await visible("#scope")) && (await chips("mute")) === "bad:press", await chips("mute"));
   await tab("activities");
   await q(`${root}.querySelectorAll(".banner.link")[1].click()`); await wait(80);
   r = await q(`({ scope: ${root}.querySelector("#scope")?.value, sel: ${root}.querySelector(".item.sel").dataset.button })`);
@@ -530,7 +559,7 @@ const { openPanel } = require("./panel_page.js");
   check("clicking it opens that activity and list, which are marked", (await title()) === "Radio" && (await header("shutdown")) === "No actions:bad action:true" && (await q(`${root}.querySelector('${item("music")}').classList.contains("bad")`)), await header("shutdown"));
   await tab("actions");
   await state(`(c) => { c.r2.problems = []; }`); await pick("mute"); await pick("play");
-  check("the red label goes once the problem is gone", (await chips("mute")) === "bound:set", await chips("mute"));
+  check("the red label goes once the problem is gone", (await chips("mute")) === "bound:press", await chips("mute"));
 
   // ---- deleting an activity ----
   await tab("activities");
@@ -558,7 +587,7 @@ const { openPanel } = require("./panel_page.js");
   sent = await last();
   check("a new button is saved, listed under its own heading and opened", sent.type === "qlick/button/add" && sent.name === "Netflix" && (await heads()).includes("Added buttons") && (await selected()) === "netflix" && (await value("triggers")) === "[]" && (await visible(".newbutton")), await heads());
   await fire("triggers", [{ trigger: "fine" }]); await save();
-  check("its trigger is saved like any other", (await last()).button === "netflix" && (await chips("netflix")) === "bound:set");
+  check("its trigger is saved like any other", (await last()).button === "netflix" && (await chips("netflix")) === "bound:press");
   const own = '.item[data-button="netflix"]';
   check("a button of your own has a menu", (await choices(own)) === "Rename,Deletedanger", await choices(own));
   await pick("mute"); await fire("triggers", [{ trigger: "unsaved" }]);
@@ -582,7 +611,7 @@ const { openPanel } = require("./panel_page.js");
   await tab("actions");
 
   // ---- HAIR import ----
-  await state(`(c) => { c.r2.bindings = { num_5: [{ trigger: "x" }] }; }`); await remote("r1"); await remote("r2");
+  await state(`(c) => { c.r2.bindings = { num_5: { press: [{ trigger: "x" }] } }; }`); await remote("r1"); await remote("r2");
   check("the import is not offered on the Actions tab", !(await visible(".bar .importbtn")));
   await tab("triggers");
   check("the import is offered on the Triggers tab when HAIR has remotes", await visible(".bar .importbtn"));

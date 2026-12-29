@@ -75,8 +75,8 @@ FULL = {
         {"id": "music", "name": "Music"},
     ],
     "mappings": {
-        "a": {"actions": {"global": GOOD, "tv": GOOD}}, "b": {"actions": {"tv": [{"action": "bad.x"}]}},
-        "c": {"actions": {"music": GOOD}}, "d": {"switch": "tv"}, "ghost": {"actions": {"tv": GOOD}},
+        "a": {"actions": {"press": {"global": GOOD, "tv": GOOD}}}, "b": {"actions": {"press": {"tv": [{"action": "bad.x"}]}}},
+        "c": {"actions": {"press": {"music": GOOD}}}, "d": {"switch": "tv"}, "ghost": {"actions": {"press": {"tv": GOOD}}},
     },
 }
 
@@ -88,8 +88,8 @@ def test_a_copy_has_the_devices_and_actions_but_not_the_switches():
     tv, _music, movies = (a.to_dict() for a in remote.activities())
     assert movies == {**tv, "id": "movies", "name": "Movies"}
     after = remote.mappings()
-    assert after["a"]["actions"] == {"global": GOOD, "tv": GOOD, "movies": GOOD}
-    assert after["b"]["actions"]["movies"] == [{"action": "bad.x"}]
+    assert after["a"]["actions"] == {"press": {"global": GOOD, "tv": GOOD, "movies": GOOD}}
+    assert after["b"]["actions"]["press"]["movies"] == [{"action": "bad.x"}]
     assert all(after[button] == before[button] for button in ("c", "d", "ghost"))
 
 
@@ -136,15 +136,15 @@ def test_deleting_removes_the_activity_its_actions_and_the_switches_to_it():
     config = {
         "activities": [{"id": "tv", "name": "TV"}, {"id": "music", "name": "Music"}],
         "mappings": {
-            "a": {"actions": {"global": GOOD, "tv": GOOD}}, "b": {"actions": {"music": GOOD}},
-            "c": {"actions": {"tv": GOOD}}, "d": {"switch": "tv"}, "e": {"switch": "music"}, "f": {"switch": None},
+            "a": {"actions": {"press": {"global": GOOD, "tv": GOOD}}}, "b": {"actions": {"press": {"music": GOOD}}},
+            "c": {"actions": {"press": {"tv": GOOD}}}, "d": {"switch": "tv"}, "e": {"switch": "music"}, "f": {"switch": None},
         },
     }
     remote = remote_with(config=config)
     remote.delete_activity("tv")
     assert names(remote) == ["Music"]
     assert remote.mappings() == {
-        "a": {"actions": {"global": GOOD}}, "b": {"actions": {"music": GOOD}},
+        "a": {"actions": {"press": {"global": GOOD}}}, "b": {"actions": {"press": {"music": GOOD}}},
         "e": {"switch": "music"}, "f": {"switch": None},
     }
     with pytest.raises(ConfigError):
@@ -160,7 +160,7 @@ def test_activities_round_trip_and_junk_is_left_out():
 
 
 def test_mappings_of_an_activity_that_is_not_there_are_left_out():
-    assert remote_with(config={"mappings": {"a": {"actions": {"gone": GOOD}}}}).mappings() == {}
+    assert remote_with(config={"mappings": {"a": {"actions": {"press": {"gone": GOOD}}}}}).mappings() == {}
 
 
 # -- storage --------------------------------------------------------------------------------
@@ -170,14 +170,14 @@ def test_version_1_data_gains_activities_and_loses_nothing():
     section = {"version": 1, "bindings": {"a": [{"trigger": "t"}]}, "mappings": {"global": {"a": GOOD}}}
     data = migrate(1, {"version": 1, "remotes": {"r1": section}})
     assert data == {
-        "version": 7,
+        "version": 8,
         "remotes": {
             "r1": {
-                "version": 7,
+                "version": 8,
                 "activities": [],
                 "icons": {"off": "mdi:power", "help": "mdi:help-circle"},
-                "bindings": {"a": [{"trigger": "t"}]},
-                "mappings": {"a": {"actions": {"global": GOOD}}},
+                "bindings": {"a": {"press": [{"trigger": "t"}]}},
+                "mappings": {"a": {"actions": {"press": {"global": GOOD}}}},
             }
         },
     }
@@ -198,17 +198,17 @@ def test_version_2_data_keeps_what_has_an_equivalent_and_drops_the_rest(caplog):
     }
     data = migrate(2, {"version": 2, "remotes": {"r1": section}})
     assert data["remotes"]["r1"]["mappings"] == {
-        "lists": {"actions": {"global": GOOD, "tv": GOOD}},
+        "lists": {"actions": {"press": {"global": GOOD, "tv": GOOD}}},
         "switch": {"switch": "tv"},
         "off": {"switch": None},
-        "half": {"actions": {"tv": GOOD}},
+        "half": {"actions": {"press": {"tv": GOOD}}},
     }
     for button in ("mixed", "dangling", "scoped"):
         assert button in caplog.text
 
 
 def test_current_and_odd_data_pass_through_migration():
-    assert migrate(7, {"remotes": {"r1": {"x": 1}}}) == {"version": 7, "remotes": {"r1": {"x": 1}}}
+    assert migrate(8, {"remotes": {"r1": {"x": 1}}}) == {"version": 8, "remotes": {"r1": {"x": 1}}}
     assert migrate(1, {"remotes": "junk"})["remotes"] == "junk"
     odd = {"r1": 5, "r2": {"activities": 5, "mappings": 5}, "r3": {"activities": [5], "mappings": {"global": 5, "x": {"a": {"switch": []}}}}}
     assert migrate(2, {"remotes": odd})["remotes"]["r3"]["mappings"] == {}
@@ -238,15 +238,15 @@ def test_deleting_drops_that_activitys_scripts_and_problems():
     adapter, _s, persistence, _e, _co, _l, configurator = build()
     config = {
         "activities": [{"id": "tv", "name": "TV"}],
-        "mappings": {"a": {"actions": {"global": GOOD, "tv": GOOD}}, "b": {"actions": {"tv": [{"action": "bad.x"}]}}},
+        "mappings": {"a": {"actions": {"press": {"global": GOOD, "tv": GOOD}}}, "b": {"actions": {"press": {"tv": [{"action": "bad.x"}]}}}},
     }
     remote = remote_with(config=config)
     run(configurator.activate(remote))
-    assert [p["where"] for p in configurator.problems("r1")] == ["mappings.tv.b"]
+    assert [p["where"] for p in configurator.problems("r1")] == ["mappings.tv.b.press"]
     run(configurator.delete_activity(remote, "tv"))
     assert configurator.problems("r1") == []
-    assert [s.name for s in adapter.scripts if s.unloaded] == ["Qlick r1/tv/a"]
-    assert persistence.get("r1")["mappings"] == {"a": {"actions": {"global": GOOD}}}
+    assert [s.name for s in adapter.scripts if s.unloaded] == ["Qlick r1/tv/a/press"]
+    assert persistence.get("r1")["mappings"] == {"a": {"actions": {"press": {"global": GOOD}}}}
 
 
 def test_copying_makes_the_scripts_and_reports_the_same_problems():
@@ -255,9 +255,9 @@ def test_copying_makes_the_scripts_and_reports_the_same_problems():
     run(configurator.activate(remote))
     run(configurator.copy_activity(remote, "tv", "Movies"))
     assert persistence.get("r1") == remote.to_saved()
-    assert {s.name for s in adapter.scripts if "movies" in s.name} == {"Qlick r1/movies/a", "Qlick r1/movies/@startup"}
+    assert {s.name for s in adapter.scripts if "movies" in s.name} == {"Qlick r1/movies/a/press", "Qlick r1/movies/@startup"}
     where = {p["where"] for p in configurator.problems("r1")}
-    assert {"mappings.movies.b", "activities.movies.shutdown", "mappings.tv.b", "activities.tv.shutdown"} <= where
+    assert {"mappings.movies.b.press", "activities.movies.shutdown", "mappings.tv.b.press", "activities.tv.shutdown"} <= where
     saved = len(store.delayed)
     with pytest.raises(ConfigError):
         run(configurator.copy_activity(remote, "tv", "Music"))
@@ -348,7 +348,7 @@ def test_version_6_data_gains_the_icons_that_off_and_help_had():
     section = {"version": 6, "activities": [{"id": "tv", "name": "TV", "icon": "mdi:movie"}]}
     data = migrate(6, {"version": 6, "remotes": {"r1": dict(section)}})
     icons = {"off": "mdi:power", "help": "mdi:help-circle"}
-    assert data == {"version": 7, "remotes": {"r1": {**section, "version": 7, "icons": icons}}}
+    assert data == {"version": 8, "remotes": {"r1": {**section, "version": 8, "icons": icons}}}
     remote = remote_with(config=data["remotes"]["r1"])
     assert remote.icons() == icons and remote.activity("tv").icon == "mdi:movie"
 

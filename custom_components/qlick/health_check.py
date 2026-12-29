@@ -28,6 +28,16 @@ def repeats(trigger: Any) -> bool:
     )
 
 
+def _repeating(remote: QlickRemote) -> list[tuple[str, str]]:
+    """Every (button, gesture) with a trigger that repeats."""
+    return [
+        (button, gesture)
+        for button, by_gesture in remote.bindings().items()
+        for gesture, triggers in by_gesture.items()
+        if any(repeats(t) for t in triggers)
+    ]
+
+
 class ReferenceAdapter(Protocol):
     def missing_in_triggers(self, validated: list[Any]) -> list[str]: ...
     def missing_in_script(self, script: Any) -> list[str]: ...
@@ -57,13 +67,13 @@ class QlickRemoteHealthCheck:
     @staticmethod
     def repeating(remote: QlickRemote) -> list[str]:
         """The buttons that repeat while they are held."""
-        return [b for b, triggers in remote.bindings().items() if any(repeats(t) for t in triggers)]
+        return list(dict.fromkeys(button for button, _ in _repeating(remote)))
 
     def _repeating_switches(self, remote: QlickRemote) -> list[dict[str, Any]]:
         mappings = remote.mappings()
         return [
-            make_problem(f"bindings.{button}", "repeats")
-            for button in self.repeating(remote)
+            make_problem(f"bindings.{button}.{gesture}", "repeats")
+            for button, gesture in _repeating(remote)
             if "switch" in mappings.get(button, {})
         ]
 
@@ -74,14 +84,16 @@ class QlickRemoteHealthCheck:
         what it refers to, and each of those is looked up.
         """
         found: list[dict[str, Any]] = []
-        for button in remote.bindings():
-            validated = self._listener.validated(remote.id, button)
-            if validated:
-                for category in self._references.missing_in_triggers(validated):
-                    found.append(make_problem(f"bindings.{button}", category))
+        for button, by_gesture in remote.bindings().items():
+            for gesture in by_gesture:
+                validated = self._listener.validated(remote.id, button, gesture)
+                if validated:
+                    for category in self._references.missing_in_triggers(validated):
+                        found.append(make_problem(f"bindings.{button}.{gesture}", category))
         owners = {
-            f"mappings.{scope}.{button}": owner_for(remote.id, scope, button)
-            for button, lists in remote.action_lists().items()
+            f"mappings.{scope}.{button}.{gesture}": owner_for(remote.id, scope, button, gesture)
+            for button, by_gesture in remote.action_lists().items()
+            for gesture, lists in by_gesture.items()
             for scope in lists
         } | {
             f"activities.{activity.id}.{phase}": phase_owner_for(remote.id, activity.id, phase)

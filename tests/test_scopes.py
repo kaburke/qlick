@@ -44,8 +44,8 @@ def test_each_activity_runs_its_own_script():
         remote.activate(activity)
         run(coordinator.press(remote, "a"))
     assert [(s.name, s.actions) for s in adapter.scripts] == [
-        ("Qlick r1/tv/a", OWN),
-        ("Qlick r1/global/a", SHARED),
+        ("Qlick r1/tv/a/press", OWN),
+        ("Qlick r1/global/a/press", SHARED),
     ]
 
 
@@ -73,9 +73,9 @@ def test_the_command_takes_a_scope_and_problems_name_it():
     hass, conn = hass_with(entry("r1"), qlick=q), Connection()
     msg = {"id": 1, "remote_id": "r1", "button": "a", "actions": GOOD, "scope": "tv"}
     run(websocket_api.ws_actions_set(hass, conn, msg))
-    assert conn.results[-1][1]["mappings"] == {"a": {"actions": {"tv": GOOD}}}
+    assert conn.results[-1][1]["mappings"] == {"a": {"actions": {"press": {"tv": GOOD}}}}
     run(websocket_api.ws_actions_set(hass, conn, {**msg, "scope": "nope"}))
     assert conn.errors[-1][1] == "invalid_config"
     q.health_check._references = type("R", (), {"missing_in_script": lambda self, s: ["missing_entity"]})()
     problem = payload(q, q.remote("r1"), "x")["problems"][0]
-    assert (problem["where"], problem["scope"]) == ("mappings.tv.a", "tv")
+    assert (problem["where"], problem["scope"]) == ("mappings.tv.a.press", "tv")

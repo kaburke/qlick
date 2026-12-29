@@ -29,7 +29,7 @@ def test_an_added_button_works_like_any_other():
     run(configurator.add_button(remote, " My  Netflix "))
     assert labels(remote) == ["My Netflix"]
     assert [b.id for b in remote.buttons()][-1] == "my_netflix"
-    run(configurator.set_binding(remote, "my_netflix", TRIGGER))
+    run(configurator.set_binding(remote, "my_netflix", {"press": TRIGGER}))
     run(configurator.set_actions(remote, "my_netflix", GOOD, "tv"))
     remote.activate("tv")
     run(adapter.live()[0].fire())
@@ -70,9 +70,9 @@ def test_their_order_can_be_changed_and_is_saved():
 def test_a_rename_keeps_the_settings_and_the_old_id():
     remote = remote_with()
     remote.add_button("Netflix")
-    remote.set_binding("netflix", TRIGGER)
+    remote.set_binding("netflix", {"press": TRIGGER})
     remote.rename_button("netflix", "Films")
-    assert remote.bindings() == {"netflix": TRIGGER}
+    assert remote.bindings() == {"netflix": {"press": TRIGGER}}
     assert remote.add_button("Netflix").id == "netflix_2"
 
 
@@ -90,7 +90,7 @@ def test_deleting_removes_its_triggers_mapping_and_scripts():
     adapter, _s, persistence, _e, _co, _l, configurator = build()
     remote = remote_with("TV")
     run(configurator.add_button(remote, "Netflix"))
-    run(configurator.set_binding(remote, "netflix", TRIGGER))
+    run(configurator.set_binding(remote, "netflix", {"press": TRIGGER}))
     for scope in ("global", "tv"):
         run(configurator.set_actions(remote, "netflix", GOOD, scope))
     run(configurator.delete_button(remote, "netflix"))
@@ -103,8 +103,8 @@ def test_deleting_clears_its_problems():
     *_, configurator = build()
     remote = remote_with(config={
         "buttons": [{"id": "x", "label": "X"}],
-        "bindings": {"x": [{"trigger": "bad"}]},
-        "mappings": {"x": {"actions": {"global": [{"action": "bad.x"}]}}},
+        "bindings": {"x": {"press": [{"trigger": "bad"}]}},
+        "mappings": {"x": {"actions": {"press": {"global": [{"action": "bad.x"}]}}}},
     })
     run(configurator.activate(remote))
     assert {p["category"] for p in configurator.problems("r1")} == {"bad"}
@@ -126,7 +126,7 @@ def test_a_trigger_saved_while_its_button_is_deleted_does_not_stay_live():
 
     async def both():
         return await asyncio.gather(
-            configurator.set_binding(remote, "netflix", TRIGGER),
+            configurator.set_binding(remote, "netflix", {"press": TRIGGER}),
             configurator.delete_button(remote, "netflix"),
             return_exceptions=True,
         )

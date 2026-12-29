@@ -174,8 +174,8 @@ def test_importing_saves_ordinary_bindings_and_attaches_them():
     failed = run(q.trigger_importer.apply(q.remote("r1"), "h1", {"play": Pick("p"), "num_5": Pick("f")}))
     assert failed == {}
     assert q.remote("r1").bindings() == {
-        "play": [{"trigger": "press", "of": "p"}],
-        "num_5": [{"trigger": "press", "of": "f"}],
+        "play": {"press": [{"trigger": "press", "of": "p"}]},
+        "num_5": {"press": [{"trigger": "press", "of": "f"}]},
     }
     assert len(adapter.live()) == 2
     assert q.persistence.get("r1")["bindings"].keys() == {"play", "num_5"}
@@ -186,7 +186,7 @@ def test_a_button_that_repeats_gets_that_set_of_triggers_in_place_of_what_it_had
     r = q.remote("r1")
     for repeat, kinds in ((True, ["hold", "again"]), (False, ["press"])):
         assert run(q.trigger_importer.apply(r, "h1", {"play": Pick("p", repeat)})) == {}
-        assert [t["trigger"] for t in r.bindings()["play"]] == kinds
+        assert [t["trigger"] for t in r.bindings()["play"]["press"]] == kinds
 
 
 def test_what_the_source_does_not_support_is_refused():
@@ -266,7 +266,7 @@ def test_the_commands_list_propose_and_import():
     run(websocket_api.ws_import_apply(hass, conn, {"id": 3, "remote_id": "r1", "source_id": "h1", "picks": {
         "play": {"source_button": "p", "repeat": True}, "mute": {"source_button": "zzz", "repeat": False}, "stop": None}}))
     reply = conn.results[2]
-    assert {b: len(t) for b, t in reply["bindings"].items()} == {"play": 2}
+    assert {b: len(t["press"]) for b, t in reply["bindings"].items()} == {"play": 2}
     assert list(reply["failed"]) == ["mute"]
     assert reply["name"] == "Lounge"
 
@@ -287,10 +287,10 @@ def test_a_switch_button_that_repeats_is_a_problem():
         return [(p["where"], p["category"]) for p in q.health_check.problems(r)]
 
     held = {"trigger": "button.held", "target": {"entity_id": "event.x"}, "options": {"interval": {"milliseconds": 50}}}
-    run(c.set_binding(r, "up", [{"trigger": "press"}, held]))
+    run(c.set_binding(r, "up", {"press": [{"trigger": "press"}, held]}))
     assert problems() == [] and q.health_check.repeating(r) == ["up"]
     run(c.set_switch(r, "up", None))
-    assert problems() == [("bindings.up", "repeats")]
+    assert problems() == [("bindings.up.press", "repeats")]
     for harmless in ({**held, "enabled": False}, {**held, "options": {}}, {"trigger": "press"}):
-        run(c.set_binding(r, "up", [harmless]))
+        run(c.set_binding(r, "up", {"press": [harmless]}))
         assert problems() == []

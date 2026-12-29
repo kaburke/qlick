@@ -12,7 +12,7 @@ from typing import Any
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
-from .const import DOMAIN, GLOBAL
+from .const import DOMAIN, GLOBAL, PRESS
 from .errors import ConfigError
 from .trigger_importer import Pick
 
@@ -105,7 +105,13 @@ async def ws_remote_get(hass: HomeAssistant, connection: Any, msg: dict) -> None
 
 
 @websocket_api.websocket_command(
-    {"type": f"{DOMAIN}/binding/set", "remote_id": str, "button": str, "triggers": list}
+    {
+        "type": f"{DOMAIN}/binding/set",
+        "remote_id": str,
+        "button": str,
+        "gesture": str,
+        "triggers": list,
+    }
 )
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -118,12 +124,21 @@ async def ws_binding_set(hass: HomeAssistant, connection: Any, msg: dict) -> Non
             name,
             connection,
             msg,
-            lambda: qlick.configurator.set_binding(remote, msg["button"], msg["triggers"]),
+            lambda: qlick.configurator.set_binding(
+                remote, msg["button"], {msg.get("gesture", PRESS): msg["triggers"]}
+            ),
         )
 
 
 @websocket_api.websocket_command(
-    {"type": f"{DOMAIN}/actions/set", "remote_id": str, "button": str, "actions": list, "scope": str}
+    {
+        "type": f"{DOMAIN}/actions/set",
+        "remote_id": str,
+        "button": str,
+        "actions": list,
+        "scope": str,
+        "gesture": str,
+    }
 )
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -137,7 +152,11 @@ async def ws_actions_set(hass: HomeAssistant, connection: Any, msg: dict) -> Non
             connection,
             msg,
             lambda: qlick.configurator.set_actions(
-                remote, msg["button"], msg["actions"], msg.get("scope", GLOBAL)
+                remote,
+                msg["button"],
+                msg["actions"],
+                msg.get("scope", GLOBAL),
+                msg.get("gesture", PRESS),
             ),
         )
 

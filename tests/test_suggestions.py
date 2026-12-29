@@ -151,10 +151,10 @@ def test_the_chosen_ones_become_ordinary_actions_of_that_activity():
     picks = {"up": "button.shield_0", "vol_up": "media_player.onkyo/volume_up"}
     assert run(q.action_suggester.apply(remote, "watch", picks)) == {}
     assert remote.mappings() == {
-        "up": {"actions": {"watch": [{"action": "button.press", "target": {"entity_id": "button.shield_0"}}]}},
-        "vol_up": {"actions": {"watch": [{"action": "media_player.volume_up", "target": {"entity_id": "media_player.onkyo"}}]}},
+        "up": {"actions": {"press": {"watch": [{"action": "button.press", "target": {"entity_id": "button.shield_0"}}]}}},
+        "vol_up": {"actions": {"press": {"watch": [{"action": "media_player.volume_up", "target": {"entity_id": "media_player.onkyo"}}]}}},
     }
-    assert {s.name for s in adapter.scripts} == {"Qlick r1/watch/up", "Qlick r1/watch/vol_up"}
+    assert {s.name for s in adapter.scripts} == {"Qlick r1/watch/up/press", "Qlick r1/watch/vol_up/press"}
     assert q.persistence.get("r1")["mappings"] == remote.mappings()
 
 
@@ -164,7 +164,7 @@ def test_a_choice_replaces_the_activitys_own_action_and_leaves_the_global_one():
     remote.set_actions("ok", GOOD, "watch")
     remote.set_actions("ok", GOOD, "music")
     assert run(q.action_suggester.apply(remote, "watch", {"ok": "button.shield_2"})) == {}
-    assert remote.mappings()["ok"]["actions"] == {
+    assert remote.mappings()["ok"]["actions"]["press"] == {
         "global": GOOD, "music": GOOD, "watch": [{"action": "button.press", "target": {"entity_id": "button.shield_2"}}]}
 
 
@@ -174,7 +174,7 @@ def test_none_removes_the_activitys_own_action():
     remote.set_actions("ok", GOOD, "watch")
     remote.set_actions("up", GOOD, "watch")
     assert run(q.action_suggester.apply(remote, "watch", {"ok": None, "up": None})) == {}
-    assert remote.mappings() == {"ok": {"actions": {"global": GOOD}}}
+    assert remote.mappings() == {"ok": {"actions": {"press": {"global": GOOD}}}}
     assert q.persistence.get("r1")["mappings"] == remote.mappings()
 
 

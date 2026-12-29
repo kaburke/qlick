@@ -153,9 +153,9 @@ def test_the_input_is_copied_on_the_way_in():
 def test_an_empty_list_clears_a_mapping_and_a_binding():
     remote = QlickRemote("r1", tiny())
     remote.set_actions("a", [{"action": "x.y"}])
-    remote.set_binding("a", [{"trigger": "t"}])
+    remote.set_binding("a", {"press": [{"trigger": "t"}]})
     remote.set_actions("a", [])
-    remote.set_binding("a", [])
+    remote.set_binding("a", {"press": []})
     assert remote.to_saved() == EMPTY
     assert on(remote).resolve("a") is None
 
@@ -165,7 +165,7 @@ def test_a_button_that_is_not_on_the_remote_is_refused():
     with pytest.raises(ConfigError):
         remote.set_actions("zzz", [{"action": "x.y"}])
     with pytest.raises(ConfigError):
-        remote.set_binding("zzz", [{"trigger": "t"}])
+        remote.set_binding("zzz", {"press": [{"trigger": "t"}]})
     assert remote.to_saved() == EMPTY
 
 
@@ -177,7 +177,7 @@ def test_the_wrong_shape_is_refused_and_changes_nothing():
         with pytest.raises(ConfigError):
             remote.set_actions("a", bad)
         with pytest.raises(ConfigError):
-            remote.set_binding("a", bad)
+            remote.set_binding("a", {"press": bad})
     assert remote.to_saved() == before
 
 
@@ -190,14 +190,14 @@ def test_a_scope_that_is_not_an_activity_is_refused():
 def test_check_changes_nothing():
     remote = QlickRemote("r1", tiny())
     remote.check_actions("a", [{"action": "x.y"}])
-    remote.check_binding("a", [{"trigger": "t"}])
+    remote.check_binding("a", {"press": [{"trigger": "t"}]})
     assert remote.to_saved() == EMPTY
 
 
 def test_configuration_round_trips():
     remote = QlickRemote("r1", tiny())
     remote.set_actions("a", [{"action": "x.y"}])
-    remote.set_binding("a", [{"trigger": "t"}])
+    remote.set_binding("a", {"press": [{"trigger": "t"}]})
     again = QlickRemote("r1", tiny(), remote.to_saved())
     assert again.to_saved() == remote.to_saved()
     assert on(again).resolve("a").actions == [{"action": "x.y"}]
@@ -212,27 +212,27 @@ def test_two_remotes_of_one_model_are_independent():
 
 
 def test_junk_in_stored_data_is_ignored():
-    good = {"actions": {"global": [{"action": "x.y"}]}}
+    good = {"actions": {"press": {"global": [{"action": "x.y"}]}}}
     stored = {
         "version": 1,
-        "bindings": {"a": "not a list", "b": [{"trigger": "t"}], "c": []},
+        "bindings": {"a": "not a list", "b": {"press": [{"trigger": "t"}]}, "c": {"press": []}},
         "mappings": {
-            "a": {"actions": {"global": [{"action": "x.y"}], "gone": [{"action": "x.y"}], "x": 5}},
+            "a": {"actions": {"press": {"global": [{"action": "x.y"}], "gone": [{"action": "x.y"}], "x": 5}}},
             "b": 5, "c": {"actions": "junk"}, "d": {}, "e": {"switch": ["x"]}, "f": {"switch": "gone"},
         },
         "extra": True,
     }
     remote = QlickRemote("r1", tiny(), stored)
-    assert remote.bindings() == {"b": [{"trigger": "t"}]}
+    assert remote.bindings() == {"b": {"press": [{"trigger": "t"}]}}
     assert remote.mappings() == {"a": good}
     for junk in (None, "nonsense", {"bindings": 5, "mappings": [1], "activities": "x"}):
         assert QlickRemote("r1", tiny(), junk).to_saved() == EMPTY
 
 
 def test_saved_mappings_for_buttons_the_model_lacks_are_kept():
-    stored = {"mappings": {"gone": {"actions": {"global": [{"action": "x.y"}]}}}}
+    stored = {"mappings": {"gone": {"actions": {"press": {"global": [{"action": "x.y"}]}}}}}
     remote = QlickRemote("r1", tiny(), stored)
-    assert remote.to_saved()["mappings"] == {"gone": {"actions": {"global": [{"action": "x.y"}]}}}
+    assert remote.to_saved()["mappings"] == {"gone": {"actions": {"press": {"global": [{"action": "x.y"}]}}}}
     assert on(remote).resolve("gone") is not None
 
 
@@ -259,10 +259,10 @@ def test_save_schedules_one_write_with_every_remote():
     store = FakeStore()
     p = Persistence(store)
     run(p.async_load())
-    p.save("r1", {"bindings": {"a": [1]}})
+    p.save("r1", {"bindings": {"a": {"press": [1]}}})
     p.save("r2", {"bindings": {}})
     data, delay = store.delayed[-1]
-    assert data["version"] == 7
+    assert data["version"] == 8
     assert set(data["remotes"]) == {"r1", "r2"}
     assert delay > 0
 
@@ -270,12 +270,12 @@ def test_save_schedules_one_write_with_every_remote():
 def test_get_hands_out_copies():
     p = Persistence(FakeStore())
     run(p.async_load())
-    cfg = {"bindings": {"a": [{"trigger": "t"}]}}
+    cfg = {"bindings": {"a": {"press": [{"trigger": "t"}]}}}
     p.save("r1", cfg)
-    cfg["bindings"]["a"].append("later")
+    cfg["bindings"]["a"]["press"].append("later")
     got = p.get("r1")
-    got["bindings"]["a"].append("tampered")
-    assert p.get("r1") == {"bindings": {"a": [{"trigger": "t"}]}}
+    got["bindings"]["a"]["press"].append("tampered")
+    assert p.get("r1") == {"bindings": {"a": {"press": [{"trigger": "t"}]}}}
 
 
 def test_delete_removes_only_that_remote_and_writes_straight_away():

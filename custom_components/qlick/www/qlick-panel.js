@@ -3,12 +3,14 @@
  * remote, then one of three tabs. Activities: a list of what the remote can switch to,
  * and everything about the one that is open: the buttons that do it, the devices it
  * needs, and what runs when it starts and ends. Actions: what each button does, in one
- * activity or globally. Triggers: what counts as a press, which is the same in every
- * activity, and the buttons you add to the remote yourself. In these two, you choose a
- * button on the image of the remote (qlick-remote-view.js), or in a list. The trigger and action editors are Home Assistant's own
- * (ha-selector). What you edit is a draft until you press Save. In the Activities tab,
- * one Save covers everything about the open activity. In the others, it covers the open
- * button's triggers or its actions. The bar around Save says which.
+ * activity or globally. Triggers: what counts as pressing and as holding a button, which is
+ * the same in every activity, and the buttons you add to the remote yourself. In these two,
+ * you choose a button on the image of the remote (qlick-remote-view.js), or in a list, and
+ * it has a part for Press and one for Hold. The trigger and action editors are Home
+ * Assistant's own (ha-selector). What you edit is a draft until you press Save. In the
+ * Activities tab, one Save covers everything about the open activity. In the others, it
+ * covers the open button's triggers or its actions, for Press and Hold. The bar around Save
+ * says which.
  */
 
 // With the version of this script, so that the two always fit together (see there).
@@ -21,6 +23,8 @@ const GLOBAL_NAME = "Global (except Off)";
 // The target of a Help button, where another switch button has an activity id or null (Off).
 const HELP = "@current";
 const HELP_TEXT = `Help starts the current activity again: it turns on what isn't on, turns off what isn't needed, and runs the "When it starts" actions again. In Off, it turns off what is still on.`;
+// What you can do with a button. Each has its own triggers and actions (GESTURES in const.py).
+const GESTURES = { press: "Press", hold: "Hold" };
 const TABS = [["activities", "Activities"], ["actions", "Actions"], ["triggers", "Triggers"]];
 // The kinds of entity an activity can turn on and off.
 const DEVICE_DOMAINS = ["media_player", "remote", "switch", "input_boolean", "light", "fan", "climate", "humidifier"];
@@ -40,8 +44,8 @@ const PROBLEM = [{ state: "bad" }, "Problem"];
 const UNSAVED = [{ unsaved: true }, "Unsaved changes"];
 const LEGEND = {
   actions: [[{ state: "set" }, "Action set"], [{ state: "global" }, "Runs its global action"], [{}, "Nothing set"],
-    [{ state: "switch", icon: NO_ICON }, "Switches to an activity, Off or Help"], [{ untriggered: true }, "Has no trigger"], PROBLEM, UNSAVED],
-  triggers: [[{}, "Trigger set"], [{ untriggered: true }, "No trigger"], PROBLEM, UNSAVED],
+    [{ state: "switch", icon: NO_ICON }, "Switches to an activity, Off or Help"], [{ untriggered: true }, "Missing a trigger"], PROBLEM, UNSAVED],
+  triggers: [[{}, "Trigger set"], [{ untriggered: true }, "Missing a trigger"], PROBLEM, UNSAVED],
 };
 
 const STYLE = `
@@ -102,6 +106,12 @@ const STYLE = `
   .part { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--divider-color); }
   .part h4 { margin: 0 0 8px; }
   .part .step { margin: 12px 0 8px; }
+  .gesture { margin-top: 16px; }
+  .gesture h4 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 2px; font-size: 1.15em;
+    text-transform: none; letter-spacing: 0; color: var(--primary-text-color); }
+  .gesture .note { margin-bottom: 8px; }
+  .editor :is(h3, h4) .chip { font-weight: 400; }
+  button.link { background: none; color: var(--primary-color); padding: 0; }
   .sw { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
   .dev { display: grid; grid-template-columns: 24px minmax(0, 1fr) 200px 136px 56px; gap: 8px; align-items: start; margin-bottom: 8px; }
   .handle { cursor: grab; color: var(--secondary-text-color); }
@@ -228,6 +238,8 @@ const moved = (list, from, to) => {
   return out;
 };
 const copy = (v) => JSON.parse(JSON.stringify(v ?? []));
+// Something for each gesture: {press: ..., hold: ...}.
+const perGesture = (make) => Object.fromEntries(Object.keys(GESTURES).map((gesture) => [gesture, make(gesture)]));
 
 const remember = (key, value) => {
   try {
@@ -252,9 +264,11 @@ class QlickPanel extends HTMLElement {
     this._remoteId = null;
     this._cfg = null;
     this._button = null;
-    this._draft = { triggers: [], actions: [] };
-    this._saved = { triggers: [], actions: [] };
-    this._errors = { general: "", trigger: "", action: "" };
+    // The open button's triggers or actions, whichever the open tab is about, by gesture.
+    this._draft = perGesture(() => []);
+    this._saved = perGesture(() => []);
+    this._errors = perGesture(() => "");
+    this._general = ""; // the error at the top of the page
     this._status = "";
     this._busy = false;
     this._built = false;
@@ -289,7 +303,7 @@ class QlickPanel extends HTMLElement {
       this._built = true;
       this._build();
     }
-    const kept = [this._trigSel, this._actSel, this._iconSel, this._loader, this._menu,
+    const kept = [...Object.values(this._parts || {}).flatMap((parts) => Object.values(parts).map((part) => part.editor)), this._iconSel, this._loader, this._menu,
       ...Object.values(this._phaseSels || {}), ...[...this._devRows.values()].map((row) => row.ms)];
     for (const el of kept) if (el) el.hass = hass;
   }
@@ -322,8 +336,9 @@ class QlickPanel extends HTMLElement {
     return (part ? [part] : PARTS).some((p) => !same(this._edit.draft[p], this._edit.saved[p]));
   }
 
-  _buttonDirty() {
-    return !same(this._draft.triggers, this._saved.triggers) || !same(this._draft.actions, this._saved.actions);
+  // Whether the open button has unsaved changes, or one gesture of it has.
+  _buttonDirty(gesture) {
+    return (gesture ? [gesture] : Object.keys(GESTURES)).some((g) => !same(this._draft[g], this._saved[g]));
   }
 
   _buttonDef() {
@@ -385,18 +400,15 @@ class QlickPanel extends HTMLElement {
       viewBtn: h("button", { class: "secondary viewbtn", onClick: () => this._switchView() }),
       bnote: h("div", { class: "note", hidden: true }),
       blist: h("div"),
-      ehead: h("h3", {}, "Editor"),
+      ename: h("span", { class: "name" }, "Editor"),
+      echip: h("span"),
       emsg: h("div", { class: "note" }, "Choose a button to set what it does."),
       eform: h("div", { hidden: true }),
-      trigHold: h("div"),
-      trigErr: h("div", { class: "error" }),
       actHead: h("h4"),
-      actNote: h("div", { class: "note" }),
-      trigBox: h("div"),
-      actBox: h("div"),
+      actNote: h("div", { class: "note" }, "They run in any activity that has no actions of its own for this button."),
+      triggers: h("div", { class: "triggerbox" }),
+      actions: h("div", { class: "actionbox" }),
       switchNote: h("div", { class: "switches" }),
-      actHold: h("div"),
-      actErr: h("div", { class: "error" }),
       saveBar: this._makeSaveBar("button", () => this._save(), () => this._revert()),
     };
     const e = this._els;
@@ -412,19 +424,14 @@ class QlickPanel extends HTMLElement {
     );
     e.pick.append(h("label", { for: "remote" }, "Remote"), e.select, e.model);
     e.select.id = "remote";
-    e.trigBox.append(
-      h("h4", {}, "Trigger: what counts as this button being pressed, in any activity"),
-      e.trigHold,
-      e.trigErr
-    );
-    e.actBox.append(e.actHead, e.actNote, e.actHold, e.actErr);
-    e.eform.append(e.trigBox, e.actBox, e.switchNote, e.saveBar);
+    e.actions.append(e.actHead, e.actNote);
+    e.eform.append(e.triggers, e.actions, e.switchNote, e.saveBar);
     e.content.append(
       h(
         "div",
         { class: "grid" },
         h("section", { class: "card buttons" }, h("div", { class: "buttonshead" }, e.bhead, e.viewBtn), e.bnote, e.blist),
-        h("section", { class: "card editor" }, this._backButton("All buttons"), e.ehead, e.emsg, e.eform)
+        h("section", { class: "card editor" }, this._backButton("All buttons"), h("h3", {}, e.ename, " ", e.echip), e.emsg, e.eform)
       )
     );
     this._root.append(
@@ -437,10 +444,8 @@ class QlickPanel extends HTMLElement {
     this._addMenuButton();
     await this._ensureEditors();
     this._cardHelpers().catch(() => {}); // so that the first question opens at once
-    this._trigSel = this._makeDraftSelector("Trigger", { trigger: {} }, "triggers");
-    this._actSel = this._makeDraftSelector("Action", { action: {} }, "actions");
-    e.trigHold.append(this._trigSel);
-    e.actHold.append(this._actSel);
+    this._parts = { triggers: this._makeParts({ trigger: {} }), actions: this._makeParts({ action: {} }) };
+    for (const [kind, parts] of Object.entries(this._parts)) e[kind].append(...Object.values(parts).map((part) => part.el));
     this._makeActivityEditors();
     await this._loadRemotes();
   }
@@ -545,13 +550,19 @@ class QlickPanel extends HTMLElement {
     el.value = copy(value);
   }
 
-  // An editor of the button that is open. Its value is a draft until Save.
-  _makeDraftSelector(label, selector, key) {
-    return this._makeSelector(label, selector, (value) => {
-      this._draft[key] = value;
-      this._errors[key === "triggers" ? "trigger" : "action"] = "";
-      this._status = "";
-      this._renderEditorState();
+  // The parts of the button that is open: for each gesture a heading, what is the case, and
+  // an editor. What is in the editor is a draft until Save.
+  _makeParts(selector) {
+    return perGesture((gesture) => {
+      const editor = this._makeSelector("", selector, (value) => {
+        this._draft[gesture] = value;
+        this._errors[gesture] = "";
+        this._status = "";
+        this._renderEditorState();
+      });
+      const part = { editor, chip: h("span"), note: h("div", { class: "note" }), error: h("div", { class: "error" }) };
+      part.el = h("div", { class: "part gesture", "data-gesture": gesture }, h("h4", {}, GESTURES[gesture], part.chip), part.note, editor, part.error);
+      return part;
     });
   }
 
@@ -626,7 +637,7 @@ class QlickPanel extends HTMLElement {
   }
 
   _setGeneral(text) {
-    this._errors.general = text;
+    this._general = text;
     if (!this._els) return;
     this._els.banner.textContent = text;
     this._els.banner.hidden = !text;
@@ -669,11 +680,10 @@ class QlickPanel extends HTMLElement {
       const { matches } = await this._hass.callWS({
         type: "qlick/import/propose", remote_id: this._remoteId, source_id: imp.sourceId,
       });
-      const bound = this._cfg.bindings || {};
       // Start from what matched by name. Leave buttons that already have a trigger alone.
       imp.picks = {};
       for (const [button, found] of Object.entries(matches || {})) {
-        if (!bound[button]?.length) imp.picks[button] = found;
+        if (!this._hasTrigger(button)) imp.picks[button] = found;
       }
     } catch (err) {
       imp.picks = {};
@@ -702,7 +712,7 @@ class QlickPanel extends HTMLElement {
       parts: [
         h("div", { class: "fhead source" }, h("span", {}, "HAIR remote"), remoteSel),
         this._fillColumns(() => null, (b) => {
-          const has = !!this._cfg.bindings?.[b.id]?.length;
+          const has = this._hasTrigger(b.id);
           return this._fillRow(imp, b, options, has, has, () => this._repeatBox(b));
         }),
       ],
@@ -865,9 +875,10 @@ class QlickPanel extends HTMLElement {
     }
   }
 
-  // Whether a button does something in the activity: an action of its own, or a global one.
+  // Whether a press does something in the activity: an action of its own, or a global one.
+  // What is suggested is for a press.
   _hasAction(button) {
-    return [this._scope, GLOBAL].some((scope) => this._actionsOf(button, scope)?.length);
+    return [this._scope, GLOBAL].some((scope) => this._actionsOf(button, "press", scope)?.length);
   }
 
   // Choose a device for a group, and start from what fits its buttons best. A button that
@@ -903,7 +914,7 @@ class QlickPanel extends HTMLElement {
         choices.filter((c) => c.under === under).map((c) => h("option", { value: c.id }, c.label))));
     };
     const rowOf = (b) => (this._isSwitch(b.id) ? this._textRow(b, this._switchText(b.id))
-      : this._fillRow(sug, b, optionsOf(b.group), this._hasAction(b.id), !!this._actionsOf(b.id, this._scope)?.length));
+      : this._fillRow(sug, b, optionsOf(b.group), this._hasAction(b.id), !!this._actionsOf(b.id, "press", this._scope)?.length));
     this._renderFill(this._els.sug, sug, {
       title: `Suggest actions for ${this._activityName(this._scope)}`,
       intro: "Choose a device for a group of buttons, and Qlick fills in what fits. Check it, and correct any. Nothing changes until you press Save.",
@@ -935,9 +946,31 @@ class QlickPanel extends HTMLElement {
     return this._activities().find((a) => a.id === id)?.name || id;
   }
 
-  // What a button runs in one scope: an action list, or undefined.
-  _actionsOf(button, scope) {
-    return this._cfg?.mappings?.[button]?.actions?.[scope];
+  // What a gesture on a button runs in one scope: an action list, or undefined.
+  _actionsOf(button, gesture, scope) {
+    return this._cfg?.mappings?.[button]?.actions?.[gesture]?.[scope];
+  }
+
+  _triggersOf(button, gesture) {
+    return this._cfg?.bindings?.[button]?.[gesture];
+  }
+
+  _hasTrigger(button) {
+    return Object.keys(GESTURES).some((gesture) => this._triggersOf(button, gesture)?.length);
+  }
+
+  // Which trigger a button is missing, in a few words, or "". It is missing one if it has none
+  // at all, or if a gesture has actions, in any scope, but no trigger. Any trigger makes a
+  // switch button switch.
+  _missing(button) {
+    if (!this._hasTrigger(button)) return "no trigger";
+    const lists = this._cfg.mappings?.[button]?.actions || {};
+    const gesture = Object.keys(GESTURES).find((g) => !this._triggersOf(button, g)?.length && Object.values(lists[g] || {}).some((list) => list.length));
+    return gesture ? this._missingFor(gesture) : "";
+  }
+
+  _missingFor(gesture) {
+    return `no ${GESTURES[gesture]} trigger`;
   }
 
   // What a button switches to: an activity id, null for Off, or HELP.
@@ -1192,7 +1225,7 @@ class QlickPanel extends HTMLElement {
       let ok = true;
       for (const msg of this._messages(id, part, wanted)) ok = ok && await this._call(msg);
       edit.saved[part] = this._savedParts(id)[part];
-      if (!ok) edit.errors[part] = this._errors.general;
+      if (!ok) edit.errors[part] = this._general;
       else if (same(edit.draft[part], wanted)) edit.draft[part] = copy(edit.saved[part]); // not edited meanwhile
     }
     this._setGeneral("");
@@ -1367,7 +1400,7 @@ class QlickPanel extends HTMLElement {
     const ok = await this._call({ type: `qlick/${kind}/${does}`, ...about, name });
     this._busy = false;
     if (!ok) {
-      naming.error = this._errors.general;
+      naming.error = this._general;
       this._setGeneral("");
       this._renderNaming();
       return;
@@ -1535,20 +1568,17 @@ class QlickPanel extends HTMLElement {
   }
 
   _loadDraft() {
-    this._errors.trigger = "";
-    this._errors.action = "";
+    this._errors = perGesture(() => "");
     this._status = "";
-    if (!this._button || !this._cfg) {
-      this._saved = { triggers: [], actions: [] };
-    } else {
-      this._saved = {
-        triggers: copy(this._cfg.bindings?.[this._button]),
-        actions: copy(this._actionsOf(this._button, this._scope)),
-      };
-    }
-    this._draft = { triggers: copy(this._saved.triggers), actions: copy(this._saved.actions) };
-    if (this._trigSel) this._load(this._trigSel, this._draft.triggers);
-    if (this._actSel) this._load(this._actSel, this._draft.actions);
+    const kind = this._kind();
+    this._saved = perGesture((g) => copy(kind === "triggers" ? this._triggersOf(this._button, g) : this._actionsOf(this._button, g, this._scope)));
+    this._draft = copy(this._saved);
+    for (const [gesture, { editor }] of Object.entries(this._parts?.[kind] || {})) this._load(editor, this._draft[gesture]);
+  }
+
+  // What the open tab edits of a button.
+  _kind() {
+    return this._tab === "triggers" ? "triggers" : "actions";
   }
 
   _revert() {
@@ -1558,33 +1588,22 @@ class QlickPanel extends HTMLElement {
 
   // -- saving --------------------------------------------------------------------
 
+  // Save Press and Hold. If one is refused, it stays unsaved and says why, and the other is saved.
   async _save() {
     if (this._busy || !this._button) return;
     this._busy = true;
-    this._errors.trigger = "";
-    this._errors.action = "";
+    this._errors = perGesture(() => "");
     this._status = "";
     this._renderEditorState();
-    let failed = false;
-    if (!same(this._draft.triggers, this._saved.triggers)) {
-      if (await this._call({ type: "qlick/binding/set", button: this._button, triggers: this._draft.triggers })) {
-        this._saved.triggers = copy(this._draft.triggers);
-      } else {
-        this._errors.trigger = this._errors.general;
-        this._setGeneral("");
-        failed = true;
-      }
+    const about = this._kind() === "triggers" ? { type: "qlick/binding/set", button: this._button }
+      : { type: "qlick/actions/set", button: this._button, scope: this._scope };
+    for (const gesture of Object.keys(GESTURES).filter((g) => this._buttonDirty(g))) {
+      const wanted = copy(this._draft[gesture]);
+      if (await this._call({ ...about, gesture, [this._kind()]: wanted })) this._saved[gesture] = wanted;
+      else this._errors[gesture] = this._general;
     }
-    if (!failed && !same(this._draft.actions, this._saved.actions)) {
-      if (await this._call({ type: "qlick/actions/set", button: this._button, scope: this._scope, actions: this._draft.actions })) {
-        this._saved.actions = copy(this._draft.actions);
-      } else {
-        this._errors.action = this._errors.general;
-        this._setGeneral("");
-        failed = true;
-      }
-    }
-    if (!failed) this._status = "Saved.";
+    this._setGeneral("");
+    if (!Object.values(this._errors).some(Boolean)) this._status = "Saved.";
     this._busy = false;
     this._renderAll();
   }
@@ -1755,7 +1774,7 @@ class QlickPanel extends HTMLElement {
     return h("div", { class: "sw" },
       buttons.filter((b) => draft.buttons.includes(b.id)).map((b) => h("span", { class: "swbtn", "data-switch": b.id },
         b.label,
-        this._cfg.bindings?.[b.id]?.length ? null : this._noTrigger(),
+        this._hasTrigger(b.id) ? null : this._missingChip("no trigger"),
         this._cfg.repeating?.includes(b.id) ? h("span", { class: "chip shared", title: "Holding it can start this again and again. Its trigger is in the Triggers tab." }, "repeats while held") : null,
         this._hasActions(b.id) ? h("span", { class: "chip shared", title: "When you save, in every activity" }, "actions will be deleted") : null,
         h("button", { class: "remove", title: "Remove", "aria-label": `Remove ${b.label}, which ${does}`,
@@ -1781,8 +1800,11 @@ class QlickPanel extends HTMLElement {
       error ? h("span", { class: "error" }, error) : null);
   }
 
-  _noTrigger() {
-    return h("span", { class: "chip shared", title: "Pressing it on the remote does nothing until it has a trigger" }, "no trigger");
+  // Says which trigger is missing: see _missing.
+  _missingChip(text) {
+    const title = text === "no trigger" ? "Pressing it on the remote does nothing until it has a trigger"
+      : "It has actions that the remote can't start, because they have no trigger";
+    return h("span", { class: "chip shared", title }, text);
   }
 
   _renderProblems() {
@@ -1848,18 +1870,28 @@ class QlickPanel extends HTMLElement {
   }
 
   // What a button does in the open tab and scope. Its row and its key on the image both show
-  // this. `state` is one of the image's, `text` is for the row, and `words` say it in full.
+  // this. `state` is one of the image's and `words` say it in full. `labels` are for the row,
+  // one for each gesture that has something. `missing` is the trigger that isn't there.
   _look(id) {
-    const look = (state, text, words, where, more = {}) => {
-      const problems = where ? (this._cfg.problems || []).filter((p) => p.where === `${where}.${id}`) : [];
-      return problems.length ? { state: "bad", text, words: problems.map((p) => p.text).join("; "), ...more } : { state, text, words, ...more };
+    const missing = this._missing(id);
+    if (this._tab !== "triggers" && this._isSwitch(id)) {
+      const words = this._switchText(id);
+      return { state: "switch", words, labels: [{ text: words, cls: "", problems: [] }], missing, icon: this._targetIcon(this._targetOf(id)) };
+    }
+    const label = (text, cls, where) => ({ text, cls, problems: (this._cfg.problems || []).filter((p) => p.where === where).map((p) => p.text) });
+    const labelOf = (gesture) => {
+      if (this._tab === "triggers") return this._triggersOf(id, gesture)?.length ? label(gesture, "bound", `bindings.${id}.${gesture}`) : null;
+      const scope = [this._scope, GLOBAL].find((s) => this._actionsOf(id, gesture, s)?.length);
+      if (!scope) return null;
+      const own = scope === this._scope;
+      return label(own ? gesture : `global ${gesture}`, own ? "bound" : "shared", `mappings.${scope}.${id}.${gesture}`);
     };
-    const more = { untriggered: !this._cfg.bindings?.[id]?.length };
-    if (this._tab === "triggers") return more.untriggered ? look("", "", "No trigger is set", null, more) : look("set", "set", "A trigger is set", "bindings");
-    if (this._isSwitch(id)) return look("switch", this._switchText(id), this._switchText(id), null, { ...more, icon: this._targetIcon(this._targetOf(id)) });
-    if (this._actionsOf(id, this._scope)?.length) return look("set", "set", "An action is set", `mappings.${this._scope}`, more);
-    if (this._actionsOf(id, GLOBAL)?.length) return look("global", "global", "Runs its global action", `mappings.${GLOBAL}`, more);
-    return look("", "", "No action is set", null, more);
+    const labels = Object.keys(GESTURES).map(labelOf).filter(Boolean);
+    const problems = labels.flatMap((l) => l.problems);
+    const state = labels.some((l) => l.cls === "bound") ? "set" : labels.length ? "global" : "";
+    const words = this._tab === "triggers" ? (state ? "A trigger is set" : "No trigger is set")
+      : { set: "An action is set", global: "Runs its global action", "": "No action is set" }[state];
+    return problems.length ? { state: "bad", words: problems.join("; "), labels, missing } : { state, words, labels, missing };
   }
 
   _renderButtons() {
@@ -1889,17 +1921,17 @@ class QlickPanel extends HTMLElement {
 
   _buttonRow(b) {
     if (this._isNaming("button", b.id)) return h("div", { class: "item", "data-button": b.id }, this._nameRow());
-    const { state, text, words, untriggered } = this._look(b.id);
-    const cls = { set: "chip bound", global: "chip shared", switch: "chip" }[state];
+    const { labels, missing } = this._look(b.id);
     const own = this._tab === "triggers" && (this._cfg.own_buttons || []).includes(b.id);
     const chosen = this._button === b.id;
     return h("div", { class: `item ${chosen ? "sel" : ""}`, "data-button": b.id, onClick: () => this._pickButton(b.id) },
       own && this._cfg.own_buttons.length > 1 ? this._handle() : null,
       h("span", { class: "words" }, h("span", { class: "name" }, b.label), h("span", { class: "labels" },
         chosen ? h("span", { class: "note unsaved", hidden: true }, "Unsaved changes") : null,
-        state === "bad" ? h("span", { class: "chip bad", title: words, "data-problem": text }, h("ha-icon", { icon: "mdi:alert-circle" }), text) : null,
-        cls ? h("span", { class: cls, title: state === "switch" ? null : words }, text) : null,
-        untriggered && text ? this._noTrigger() : null)), // it does something, but not yet from the remote
+        labels.map(({ text, cls, problems }) => (problems.length
+          ? h("span", { class: "chip bad", title: problems.join("; "), "data-problem": text }, h("ha-icon", { icon: "mdi:alert-circle" }), text)
+          : h("span", { class: `chip ${cls}`.trim() }, text))),
+        missing && labels.length ? this._missingChip(missing) : null)), // it does something, but not yet from the remote
       own ? this._moreMenu(b.label, {
         Rename: { icon: "mdi:rename-box", run: () => this._startNaming("button", "rename", b.id, b.label) },
         Delete: { icon: "mdi:delete", danger: true, run: () => this._deleteButton(b) },
@@ -1910,10 +1942,11 @@ class QlickPanel extends HTMLElement {
   _markImage() {
     if (!this._cfg || !this._showsImage() || this._tab === "activities") return;
     this._image.view.mark(Object.fromEntries(this._cfg.remote.buttons.map(({ id }) => {
-      const { state, words, untriggered, icon } = this._look(id);
+      const { state, words, labels, missing, icon } = this._look(id);
       const open = id === this._button;
-      // The outline says whether there is a trigger, in both tabs. The colour is for actions.
-      return [id, { state: this._tab === "triggers" && state === "set" ? "" : state, icon, untriggered, words: untriggered && this._tab === "actions" ? `${words}, no trigger` : words, chosen: open && !this._narrow, unsaved: open && this._buttonDirty() }];
+      // The outline says whether a trigger is missing, in both tabs. The colour is for actions.
+      const says = missing && (this._tab === "actions" || labels.length);
+      return [id, { state: this._tab === "triggers" && state === "set" ? "" : state, icon, untriggered: !!missing, words: says ? `${words}, ${missing}` : words, chosen: open && !this._narrow, unsaved: open && this._buttonDirty() }];
     })));
   }
 
@@ -1932,6 +1965,19 @@ class QlickPanel extends HTMLElement {
     if (Math.abs(scale - view.scale) > 0.001) view.scale = scale;
   }
 
+  _triggerNote(gesture) {
+    if (gesture === "press") return "What counts as this button being pressed, in any activity.";
+    const both = this._draft.hold.length ? " If the trigger for Press also fires when you hold the button, both run." : "";
+    return `What counts as this button being held, in any activity.${both}`;
+  }
+
+  // What happens when nothing is set for a gesture here.
+  _actionNote(gesture) {
+    if (this._draft[gesture].length) return "";
+    if (this._scope !== GLOBAL && this._actionsOf(this._button, gesture, GLOBAL)?.length) return `Nothing is set here, so the global ${GESTURES[gesture]} actions run.`;
+    return gesture === "hold" ? "Nothing is set, so holding it does the same as a press." : "Nothing is set.";
+  }
+
   _renderEditorState() {
     const e = this._els;
     const def = this._buttonDef();
@@ -1942,15 +1988,14 @@ class QlickPanel extends HTMLElement {
     this._markImage();
     e.emsg.hidden = !!def;
     e.eform.hidden = !def;
-    if (!def) {
-      e.ehead.textContent = "Editor";
-      return;
-    }
-    e.ehead.textContent = `${def.label} on ${this._cfg.name}`;
+    e.ename.textContent = def ? `${def.label} on ${this._cfg.name}` : "Editor";
+    const missing = def ? this._missing(def.id) : "";
+    e.echip.replaceChildren(...(missing === "no trigger" ? [this._missingChip(missing)] : []));
+    if (!def) return;
     const onTriggers = this._tab === "triggers";
     const isSwitch = !onTriggers && this._isSwitch(this._button);
-    e.trigBox.hidden = !onTriggers;
-    e.actBox.hidden = onTriggers || isSwitch;
+    e.triggers.hidden = !onTriggers;
+    e.actions.hidden = onTriggers || isSwitch;
     e.saveBar.hidden = isSwitch;
     e.switchNote.hidden = !isSwitch;
     e.switchNote.replaceChildren(...(isSwitch ? [
@@ -1959,15 +2004,18 @@ class QlickPanel extends HTMLElement {
       h("button", { class: "secondary", onClick: () => this._goTo({ tab: "activities", activity: this._targetOf(this._button) }) }, "Change it in Activities"),
     ] : []));
     const inActivity = this._scope !== GLOBAL;
-    const hasGlobal = !!this._actionsOf(this._button, GLOBAL)?.length;
     const where = inActivity ? this._activityName(this._scope) : GLOBAL_NAME;
-    e.actHead.textContent = `Action in ${where}`;
-    e.actNote.textContent = !inActivity
-      ? "Runs in any activity that has no action of its own for this button."
-      : hasGlobal && !this._draft.actions.length ? "Nothing is set here, so the global action runs." : "";
-    e.trigErr.textContent = this._errors.trigger;
-    e.actErr.textContent = this._errors.action;
-    const state = this._busy ? "Saving..." : this._errors.trigger || this._errors.action ? "This could not be saved. See above."
+    e.actHead.textContent = `Actions in ${where}`;
+    e.actNote.hidden = inActivity;
+    for (const [gesture, { chip, note, error }] of Object.entries(this._parts[this._kind()])) {
+      const lacks = missing === this._missingFor(gesture);
+      chip.replaceChildren(...(lacks ? [this._missingChip(missing)] : []));
+      note.replaceChildren(onTriggers ? this._triggerNote(gesture) : this._actionNote(gesture), ...(lacks && !onTriggers
+        ? [" ", h("button", { class: "link", onClick: () => this._goTo({ tab: "triggers", button: this._button }) }, "Set it in Triggers")] : []));
+      note.hidden = !note.textContent;
+      error.textContent = this._errors[gesture];
+    }
+    const state = this._busy ? "Saving..." : Object.values(this._errors).some(Boolean) ? "Not everything could be saved. See above."
       : dirty ? "Unsaved changes" : this._status;
     this._showSaveBar(e.saveBar, `${def.label}: ${onTriggers ? "triggers" : `actions in ${where}`}`, state,
       onTriggers ? "Save triggers" : "Save actions", dirty);

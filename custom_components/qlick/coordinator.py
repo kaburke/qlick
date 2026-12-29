@@ -30,6 +30,7 @@ from typing import Any
 from weakref import WeakKeyDictionary
 
 from .activity import SHUTDOWN, STARTUP, Activity
+from .const import PRESS
 from .errors import ConfigError
 from .executor import Executor, owner_for
 from .mapping import CURRENT, ResolvedSwitch
@@ -281,12 +282,14 @@ class Coordinator:
         source: str = "trigger",
         run_variables: dict[str, Any] | None = None,
         context: Any = None,
+        gesture: str = PRESS,
     ) -> dict[str, Any]:
-        """Handle one press. Never raises: a failing action must not break triggers.
+        """Handle one press, or a hold: `gesture` says which. Never raises: a failing action
+        must not break triggers.
 
         Returns what happened: whether anything was mapped and whether it failed.
         """
-        found = remote.resolve(button)
+        found = remote.resolve(button, gesture)
         if found is None:
             return {"mapped": False}
         if isinstance(found, ResolvedSwitch):
@@ -295,21 +298,24 @@ class Coordinator:
         variables.update(
             qlick_remote=remote.id, qlick_button=button, qlick_source=source
         )
-        owner = owner_for(remote.id, found.scope, button)
+        owner = owner_for(remote.id, found.scope, button, found.gesture)
         try:
             await self._executor.run(owner, found.actions, variables, context)
         except ConfigError as err:
             # A mapping that cannot be built does nothing. It does not fall back to
             # another mapping, which could do something the person did not intend.
             _LOGGER.warning(
-                "The %s action for %s could not be built, so nothing ran: %s",
+                "The %s action for %s (%s) could not be built, so nothing ran: %s",
                 found.scope,
                 button,
+                found.gesture,
                 err.message,
             )
             return {"mapped": True, "scope": found.scope, "error": True}
         except Exception:  # noqa: BLE001 - a bad action must not stop Qlick
-            _LOGGER.exception("The %s action for %s failed", found.scope, button)
+            _LOGGER.exception(
+                "The %s action for %s (%s) failed", found.scope, button, found.gesture
+            )
             return {"mapped": True, "scope": found.scope, "error": True}
         return {"mapped": True, "scope": found.scope}
 

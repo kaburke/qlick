@@ -23,10 +23,11 @@ import logging
 from typing import Any
 
 from .activity import Activity
-from .const import GLOBAL
+from .const import GLOBAL, PRESS
 from .errors import ConfigError
 from .executor import Executor, owner_for, phase_owner_for
 from .listener import Listener
+from .mapping import ActionLists
 from .persistence import Persistence
 from .problems import make_problem
 from .qlick_remote import QlickRemote
@@ -50,16 +51,18 @@ class Configurator:
         problems: dict[str, dict[str, str]] = {}
         for button in remote.mappings():
             if not remote.has_button(button):
-                where = f"mappings.{GLOBAL}.{button}"
+                where = f"mappings.{GLOBAL}.{button}.{PRESS}"
                 message = "That button is not on this remote."
                 _LOGGER.warning("Skipping %s: %s", where, message)
                 problems[where] = {"category": "not_on_remote", "message": message}
-        for button, lists in remote.action_lists().items():
+        for button, by_gesture in remote.action_lists().items():
             if not remote.has_button(button):
                 continue
-            for scope, actions in lists.items():
-                owner = owner_for(remote.id, scope, button)
-                await self._build(owner, actions, f"mappings.{scope}.{button}", problems)
+            for gesture, lists in by_gesture.items():
+                for scope, actions in lists.items():
+                    owner = owner_for(remote.id, scope, button, gesture)
+                    where = f"mappings.{scope}.{button}.{gesture}"
+                    await self._build(owner, actions, where, problems)
         for activity in remote.activities():
             await self._build_phases(remote, activity, problems)
         problems.update(await self._listener.register(remote))
@@ -102,17 +105,20 @@ class Configurator:
     # -- changing a remote ----------------------------------------------------------
 
     async def set_binding(
-        self, remote: QlickRemote, button: str, triggers: list[dict[str, Any]]
+        self, remote: QlickRemote, button: str, triggers: dict[str, list[dict[str, Any]]]
     ) -> None:
+        """Set the triggers of a button for the given gestures, all of them or none. An empty
+        list removes them."""
         triggers = remote.check_binding(button, triggers)
         await self._listener.bind(remote, button, triggers)
         try:
             remote.set_binding(button, triggers)
         except ConfigError:  # the button was deleted while Home Assistant was checking
-            await self._listener.bind(remote, button, [])
+            await self._listener.bind(remote, button, dict.fromkeys(triggers, []))
             raise
         self._persistence.save(remote.id, remote.to_saved())
-        self._clear(remote.id, f"bindings.{button}")
+        for gesture in triggers:
+            self._clear(remote.id, f"bindings.{button}.{gesture}")
 
     async def set_actions(
         self,
@@ -120,19 +126,20 @@ class Configurator:
         button: str,
         actions: list[dict[str, Any]],
         scope: str = GLOBAL,
+        gesture: str = PRESS,
     ) -> None:
-        """Set what a button runs in one scope. An empty list clears it."""
-        remote.check_actions(button, actions, scope)
-        owner = owner_for(remote.id, scope, button)
+        """Set what a button runs for one gesture in one scope. An empty list clears it."""
+        remote.check_actions(button, actions, scope, gesture)
+        owner = owner_for(remote.id, scope, button, gesture)
         if actions:
             await self._executor.validate(owner, actions)
         try:
-            remote.set_actions(button, actions, scope)
+            remote.set_actions(button, actions, scope, gesture)
         except ConfigError:  # the button or activity changed in the meantime
             await self._executor.discard(owner)
             raise
         self._persistence.save(remote.id, remote.to_saved())
-        self._clear(remote.id, f"mappings.{scope}.{button}")
+        self._clear(remote.id, f"mappings.{scope}.{button}.{gesture}")
         if not actions:
             await self._executor.discard(owner)
 
@@ -142,9 +149,7 @@ class Configurator:
         replaced = remote.action_lists().get(button, {})
         remote.set_switch(button, target)
         self._persistence.save(remote.id, remote.to_saved())
-        for scope in replaced:
-            self._clear(remote.id, f"mappings.{scope}.{button}")
-            await self._executor.discard(owner_for(remote.id, scope, button))
+        await self._discard_actions(remote, button, replaced)
 
     async def clear_switch(self, remote: QlickRemote, button: str) -> None:
         """Stop a button from switching."""
@@ -165,14 +170,21 @@ class Configurator:
 
     async def delete_button(self, remote: QlickRemote, button: str) -> None:
         """Delete one of the remote's own buttons, its triggers and its mapping."""
-        scopes = remote.action_lists().get(button, {})
+        deleted = remote.action_lists().get(button, {})
+        gestures = remote.bindings().get(button, {})
         remote.delete_button(button)
         self._persistence.save(remote.id, remote.to_saved())
-        self._clear(remote.id, f"bindings.{button}")
-        await self._listener.bind(remote, button, [])
-        for scope in scopes:
-            self._clear(remote.id, f"mappings.{scope}.{button}")
-            await self._executor.discard(owner_for(remote.id, scope, button))
+        for gesture in gestures:
+            self._clear(remote.id, f"bindings.{button}.{gesture}")
+        await self._listener.bind(remote, button, dict.fromkeys(gestures, []))
+        await self._discard_actions(remote, button, deleted)
+
+    async def _discard_actions(self, remote: QlickRemote, button: str, gone: ActionLists) -> None:
+        """Let go of what was live for action lists that a button no longer has."""
+        for gesture, lists in gone.items():
+            for scope in lists:
+                self._clear(remote.id, f"mappings.{scope}.{button}.{gesture}")
+                await self._executor.discard(owner_for(remote.id, scope, button, gesture))
 
     async def add_activity(self, remote: QlickRemote, name: str) -> None:
         remote.add_activity(name)
@@ -183,11 +195,12 @@ class Configurator:
         problem in the original, so it is reported for the copy too, and refuses nothing."""
         new = remote.check_copy_activity(activity_id, name)
         problems: dict[str, dict[str, str]] = {}
-        for button, lists in remote.action_lists().items():
-            if activity_id in lists and remote.has_button(button):
-                owner = owner_for(remote.id, new.id, button)
-                where = f"mappings.{new.id}.{button}"
-                await self._build(owner, lists[activity_id], where, problems)
+        for button, by_gesture in remote.action_lists().items():
+            for gesture, lists in by_gesture.items():
+                if activity_id in lists and remote.has_button(button):
+                    owner = owner_for(remote.id, new.id, button, gesture)
+                    where = f"mappings.{new.id}.{button}.{gesture}"
+                    await self._build(owner, lists[activity_id], where, problems)
         await self._build_phases(remote, new, problems)
         try:
             remote.copy_activity(activity_id, name)

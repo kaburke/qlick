@@ -19,7 +19,7 @@ In the panel, choose a remote. It has three tabs:
 
 - **Activities**: a list of the remote's activities, Off and Help. Open one to set the buttons that switch to it, the devices it turns on, and what it runs when it starts and ends.
 - **Actions**: what each button runs, for the activity chosen in **Actions for**, or for **Global (except Off)**.
-- **Triggers**: what counts as each button being pressed. It is the same in every activity. This is also where you add buttons of your own.
+- **Triggers**: what counts as each button being pressed or held. It is the same in every activity. This is also where you add buttons of your own.
 
 In the last two, choose a button on the image of the remote. How it looks says what is set, and what that means is beside the image. **Show list** shows the buttons in a list instead.
 
@@ -27,12 +27,30 @@ What you edit is not saved until you press Save. In the **Activities** tab, one 
 
 Actions run with these variables: `trigger` (from the trigger that fired), `qlick_remote`, `qlick_button`, `qlick_source`.
 
+## Press and Hold
+
+Every button has two parts, **Press** and **Hold**, each with triggers and actions of its own. So holding OK can open a menu, for example, while pressing it still selects.
+
+You don't need to set anything for Hold. Holding a button runs the first of these that has actions:
+
+1. Hold, in the current activity
+2. Hold, global
+3. Press, in the current activity
+4. Press, global
+
+Pressing a button never runs its Hold actions. A switch button does the same for both.
+
+Its trigger decides whether a button is pressed or held, so what you need depends on your remote. Qlick doesn't measure how long you press. If the trigger for Press also fires when you hold the button, both run. [Importing triggers from HAIR](#importing-triggers-from-hair) can set both triggers for you.
+
+A button is **missing a trigger** if it has none at all, or if its Press or its Hold has actions but no trigger. The panel gives it a dashed outline and says which one is missing.
+
 ## Suggested actions
 
 To fill in an activity's buttons quickly, choose the activity in **Actions for** in the **Actions** tab, and press **Suggest actions**. For each group of buttons, such as Navigation or Playback, choose the Home Assistant device it controls, or leave it at None. The buttons in the group then have a list of what that device can do, and Qlick fills in what fits, such as "Turn up the volume" for Volume up. Correct any, or choose None, and save.
 
 - The devices listed for a group are those with something for at least one of its buttons: a media player that supports it, or a button entity with a matching name. The activity's own devices come first. The integration is shown after the name, to tell devices with the same name apart.
 - A button that already does something in this activity, also through its global action, starts at **Keep existing**. Choose something else to replace it for this activity, or **None** to remove the action it has in this activity. If it also has a global action, that one runs again. Switch buttons can't be changed here.
+- They are for pressing the button. What it does when you hold it stays as it is.
 - They become ordinary actions, for this activity only. You can change or delete them like any other, and nothing links them to the device afterwards.
 
 Check what you get: a button entity called "Play-Pause" is suggested for both Play and Pause, for example.
@@ -164,6 +182,7 @@ When something is wrong, the panel lists one line per button and category at the
 |---|---|
 | missing entity / device / area / floor / label in trigger or action | Home Assistant accepted the configuration, but something it refers to is not there. It is a warning: the button is still active, but it will not do what you meant. |
 | bad trigger / bad action | Home Assistant refuses the saved configuration when Qlick starts, so it is not active. |
+| bad Hold trigger, missing entity in Hold action, and so on | The same, for the button's Hold. |
 | not on this remote | The button is not in the remote's definition file, so it is not active. |
 | repeats while held, but it is an Activity button | The button is a switch button and has a "Button held" trigger with an interval, so holding it can start its activity again and again. Remove that trigger, or its interval. |
 

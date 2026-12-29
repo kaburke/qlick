@@ -114,7 +114,7 @@ def test_set_mapping_replies_with_the_new_state():
     conn = Connection()
     msg = {"id": 5, "remote_id": "r1", "button": "a", "actions": GOOD}
     run(websocket_api.ws_actions_set(hass, conn, msg))
-    assert conn.results[0][1]["mappings"] == {"a": {"actions": {"global": GOOD}}}
+    assert conn.results[0][1]["mappings"] == {"a": {"actions": {"press": {"global": GOOD}}}}
     assert conn.results[0][1]["name"] == "Lounge"
 
 
@@ -135,7 +135,7 @@ def test_set_binding_replies_with_the_new_state():
     conn = Connection()
     msg = {"id": 5, "remote_id": "r1", "button": "a", "triggers": [{"trigger": "t"}]}
     run(websocket_api.ws_binding_set(hass_with(entry("r1"), qlick=q), conn, msg))
-    assert conn.results[0][1]["bindings"] == {"a": [{"trigger": "t"}]}
+    assert conn.results[0][1]["bindings"] == {"a": {"press": [{"trigger": "t"}]}}
     assert len(adapter.live()) == 1
 
 

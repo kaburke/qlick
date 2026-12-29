@@ -58,13 +58,13 @@ def test_a_switch_replaces_the_buttons_actions_in_every_activity():
     run(configurator.set_actions(remote, "a", GOOD, "tv"))
     run(configurator.set_actions(remote, "b", GOOD))
     run(configurator.set_switch(remote, "a", "tv"))
-    assert persistence.get("r1")["mappings"] == {"a": {"switch": "tv"}, "b": {"actions": {"global": GOOD}}}
+    assert persistence.get("r1")["mappings"] == {"a": {"switch": "tv"}, "b": {"actions": {"press": {"global": GOOD}}}}
     assert [s.unloaded for s in adapter.scripts] == [True, True, False]
 
 
 def test_a_switch_also_replaces_actions_that_were_a_problem():
     *_, configurator = build()
-    remote = remote_with(config={"mappings": {"a": {"actions": {"global": [{"action": "bad.x"}]}}}})
+    remote = remote_with(config={"mappings": {"a": {"actions": {"press": {"global": [{"action": "bad.x"}]}}}}})
     run(configurator.activate(remote))
     assert configurator.problems("r1")
     run(configurator.set_switch(remote, "a", None))
@@ -84,7 +84,7 @@ def test_a_switch_button_takes_no_actions_until_the_switch_is_cleared():
     run(configurator.clear_switch(remote, "a"))
     assert remote.mappings() == {}
     run(configurator.set_actions(remote, "a", GOOD))
-    assert remote.mappings() == {"a": {"actions": {"global": GOOD}}}
+    assert remote.mappings() == {"a": {"actions": {"press": {"global": GOOD}}}}
 
 
 def test_clearing_a_switch_never_touches_actions():
@@ -93,7 +93,7 @@ def test_clearing_a_switch_never_touches_actions():
     remote.set_actions("a", GOOD)
     run(configurator.clear_switch(remote, "a"))
     run(configurator.clear_switch(remote, "b"))
-    assert remote.mappings() == {"a": {"actions": {"global": GOOD}}}
+    assert remote.mappings() == {"a": {"actions": {"press": {"global": GOOD}}}}
 
 
 def test_a_switch_needs_a_real_activity_and_button():

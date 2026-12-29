@@ -13,6 +13,7 @@ from typing import Any, Protocol
 
 from . import trigger_import
 from .configurator import Configurator
+from .const import HOLD, PRESS
 from .errors import ConfigError
 from .qlick_remote import QlickRemote
 from .trigger_import import SourceButton, SourceRemote
@@ -64,7 +65,7 @@ class TriggerImporter:
         for button, pick in picks.items():
             try:
                 triggers = [] if pick is None else self._triggers(offered, pick)
-                await self._configurator.set_binding(remote, button, triggers)
+                await self._configurator.set_binding(remote, button, {PRESS: triggers, HOLD: []})
             except ConfigError as err:
                 failed[button] = err.message
         return failed

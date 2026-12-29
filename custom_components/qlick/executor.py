@@ -6,8 +6,8 @@ is what keeps the call graph free of loops.
 
 Each action list is run by a Script built from it. Building one means validating
 the list with Home Assistant's own validator, which takes a moment, so the
-Executor keeps the built script for each "owner" (the remote, scope and button
-that the list belongs to) and rebuilds it only when the list changes. Scripts
+Executor keeps the built script for each "owner" (the remote, scope, button and
+gesture that the list belongs to) and rebuilds it only when the list changes. Scripts
 run queued, so presses of one button run in the order tapped.
 
 A switch is run as a list of steps instead. One that fails, or takes longer than its
@@ -27,6 +27,8 @@ import logging
 from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass
 from typing import Any, Protocol
+
+from .const import PRESS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -63,14 +65,14 @@ class _Kept:
     runs: int = 0
 
 
-def owner_for(remote_id: str, scope: str, button: str) -> str:
-    """The key that one mapping's built script is kept under."""
-    return f"{remote_id}/{scope}/{button}"
+def owner_for(remote_id: str, scope: str, button: str, gesture: str = PRESS) -> str:
+    """The key that the built script of one of a mapping's action lists is kept under."""
+    return f"{remote_id}/{scope}/{button}/{gesture}"
 
 
 def phase_owner_for(remote_id: str, activity_id: str, phase: str) -> str:
     """The key for an activity's startup or shutdown actions. No button id has an "@"."""
-    return owner_for(remote_id, activity_id, f"@{phase}")
+    return f"{remote_id}/{activity_id}/@{phase}"
 
 
 def _fingerprint(actions: list[dict[str, Any]]) -> str:

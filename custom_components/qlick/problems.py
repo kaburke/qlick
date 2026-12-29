@@ -1,7 +1,7 @@
 """What the setup panel reports as wrong, in broad categories.
 
 A problem says what it is about and a category. It is about a button's trigger or action,
-or about an activity's startup or shutdown actions, and then it has no button.
+or about an activity's startup or shutdown actions, and then it has no button or gesture.
 The details are in the editor, so the wording here stays short. Plain Python.
 
 Categories:
@@ -20,6 +20,8 @@ Categories:
 from __future__ import annotations
 
 from typing import Any
+
+from .const import HOLD
 
 MISSING = {
     "entity": "missing_entity",
@@ -42,32 +44,26 @@ _TEXT = {
 }
 
 
-def split_where(where: str) -> tuple[str, str | None]:
-    """What a problem is about and the button, if it is about one.
-
-    "bindings.<button>" is a trigger, "mappings.<scope>.<button>" an action, and
-    "activities.<activity>.<phase>" a startup or shutdown.
-    """
-    if where.startswith("activities."):
-        return where.rsplit(".", 1)[-1], None
-    if where.startswith("bindings."):
-        return "trigger", where.split(".", 1)[1]
-    return "action", where.rsplit(".", 1)[-1]
-
-
-def scope_of(where: str) -> str | None:
-    """The scope or activity of a problem; None for a trigger, which has neither."""
-    return None if where.startswith("bindings.") else where.split(".", 2)[1]
-
-
 def make_problem(where: str, category: str, message: str = "") -> dict[str, Any]:
-    kind, button = split_where(where)
+    """`where` is "bindings.<button>.<gesture>" for a trigger, "mappings.<scope>.<button>.<gesture>"
+    for an action, or "activities.<activity>.<phase>" for a startup or shutdown. No id has a dot."""
+    section, *rest = where.split(".")
+    scope = button = gesture = None
+    if section == "activities":
+        scope, kind = rest
+        name = "action"
+    else:
+        *scopes, button, gesture = rest
+        scope = scopes[0] if scopes else None  # a trigger has none
+        kind = "trigger" if section == "bindings" else "action"
+        name = f"Hold {kind}" if gesture == HOLD else kind
     return {
         "where": where,
         "button": button,
+        "gesture": gesture,
         "kind": kind,
-        "scope": scope_of(where),
+        "scope": scope,
         "category": category,
-        "text": _TEXT[category].format(kind=kind if button is not None else "action"),
+        "text": _TEXT[category].format(kind=name),
         "message": message,
     }

@@ -19,7 +19,7 @@ PANEL_ICON = f"{ICON_PREFIX}:remote"
 PANEL_ICON_FALLBACK = "mdi:remote"
 
 STORAGE_KEY = DOMAIN
-STORAGE_VERSION = 7
+STORAGE_VERSION = 8
 # Until a switch ends, the remote's action buttons do nothing. So a power command has a
 # limit. The user's own actions have none: they may contain any delay.
 POWER_TIME_LIMIT = 10  # seconds; a power command that takes longer has failed
@@ -38,4 +38,12 @@ UNKNOWN_STATES = ("unavailable", "unknown")
 NOT_ON_STATES = (*OFF_STATES, *UNKNOWN_STATES)
 
 GLOBAL = "global"
+
+# The ways to use a button. Each has its own triggers and its own actions, by scope. These are
+# only keys: which one it was is decided by the trigger, or by the card for a touch. The value
+# is the one whose actions run if a gesture has none.
+PRESS = "press"
+HOLD = "hold"
+GESTURES = {PRESS: None, HOLD: PRESS}
+
 HAIR_DOMAIN = "hair"

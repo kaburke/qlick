@@ -133,7 +133,7 @@ def test_a_press_never_raises_when_the_action_fails():
 
 def test_a_mapping_that_cannot_be_built_does_nothing_and_does_not_fall_back():
     adapter, _s, _p, _e, coordinator, _l, _c = build()
-    remote = QlickRemote("r1", DEFINITION, {"mappings": {"a": {"actions": {"global": [{"action": "bad.thing"}]}}}})
+    remote = QlickRemote("r1", DEFINITION, {"mappings": {"a": {"actions": {"press": {"global": [{"action": "bad.thing"}]}}}}})
     result = run(coordinator.press(on(remote), "a"))
     assert result["error"] is True
     assert adapter.scripts == []
@@ -158,7 +158,7 @@ def test_register_attaches_each_binding_and_a_trigger_runs_the_mapping():
     remote = QlickRemote(
         "r1",
         DEFINITION,
-        {"bindings": {"a": [{"trigger": "t"}]}, "mappings": {"a": {"actions": {"global": GOOD}}}},
+        {"bindings": {"a": {"press": [{"trigger": "t"}]}}, "mappings": {"a": {"actions": {"press": {"global": GOOD}}}}},
     )
     assert run(listener.register(remote)) == {}
     assert len(adapter.live()) == 1
@@ -174,18 +174,18 @@ def test_one_bad_binding_does_not_stop_the_others():
     remote = QlickRemote(
         "r1",
         DEFINITION,
-        {"bindings": {"a": [{"trigger": "bad"}], "b": [{"trigger": "t"}], "gone": [{"trigger": "t"}]}},
+        {"bindings": {"a": {"press": [{"trigger": "bad"}]}, "b": {"press": [{"trigger": "t"}]}, "gone": {"press": [{"trigger": "t"}]}}},
     )
     problems = run(listener.register(remote))
-    assert set(problems) == {"bindings.a", "bindings.gone"}
+    assert set(problems) == {"bindings.a.press", "bindings.gone.press"}
     assert len(adapter.live()) == 1
 
 
 def test_rebinding_attaches_the_new_before_releasing_the_old():
     adapter, *_, listener, _c = build()
     remote = QlickRemote("r1", DEFINITION)
-    run(listener.bind(remote, "a", [{"trigger": "one"}]))
-    run(listener.bind(remote, "a", [{"trigger": "two"}]))
+    run(listener.bind(remote, "a", {"press": [{"trigger": "one"}]}))
+    run(listener.bind(remote, "a", {"press": [{"trigger": "two"}]}))
     kinds = [entry[0] for entry in adapter.log]
     assert kinds == ["attach", "attach", "detach"]
     assert len(adapter.live()) == 1
@@ -195,9 +195,9 @@ def test_rebinding_attaches_the_new_before_releasing_the_old():
 def test_refused_new_triggers_leave_the_old_ones_in_place():
     adapter, *_, listener, _c = build()
     remote = QlickRemote("r1", DEFINITION)
-    run(listener.bind(remote, "a", [{"trigger": "one"}]))
+    run(listener.bind(remote, "a", {"press": [{"trigger": "one"}]}))
     with pytest.raises(ConfigError):
-        run(listener.bind(remote, "a", [{"trigger": "bad"}]))
+        run(listener.bind(remote, "a", {"press": [{"trigger": "bad"}]}))
     assert len(adapter.live()) == 1
     assert adapter.live()[0].triggers == [{"trigger": "one"}]
 
@@ -205,25 +205,25 @@ def test_refused_new_triggers_leave_the_old_ones_in_place():
 def test_an_empty_list_removes_the_registration():
     adapter, *_, listener, _c = build()
     remote = QlickRemote("r1", DEFINITION)
-    run(listener.bind(remote, "a", [{"trigger": "one"}]))
-    run(listener.bind(remote, "a", []))
+    run(listener.bind(remote, "a", {"press": [{"trigger": "one"}]}))
+    run(listener.bind(remote, "a", {"press": []}))
     assert adapter.live() == []
 
 
 def test_unregister_releases_only_that_remote():
     adapter, *_, listener, _c = build()
     one, two = QlickRemote("r1", DEFINITION), QlickRemote("r2", DEFINITION)
-    run(listener.bind(one, "a", [{"trigger": "t"}]))
-    run(listener.bind(one, "b", [{"trigger": "t"}]))
-    run(listener.bind(two, "a", [{"trigger": "t"}]))
+    run(listener.bind(one, "a", {"press": [{"trigger": "t"}]}))
+    run(listener.bind(one, "b", {"press": [{"trigger": "t"}]}))
+    run(listener.bind(two, "a", {"press": [{"trigger": "t"}]}))
     listener.unregister("r1")
-    assert [r.name for r in adapter.live()] == ["Qlick r2 a"]
+    assert [r.name for r in adapter.live()] == ["Qlick r2 a press"]
 
 
 def test_a_failing_detach_does_not_break_anything():
     adapter, *_, listener, _c = build()
     remote = QlickRemote("detach-fails", DEFINITION)
-    run(listener.bind(remote, "a", [{"trigger": "t"}]))
+    run(listener.bind(remote, "a", {"press": [{"trigger": "t"}]}))
     listener.unregister("detach-fails")  # must not raise
 
 
@@ -236,39 +236,39 @@ def test_activate_makes_saved_config_live_and_reports_what_failed():
         "r1",
         DEFINITION,
         {
-            "bindings": {"a": [{"trigger": "t"}], "b": [{"trigger": "bad"}]},
+            "bindings": {"a": {"press": [{"trigger": "t"}]}, "b": {"press": [{"trigger": "bad"}]}},
             "mappings": {
-                "a": {"actions": {"global": GOOD}}, "b": {"actions": {"global": [{"action": "bad.thing"}]}},
-                "gone": {"actions": {"tv": GOOD}}, "ghost": {"switch": None},
+                "a": {"actions": {"press": {"global": GOOD}}}, "b": {"actions": {"press": {"global": [{"action": "bad.thing"}]}}},
+                "gone": {"actions": {"press": {"tv": GOOD}}}, "ghost": {"switch": None},
             },
         },
     )
     run(configurator.activate(remote))
     wheres = {p["where"] for p in configurator.problems("r1")}
-    assert wheres == {"bindings.b", "mappings.global.b", "mappings.global.ghost"}
+    assert wheres == {"bindings.b.press", "mappings.global.b.press", "mappings.global.ghost.press"}
     assert len(adapter.live()) == 1
 
 
 def test_set_binding_makes_it_live_commits_and_saves():
     adapter, store, persistence, _e, _co, _l, configurator = build()
     remote = QlickRemote("r1", DEFINITION)
-    run(configurator.set_binding(remote, "a", [{"trigger": "t"}]))
+    run(configurator.set_binding(remote, "a", {"press": [{"trigger": "t"}]}))
     assert len(adapter.live()) == 1
-    assert remote.bindings() == {"a": [{"trigger": "t"}]}
-    assert persistence.get("r1")["bindings"] == {"a": [{"trigger": "t"}]}
+    assert remote.bindings() == {"a": {"press": [{"trigger": "t"}]}}
+    assert persistence.get("r1")["bindings"] == {"a": {"press": [{"trigger": "t"}]}}
     assert store.delayed
 
 
 def test_a_refused_binding_changes_nothing_anywhere():
     adapter, store, persistence, _e, _co, _l, configurator = build()
     remote = QlickRemote("r1", DEFINITION)
-    run(configurator.set_binding(remote, "a", [{"trigger": "t"}]))
+    run(configurator.set_binding(remote, "a", {"press": [{"trigger": "t"}]}))
     saved = len(store.delayed)
     with pytest.raises(ConfigError):
-        run(configurator.set_binding(remote, "a", [{"trigger": "bad"}]))
+        run(configurator.set_binding(remote, "a", {"press": [{"trigger": "bad"}]}))
     with pytest.raises(ConfigError):
-        run(configurator.set_binding(remote, "zzz", [{"trigger": "t"}]))
-    assert remote.bindings() == {"a": [{"trigger": "t"}]}
+        run(configurator.set_binding(remote, "zzz", {"press": [{"trigger": "t"}]}))
+    assert remote.bindings() == {"a": {"press": [{"trigger": "t"}]}}
     assert adapter.live()[0].triggers == [{"trigger": "t"}]
     assert len(store.delayed) == saved
 
@@ -278,7 +278,7 @@ def test_set_mapping_validates_commits_and_saves():
     remote = QlickRemote("r1", DEFINITION)
     run(configurator.set_actions(remote, "a", GOOD))
     assert on(remote).resolve("a").actions == GOOD
-    assert persistence.get("r1")["mappings"] == {"a": {"actions": {"global": GOOD}}}
+    assert persistence.get("r1")["mappings"] == {"a": {"actions": {"press": {"global": GOOD}}}}
     run(coordinator.press(on(remote), "a"))
     assert len(adapter.scripts) == 1  # built when saved, reused when pressed
 
@@ -307,7 +307,7 @@ def test_clearing_a_mapping_discards_its_script():
 
 def test_saving_clears_that_buttons_problem():
     adapter, _s, _p, _e, _co, _l, configurator = build()
-    remote = QlickRemote("r1", DEFINITION, {"mappings": {"a": {"actions": {"global": [{"action": "bad.thing"}]}}}})
+    remote = QlickRemote("r1", DEFINITION, {"mappings": {"a": {"actions": {"press": {"global": [{"action": "bad.thing"}]}}}}})
     run(configurator.activate(remote))
     assert configurator.problems("r1")
     run(configurator.set_actions(remote, "a", GOOD))
@@ -317,7 +317,7 @@ def test_saving_clears_that_buttons_problem():
 def test_deactivate_releases_everything_a_remote_made_live():
     adapter, _s, _p, _e, _co, _l, configurator = build()
     remote = QlickRemote("r1", DEFINITION)
-    run(configurator.set_binding(remote, "a", [{"trigger": "t"}]))
+    run(configurator.set_binding(remote, "a", {"press": [{"trigger": "t"}]}))
     run(configurator.set_actions(remote, "a", GOOD))
     run(configurator.deactivate("r1"))
     assert adapter.live() == []
@@ -341,8 +341,8 @@ def test_adding_a_remote_restores_its_saved_configuration():
         "version": 1,
         "remotes": {
             "r1": {
-                "bindings": {"a": [{"trigger": "t"}]},
-                "mappings": {"a": {"actions": {"global": GOOD}}},
+                "bindings": {"a": {"press": [{"trigger": "t"}]}},
+                "mappings": {"a": {"actions": {"press": {"global": GOOD}}}},
             }
         },
     }
@@ -364,12 +364,12 @@ def test_remotes_are_set_up_and_stopped_one_at_a_time():
     qlick, adapter, _ = make_qlick()
     one = run(qlick.async_add_remote("r1", "tiny"))
     two = run(qlick.async_add_remote("r2", "tiny"))
-    run(qlick.configurator.set_binding(one, "a", [{"trigger": "t"}]))
-    run(qlick.configurator.set_binding(two, "a", [{"trigger": "t"}]))
+    run(qlick.configurator.set_binding(one, "a", {"press": [{"trigger": "t"}]}))
+    run(qlick.configurator.set_binding(two, "a", {"press": [{"trigger": "t"}]}))
     run(qlick.async_remove_remote("r1"))
     assert qlick.remote("r1") is None
     assert qlick.remote_ids() == ["r2"]
-    assert [r.name for r in adapter.live()] == ["Qlick r2 a"]
+    assert [r.name for r in adapter.live()] == ["Qlick r2 a press"]
 
 
 def test_stopping_a_remote_keeps_its_saved_settings_and_deleting_removes_them():
@@ -389,7 +389,7 @@ def test_stopping_a_remote_keeps_its_saved_settings_and_deleting_removes_them():
 def test_adding_the_same_remote_twice_replaces_it_cleanly():
     qlick, adapter, _ = make_qlick()
     remote = run(qlick.async_add_remote("r1", "tiny"))
-    run(qlick.configurator.set_binding(remote, "a", [{"trigger": "t"}]))
+    run(qlick.configurator.set_binding(remote, "a", {"press": [{"trigger": "t"}]}))
     run(qlick.async_add_remote("r1", "tiny"))
     assert len(adapter.live()) == 1
 
@@ -397,7 +397,7 @@ def test_adding_the_same_remote_twice_replaces_it_cleanly():
 def test_stop_releases_everything_and_writes():
     qlick, adapter, store = make_qlick()
     remote = run(qlick.async_add_remote("r1", "tiny"))
-    run(qlick.configurator.set_binding(remote, "a", [{"trigger": "t"}]))
+    run(qlick.configurator.set_binding(remote, "a", {"press": [{"trigger": "t"}]}))
     run(qlick.configurator.set_actions(remote, "a", GOOD))
     run(qlick.async_stop())
     assert adapter.live() == []
@@ -411,7 +411,7 @@ def test_the_payload_is_what_the_panel_reads():
     shown = payload(qlick, qlick.remote("r1"), "Lounge")
     assert shown["name"] == "Lounge"
     assert shown["remote"]["id"] == "tiny"
-    assert shown["mappings"] == {"a": {"actions": {"global": GOOD}}}
+    assert shown["mappings"] == {"a": {"actions": {"press": {"global": GOOD}}}}
     assert shown["problems"] == []
 
 

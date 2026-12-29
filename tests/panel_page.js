@@ -27,9 +27,9 @@ async function openPanel({ view } = {}) {
     window.addEventListener("hass-notification", (ev) => window.__toasts.push(ev.detail.message));
     const mk = (id, name) => ({ id, name, remote: model, activities: [], bindings: {}, mappings: {}, problems: [], icons: { off: "mdi:power", help: "mdi:help-circle" } });
     const cfgs = { r1: mk("r1", "Lounge"), r2: mk("r2", "Bedroom") };
-    cfgs.r1.bindings.vol_up = [{ trigger: "button.pressed" }];
-    cfgs.r1.mappings.vol_up = { actions: { global: [{ action: "media_player.volume_up" }] } };
-    cfgs.r2.problems = [{ where: "bindings.mute", button: "mute", kind: "trigger", category: "bad", text: "bad trigger", message: "not a valid trigger" }];
+    cfgs.r1.bindings.vol_up = { press: [{ trigger: "button.pressed" }] };
+    cfgs.r1.mappings.vol_up = { actions: { press: { global: [{ action: "media_player.volume_up" }] } } };
+    cfgs.r2.problems = [{ where: "bindings.mute.press", button: "mute", gesture: "press", kind: "trigger", category: "bad", text: "bad trigger", message: "not a valid trigger" }];
     for (const c of Object.values(cfgs)) {
       c.own_buttons = [];
       c.remote = { ...model, groups: [...model.groups, { id: "added", label: "Added buttons" }], buttons: [...model.buttons] };
@@ -109,7 +109,7 @@ async function openPanel({ view } = {}) {
             c.activities = c.activities.filter((a) => a.id !== msg.activity_id);
             for (const [b, m] of Object.entries(c.mappings)) {
               if (m.switch === msg.activity_id) delete c.mappings[b];
-              else if (m.actions) delete m.actions[msg.activity_id];
+              else for (const lists of Object.values(m.actions || {})) delete lists[msg.activity_id];
             }
             return out();
           }
@@ -137,7 +137,7 @@ async function openPanel({ view } = {}) {
             for (const [b, e] of Object.entries(msg.picks)) {
               if (e === null) delete c.bindings[b];
               else if (e.source_button === "bad") failed[b] = "not a valid trigger";
-              else c.bindings[b] = [{ trigger: e.repeat ? "hold" : "press", of: e.source_button }];
+              else c.bindings[b] = { press: [{ trigger: e.repeat ? "hold" : "press", of: e.source_button }] };
             }
             return { ...out(), failed };
           }
@@ -145,16 +145,16 @@ async function openPanel({ view } = {}) {
           case "qlick/suggestions/apply": {
             const c = cfgs[msg.remote_id], failed = {};
             for (const b of Object.keys(msg.picks)) {
-              if (msg.picks[b] === null) delete c.mappings[b].actions[msg.activity_id];
+              if (msg.picks[b] === null) delete c.mappings[b].actions.press[msg.activity_id];
               else if (b === "stop") failed[b] = "not a valid action";
-              else (c.mappings[b] ||= { actions: {} }).actions[msg.activity_id] = [{ action: "s." + b }];
+              else ((c.mappings[b] ||= { actions: {} }).actions.press ||= {})[msg.activity_id] = [{ action: "s." + b }];
             }
             return { ...out(), failed };
           }
           case "qlick/binding/set": {
             if (JSON.stringify(msg.triggers).includes("bad")) fail("bindings." + msg.button + ": not a valid trigger");
-            const c = cfgs[msg.remote_id];
-            if (msg.triggers.length) c.bindings[msg.button] = msg.triggers; else delete c.bindings[msg.button];
+            const { bindings } = cfgs[msg.remote_id];
+            if (msg.triggers.length) (bindings[msg.button] ||= {})[msg.gesture] = msg.triggers; else delete bindings[msg.button]?.[msg.gesture];
             return out();
           }
           case "qlick/switch/set":
@@ -167,7 +167,7 @@ async function openPanel({ view } = {}) {
           case "qlick/actions/set": {
             if (JSON.stringify(msg.actions).includes("bad")) fail("mappings.global." + msg.button + ": not a valid action");
             const { actions } = (cfgs[msg.remote_id].mappings[msg.button] ||= { actions: {} });
-            if (msg.actions.length) actions[msg.scope] = msg.actions; else delete actions[msg.scope];
+            if (msg.actions.length) (actions[msg.gesture] ||= {})[msg.scope] = msg.actions; else delete actions[msg.gesture]?.[msg.scope];
             return out();
           }
         }

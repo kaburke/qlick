@@ -1,8 +1,8 @@
 """Listener: registers each remote's trigger bindings with Home Assistant.
 
-For every (remote, button) with a binding it registers the triggers through
+For every (remote, button, gesture) with triggers it registers them through
 Home Assistant's trigger helper, which does the matching. The callback it hands
-over closes over (remote, button) and calls `coordinator.press`. The only thing
+over closes over these three and calls `coordinator.press`. The only thing
 the Listener remembers is the handle that detaches each registration.
 
 The adapter does the Home Assistant calls. It is passed in, so this class needs no
@@ -15,6 +15,7 @@ import logging
 from collections.abc import Callable
 from typing import Any, Protocol
 
+from .const import PRESS
 from .coordinator import Coordinator
 from .errors import ConfigError
 from .qlick_remote import QlickRemote
@@ -63,50 +64,63 @@ class Listener:
     def __init__(self, adapter: TriggerAdapter, coordinator: Coordinator) -> None:
         self._adapter = adapter
         self._coordinator = coordinator
-        self._detach: dict[tuple[str, str], Callable[[], None]] = {}
-        self._validated: dict[tuple[str, str], list[Any]] = {}
+        self._detach: dict[tuple[str, str, str], Callable[[], None]] = {}
+        self._validated: dict[tuple[str, str, str], list[Any]] = {}
 
     async def register(self, remote: QlickRemote) -> dict[str, dict[str, str]]:
         """Register every binding a remote has.
 
         A binding that cannot be registered is skipped, so one bad trigger does
         not stop the others. Returns the skipped ones as
-        {"bindings.<button>": {"category", "message"}}.
+        {"bindings.<button>.<gesture>": {"category", "message"}}.
         """
         problems: dict[str, dict[str, str]] = {}
-        for button, triggers in remote.bindings().items():
-            where = f"bindings.{button}"
+        for button, by_gesture in remote.bindings().items():
             if not remote.has_button(button):
+                where = f"bindings.{button}.{PRESS}"
                 message = "That button is not on this remote."
                 _LOGGER.warning("Skipping %s: %s", where, message)
                 problems[where] = {"category": "not_on_remote", "message": message}
                 continue
-            try:
-                await self.bind(remote, button, triggers)
-            except ConfigError as err:
-                _LOGGER.warning("Skipping %s: %s", where, err.message)
-                problems[where] = {"category": "bad", "message": err.message}
+            for gesture, triggers in by_gesture.items():
+                where = f"bindings.{button}.{gesture}"
+                try:
+                    await self.bind(remote, button, {gesture: triggers})
+                except ConfigError as err:
+                    _LOGGER.warning("Skipping %s: %s", where, err.message)
+                    problems[where] = {"category": "bad", "message": err.message}
         return problems
 
-    def validated(self, remote_id: str, button: str) -> list[Any]:
-        """The validated triggers registered for a button; [] if there are none."""
-        return self._validated.get((remote_id, button), [])
+    def validated(self, remote_id: str, button: str, gesture: str = PRESS) -> list[Any]:
+        """The validated triggers registered for a gesture on a button; [] if there are none."""
+        return self._validated.get((remote_id, button, gesture), [])
 
-    async def bind(self, remote: QlickRemote, button: str, triggers: list[dict[str, Any]]) -> None:
-        """Replace the registration for one button. An empty list removes it.
+    async def bind(
+        self, remote: QlickRemote, button: str, triggers: dict[str, list[dict[str, Any]]]
+    ) -> None:
+        """Replace the registrations for the given gestures on one button. An empty list
+        removes one.
 
-        The new triggers are registered before the old ones are released, so if
-        the new ones are refused (ConfigError) the old ones stay in place.
+        All the new triggers are registered before the old ones are released, so if any of
+        them is refused (ConfigError) the old ones stay in place.
         """
-        key = (remote.id, button)
-        new, validated = await self._attach(remote, button, triggers) if triggers else (None, [])
-        old = self._detach.pop(key, None)
-        self._validated.pop(key, None)
-        if new is not None:
-            self._detach[key] = new
-            self._validated[key] = validated
-        if old is not None:
-            self._release(old)
+        new: dict[str, tuple[Callable[[], None], list[Any]]] = {}
+        try:
+            for gesture, wanted in triggers.items():
+                if wanted:
+                    new[gesture] = await self._attach(remote, button, gesture, wanted)
+        except BaseException:
+            for detach, _ in new.values():
+                self._release(detach)
+            raise
+        for gesture in triggers:
+            key = (remote.id, button, gesture)
+            old = self._detach.pop(key, None)
+            self._validated.pop(key, None)
+            if gesture in new:
+                self._detach[key], self._validated[key] = new[gesture]
+            if old is not None:
+                self._release(old)
 
     def unregister(self, remote_id: str) -> None:
         """Release every registration a remote has."""
@@ -117,21 +131,23 @@ class Listener:
     # -- internals ---------------------------------------------------------------
 
     async def _attach(
-        self, remote: QlickRemote, button: str, triggers: list[dict[str, Any]]
+        self, remote: QlickRemote, button: str, gesture: str, triggers: list[dict[str, Any]]
     ) -> tuple[Callable[[], None], list[Any]]:
         validated = await self._adapter.validate_triggers(triggers)
         detach = await self._adapter.attach_triggers(
-            validated, self._make_action(remote, button), f"Qlick {remote.id} {button}"
+            validated,
+            self._make_action(remote, button, gesture),
+            f"Qlick {remote.id} {button} {gesture}",
         )
         return detach, validated
 
-    def _make_action(self, remote: QlickRemote, button: str) -> Callable[..., Any]:
+    def _make_action(self, remote: QlickRemote, button: str, gesture: str) -> Callable[..., Any]:
         async def _action(run_variables: Any, context: Any = None, *a: Any, **k: Any) -> None:
             variables = run_variables if isinstance(run_variables, dict) else {}
             if not_a_press(variables):
                 _LOGGER.debug("Ignored a state change that is not a press (%s %s)", remote.id, button)
                 return
-            await self._coordinator.press(remote, button, "trigger", variables, context)
+            await self._coordinator.press(remote, button, "trigger", variables, context, gesture)
 
         return _action
 
