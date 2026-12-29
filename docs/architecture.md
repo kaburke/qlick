@@ -51,10 +51,10 @@ A data structure holds values and has no behavior of its own. An object encapsul
 
 | Name | Kind | Responsible for, and not responsible for |
 | --- | --- | --- |
-| RemoteDefinition | data structure | The buttons, image and hotspot positions of one remote model, which of the buttons normally repeat while held, and optionally the region for a QlickRemote’s own buttons. Immutable, and shared by every QlickRemote of that model. |
+| RemoteDefinition | data structure | The buttons, image and hotspot positions of one remote model, what each button normally does when held, and optionally the region for a QlickRemote’s own buttons. Immutable, and shared by every QlickRemote of that model. |
 | QlickRemote | object, aggregate root | The domain model of one remote: its own buttons, trigger bindings, activities, the icons of Off and Help, mappings, current and last used activity, and the switch in progress with its target. These change only through it, and it enforces the invariants across them. Resolves what a press means. Publishes its changes (Observer) and is decoupled from its subscribers. Does no I/O. |
 | Activity | data structure, part of the QlickRemote aggregate | Declares the desired state: an ordered list of devices, each with the delay before it is ready, and the startup and shutdown actions. Has no dependency on buttons. |
-| Mapping | object, part of the QlickRemote aggregate | What one button does. An interface with two implementations: **SwitchMapping**, which has a target: an activity, Off or, for Help, the current activity, and **ActionMapping**, which has action lists by scope. Callers depend on the interface. No reference to a mapping leaves the aggregate. Referential integrity is the QlickRemote’s job. |
+| Mapping | object, part of the QlickRemote aggregate | What one button does. An interface with two implementations: **SwitchMapping**, which has a target: an activity, Off or, for Help, the current activity, and **ActionMapping**, which has action lists for Press and Hold, by scope. Callers depend on the interface. No reference to a mapping leaves the aggregate. Referential integrity is the QlickRemote’s job. |
 | DeviceTracker | object | Reference counting for devices, shared across QlickRemotes: which QlickRemotes claim a device or were the last to let go of it, its believed power state, and whether it is still starting. Nothing else determines whether a device is on or ready. Decides what a switch must turn on and off. Never acts on a device itself, and never corrects drift. |
 
 **Application**
@@ -94,8 +94,8 @@ Code that only needs Home Assistant’s published interfaces, such as the config
 
 **Button press.**
 
-1. Home Assistant fires a trigger, and the Listener passes it to the Coordinator if it is a press. The QlickRemoteEntity calls the Coordinator too, also for the runtime card, so every press behaves the same.
-2. The Coordinator asks the QlickRemote to resolve the button. The answer is an action list, a switch or nothing.
+1. Home Assistant fires a trigger, and the Listener passes it to the Coordinator if it is a press. The QlickRemoteEntity calls the Coordinator too, also for the runtime card, so every press behaves the same. A hold is a press of its own kind and takes the same path.
+2. The Coordinator asks the QlickRemote to resolve the button and whether it was pressed or held. The answer is an action list, a switch or nothing.
 3. An action list goes to the Executor. A switch becomes an activity switch.
 
 **Activity switch.** The target of a switch is an activity or Off. A switch to Off is the same flow, with nothing to start. A switch to where the QlickRemote already is starts it again: the same flow, without the shutdown actions. Help is a switch to wherever that is, and never interrupts another switch.
@@ -133,6 +133,7 @@ Deleting the current activity, or the one being started, takes a switch to Off f
 | Off is the state in which no activity is running. It is not an activity, and it is reached by a switch like any other. | As an activity, it would be a special case almost everywhere. As a switch, shutdown actions and power off follow the same rules, and the current activity has only one way to change. |
 | Mappings and bindings live on the QlickRemote, not on the Activity. | An Activity must not depend on buttons. A trigger identifies the physical button, and what the button does is the mapping’s job. |
 | A button has one mapping, which is action lists or a switch, never a mix. They are two implementations of one interface. | Invalid states are unrepresentable, and polymorphism replaces type checks. The Executor never calls back into the Coordinator, so there is no re-entrancy or deadlock. |
+| Whether a button is held is decided by its trigger, or by the runtime card for a touch. The core only knows which of the two, Press or Hold, was used. | Only the source can tell a press from a hold. Any trigger can be used for either. |
 | A QlickRemote’s buttons are the union of its RemoteDefinition’s and its own. Only its own can be added, renamed, reordered and deleted. | A definition describes the model, not one user’s remote, so it stays immutable and shared. |
 | Buttons and activities have a fixed id and an editable name. | References survive a rename. |
 | Deleting an activity or a button also deletes what refers to it. | Referential integrity. |
@@ -146,7 +147,7 @@ Deleting the current activity, or the one being started, takes a switch to Off f
 | “Select input” is a Home Assistant action, not a feature of the action lists. | The user chooses it, so nothing is hidden, and the action lists stay in Home Assistant’s format. |
 | Help is a switch, not an action. | It changes devices, so it goes through the Coordinator, and it also works in Off. As an action, it would make the Executor depend on the Coordinator. |
 | The current activity is saved by Qlick, at the end of each switch, with the configuration but separate from it. | There is one saved copy, it is up to date after a crash, and it doesn’t depend on the entity, which the user can disable. |
-| A trigger source is a port. For each of its buttons, its adapter offers the complete set of triggers for a press, and the one for repeating while held, whichever of the two the source supports. HAIR is the first source. | Only the adapter can know what a press is in its source, and which triggers belong together. The TriggerImporter stays the same for every source. |
+| A trigger source is a port. For each of its buttons, its adapter offers complete sets of triggers: for a press only, for a press that repeats while held, and for a press with a separate hold, whichever of these the source supports. HAIR is the first source. | Only the adapter can know what a press is in its source, and which triggers belong together. The TriggerImporter stays the same for every source. |
 | One Home Assistant config entry per QlickRemote, holding only its model and name. | Each one can be reloaded, disabled or removed on its own. |
 | Remotes are added in Home Assistant’s device settings, and configured in Qlick’s own panel. | Adding fits Home Assistant’s own pattern. The panel is one place to configure every remote. |
 
@@ -155,6 +156,8 @@ Deleting the current activity, or the one being started, takes a switch to Off f
 - **The Coordinator owns the current activity.** It is part of the QlickRemote’s state, and the Coordinator has none.
 - **The QlickRemoteEntity owns or restores the current activity.** It would persist the same state twice, and Home Assistant’s copy can be out of date after a crash.
 - **Soft buttons as fixed slots in the RemoteDefinition.** It would set an arbitrary limit, and put one user’s setup in a shared definition.
+- **A hold as an extra button that belongs to another one.** It would need an id, a name and a relation of its own, for something that is part of the button.
+- **Passing “down” and “up” on to the device.** Every “down” would depend on an “up” that may never arrive, and only some devices understand them.
 - **A switch with a scope.** Whether a button changed activity would depend on the current activity, and only global switches would work in Off.
 - **A switch as an action inside a sequence.** It would create a circular dependency between the Executor and the Coordinator, and make switches re-entrant.
 - **A power override per activity.** The same commands would be entered again in every activity that uses the device, and two activities could disagree about how to turn it off.

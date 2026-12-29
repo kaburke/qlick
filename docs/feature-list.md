@@ -11,14 +11,15 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 - **Remote definition:** the description of one remote model: its buttons (id, name and group), its image and the position of each button on it. One definition can serve any number of remotes.
 - **Remote:** a configured instance of a remote definition, such as “Living room”. Each remote has its own activities, mappings, trigger bindings and current activity, and appears in Home Assistant as a device.
 - **Button:** one button of a remote. Most come from the remote definition and are shown as a clickable region on the remote image. I can add others, such as the soft buttons on a touchscreen.
+- **Press and Hold:** the two ways to use a button. Each has its own triggers and actions.
 - **Activity:** a named mode such as “Watch TV”, “Watch Movie” or “Play Xbox”. Each remote has its own activities, and at most one is current at a time. Each activity has a set of devices, plus optional startup and shutdown actions.
 - **Off:** the state of a remote in which no activity is running. It is not an activity: no actions can be assigned to it, and none run in it. Switching to Off ends the current activity.
 - **Device:** a piece of equipment, such as a TV, receiver or console, that the plugin can turn on and off. In Home Assistant it is an entity that can be turned on and off, such as a media player or a switch. Several remotes can use the same device.
-- **Trigger:** the incoming event that a button is bound to, for example an event from an IR remote integration. Triggers belong to the button and are the same in every activity.
+- **Trigger:** the incoming event that a button is bound to, for example an event from an IR remote integration. Triggers belong to the button’s Press or Hold and are the same in every activity.
 - **Action:** what happens when a button fires: a Home Assistant service call, script or scene, or a sequence of these.
 - **Switch:** a change of the current activity. A switch is not an action; it has its own rules (section 6).
 - **Mapping:** what a button does: either actions or a switch, never both. Each button has at most one mapping.
-- **Scope:** where an action list applies: in one activity, or in all of them (global, which doesn’t include Off). One button can have an action list in each scope. A switch has no scope.
+- **Scope:** where an action list applies: in one activity, or in all of them (global, which doesn’t include Off). One button can have an action list for Press and one for Hold in each scope. A switch has no scope.
 
 ## 3. Setup panel
 
@@ -32,7 +33,7 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 - Add a remote from Home Assistant’s device settings: choose a supported remote model, give the remote a name, and optionally an area. The remote then appears as a device.
 - Rename or delete a remote in the same place. Deleting a remote removes its configuration.
 - One setup panel, opened from Home Assistant’s sidebar, configures the activities, actions and triggers of every remote.
-- Import triggers from a HAIR remote, as a one-time fill, not a link. A button can be set to repeat while it is held.
+- Import triggers from a HAIR remote, as a one-time fill, not a link. A button can be set to repeat while it is held, or to have a Hold of its own.
 - A change is checked when I save it. One that is refused changes nothing.
 - Whatever in a remote’s setup isn’t working is reported in the panel, with what it concerns.
 - Add, rename, reorder and delete a remote’s own buttons, for buttons that aren’t in its definition.
@@ -45,7 +46,7 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 - Choose the **action** the button performs. An action can be a sequence of several actions with delays, a macro (section 7).
 - Choose the action’s **scope**: one activity, or global.
 - The same button can have a different action in each activity, and a global fallback.
-- Any button can be made a switch button, which switches to an activity or to Off, or is a Help button, instead of running actions. It does the same in every activity and in Off. Several buttons can switch to the same activity.
+- Any button can be made a switch button, which switches to an activity or to Off, or is a Help button, instead of running actions. It does the same in every activity and in Off, whether it is pressed or held. Several buttons can switch to the same activity.
 - Making a button a switch button removes its actions in every activity.
 - Have the plugin suggest actions for an activity’s buttons: for each group of buttons, I choose a Home Assistant device or none, and take the suggestions I want. It is a one-time fill, not a link. A button that already does something keeps it, unless I choose otherwise.
 - Buttons that already have a mapping are visibly marked on the image.
@@ -71,7 +72,7 @@ A Home Assistant plugin for managing a home theatre. It maps button presses, fro
 - There is no separate run mode. The plugin is always active, and trigger events run their mapped actions whether or not any card is open.
 - The setup panel configures activities, devices and button mappings (section 3).
 - A remote card shows the image of one chosen remote and that remote’s current activity. Tapping a button on the image runs its mapped action, exactly as the matching physical button press (the trigger event) does.
-- Hold a button on a remote card to repeat it, if it is one that normally repeats.
+- Hold a button on a remote card to use its Hold. It repeats if the remote definition says that this button does.
 - Brief visual feedback on the button when it fires.
 - Switch activity directly from a remote card.
 - Make the remote on a remote card larger or smaller.
@@ -84,8 +85,8 @@ When a button fires, the plugin decides what to do from the button’s mapping a
 
 1. If the button is a switch button, start its switch, whatever the current activity, and also in Off.
 2. Otherwise, in Off or during a switch, do nothing.
-3. Otherwise, if the button has an action list for the current activity, run it.
-4. Otherwise, if it has a global action list, run that.
+3. Otherwise, if the button is held and has a Hold action list for the current activity, or else a global one, run that.
+4. Otherwise, if it has a Press action list for the current activity, or else a global one, run that.
 5. Otherwise, do nothing.
 
 So in Off only switch buttons work, which is how a physical button starts an activity.
@@ -132,7 +133,7 @@ Reloading, disabling or deleting the remote in Home Assistant cancels a running 
 
 ## 8. Remote definitions
 
-- Each remote definition consists of an image (SVG), a list of its buttons, each with an id, a name, a group and whether it normally repeats while held, and their positions on the image. It can also name the area, such as a touchscreen, where a remote’s own buttons go.
+- Each remote definition consists of an image (SVG), a list of its buttons, each with an id, a name, a group and what it normally does when held, and their positions on the image. It can also name the area, such as a touchscreen, where a remote’s own buttons go.
 - Buttons I added to a remote myself have no position on the image. They are shown with it, in the setup panel and on the remote card.
 - One definition serves any number of remotes. A remote’s activities, mappings and bindings are stored separately from the definition.
 - Adding a new remote model means adding a new definition, with no code changes.
@@ -144,7 +145,7 @@ Reloading, disabling or deleting the remote in Home Assistant cancels a running 
 - Each remote is a Home Assistant device. Its current activity is exposed as an entity, so automations and dashboards can read and change it. It is kept through a restart, a crash or a power cut.
 - Turning a remote on without naming an activity starts the last one used, even if it was interrupted, or else the first.
 - Configuration is done through the Home Assistant UI, with no YAML required.
-- Automations and scripts can press a button on a remote, with the same result as the physical button.
+- Automations and scripts can press or hold a button on a remote, with the same result as the physical button.
 - Automations can react to a button press or a change of activity on a remote.
 - Installable through the Home Assistant Marketplace (the former HACS).
 
@@ -152,7 +153,7 @@ Reloading, disabling or deleting the remote in Home Assistant cancels a running 
 
 - Dependence on other activity or remote integrations.
 - Built-in knowledge of specific device brands: devices are turned on and off through their Home Assistant entities.
-- A different action for holding or double-pressing a button. Holding a button can only repeat its action.
+- A different action for double-pressing a button, or for letting go of it.
 - Remembering per-activity state, such as the last volume, for now.
 - Identifying raw IR signals. IR remotes use a separate integration such as HAIR to turn signals into triggers. Any source that produces a Home Assistant trigger works.
 - Sharing one mapping between several remotes.

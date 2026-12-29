@@ -2,7 +2,7 @@
 
 Dec 21, 2026
 
-A short technical spike and six iterations take the plugin from a working, activity-aware remote to full home theatre control, and each iteration ends with something you can install and use. Section numbers refer to the Feature List.
+A short technical spike and seven iterations take the plugin from a working, activity-aware remote to full home theatre control, and each iteration ends with something you can install and use. Section numbers refer to the Feature List.
 
 ## How we work
 
@@ -127,6 +127,19 @@ You see your remote as an image, set it up by clicking buttons, and tap the imag
 | S69 | I can give Off and Help an icon, as I can an activity. | 3.1 | Done |
 | S70 | My own buttons on the remote card look illuminated, and show their icon if they have one. A button has the icon of the activity it switches to, or of Off or Help. | 3.1, 4 | Done |
 | S71 | I can choose how the buttons on a remote card light up. | 4 | Done |
+
+## Iteration 7: Holding a button does something else
+
+Holding a button can run other actions than pressing it, without using up another button.
+
+| # | Story | Feature List | Status |
+| --- | --- | --- | --- |
+| S72 | I can give a button other actions for holding it, in one activity or globally. Without them, holding does the same as pressing. | 3.3, 5 | Not started |
+| S73 | I can see which buttons lack a trigger that they need, for Press or for Hold. | 3.3 | Not started |
+| S74 | When I import triggers, I can choose for each button whether it repeats or has a Hold of its own. | 3.2 | Not started |
+| S75 | I can hold a button on the remote card, with the same result as on the physical remote. | 4 | Not started |
+| S76 | Automations and scripts can hold a button on a remote. | 9 | Not started |
+| S77 | Help also puts right a device whose entity only assumes its state, once that entity has shown that it keeps track. | 6 | Not started |
 
 ## Later, not yet scheduled
 
