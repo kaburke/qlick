@@ -300,10 +300,12 @@ def test_data_from_a_newer_version_is_refused():
         migrate(99, {})
 
 
-def test_a_definition_says_which_buttons_normally_repeat():
+def test_a_definition_says_what_is_normal_when_a_button_is_held():
     harmony = load_definitions(REMOTES)["harmony_one"]
     assert {b.id for b in harmony.buttons if b.repeats} == {
         "vol_up", "vol_down", "ch_up", "ch_down", "page_up", "page_down", "up", "down", "left", "right",
     }
-    with pytest.raises(ValueError, match="must be true or false"):
-        parse_definition(definition_data(buttons=[{"id": "a", "label": "A", "group": "g", "repeats": "yes"}]))
+    assert {b.id for b in harmony.buttons if b.holds} == {"ok"}
+    for wrong, why in (({"repeats": "yes"}, "must be true or false"), ({"holds": 1}, "must be true or false"), ({"repeats": True, "holds": True}, "can't have both")):
+        with pytest.raises(ValueError, match=why):
+            parse_definition(definition_data(buttons=[{"id": "a", "label": "A", "group": "g", **wrong}]))

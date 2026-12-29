@@ -166,9 +166,23 @@ Everyone who can open the dashboard can use the card, not only administrators.
 
 If HAIR is installed, an **Import triggers from HAIR** button appears in the **Triggers** tab. Name your HAIR triggers like Qlick's buttons ("Play", "Volume up", "5" or "Five"). Choose the HAIR remote and Qlick matches triggers to buttons by name. Buttons you added yourself are matched too. A button that already has a trigger starts at **Keep existing**; choose another trigger to replace what it has, or **None** to remove it. Correct any match, then import. Each import saves ordinary triggers, like any you set by hand. Qlick reads HAIR's entities from Home Assistant's registries and never changes anything in HAIR.
 
-A button with **Repeat while held** ticked runs its actions again and again until you let it go. It starts ticked for the volume, channel, page and arrow buttons. The choice is there once a HAIR trigger is chosen. Don't tick it for a switch button: holding that could start its activity again and again. For a button that already has triggers, choose its HAIR trigger again to get it. It needs HAIR 1.6.0 or newer. With some remotes and receivers, HAIR only hears that a button was held when you let it go, so it can't repeat; HAIR's documentation describes a hold receiver for those.
+Beside each HAIR trigger, choose what the button responds to:
 
-The triggers that an import sets are a state trigger on the HAIR trigger's `<name> - Signal` event entity, and for a button that repeats also a "Button held" trigger on its `<name> - Button` entity, with an interval of 50 milliseconds. You can change them in the **Triggers** tab. Repeats run one after the other, so if an action takes longer than the interval, the rest still run after you let go. Then choose a longer interval.
+- **Press**: pressing it runs its actions once, as soon as HAIR hears it.
+- **+ Repeat**: it also runs them again and again while you hold it. The volume, channel, page and arrow buttons start with this. Don't choose it for a switch button: holding that could start its activity again and again.
+- **+ Hold**: holding it is separate, so it can run [other actions](#press-and-hold). OK starts with this. A press only counts when you let go, so it is a little slower than with the other two.
+
+For a button that already has triggers, choose its HAIR trigger again to get the choice. **+ Repeat** and **+ Hold** need HAIR 1.6.0 or newer. With some remotes and receivers, HAIR only hears that a button was held when you let it go, so it can't repeat; HAIR's documentation describes a hold receiver for those.
+
+These are the triggers that an import sets. You can change them in the **Triggers** tab:
+
+| Choice | Press | Hold |
+|---|---|---|
+| Press | A state trigger on the HAIR trigger's `<name> - Signal` event entity | None |
+| + Repeat | The same | "Button held" on its `<name> - Button` entity, with an interval of 50 milliseconds |
+| + Hold | "Button pressed" on its `<name> - Button` entity | "Button held" on the same entity, without an interval |
+
+Repeats run one after the other, so if an action takes longer than the interval, the rest still run after you let go. Then choose a longer interval.
 
 ## What counts as a press
 
@@ -197,7 +211,7 @@ What Qlick checks is what Home Assistant itself reports that a trigger or action
 
 ## Adding a remote model
 
-Add a JSON file to `custom_components/qlick/remotes/` with `id`, `name`, `groups` and `buttons` (see `harmony_one.json`), then restart. Give a button that normally repeats while held, such as volume, `"repeats": true`.
+Add a JSON file to `custom_components/qlick/remotes/` with `id`, `name`, `groups` and `buttons` (see `harmony_one.json`), then restart. Give a button that normally repeats while held, such as volume, `"repeats": true`. Give one that normally does something else when it is held, such as OK, `"holds": true`. An import starts from these, and the remote card repeats the first kind.
 
 ## Tests
 

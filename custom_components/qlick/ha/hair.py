@@ -7,15 +7,17 @@ button that it learned has two, on the device of its HAIR remote:
 - "<name> - Button" (since HAIR 1.6.0) says whether the press was short or held, so it can
   only fire for a short one when the button is let go.
 
-So the Signal is the press, and the Button adds the repeating while it is held.
+So the Signal is the press, and the Button adds the repeating while it is held. Only when
+holding is to do something else, the Button is the press too: the Signal also fires at the
+start of a hold.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from ..const import HAIR_DOMAIN
-from ..trigger_import import SourceButton, SourceRemote
+from ..const import HAIR_DOMAIN, HOLD, PRESS
+from ..trigger_import import Choice, SourceButton, SourceRemote
 
 SIGNAL_SUFFIX = " - Signal"
 # The Button's unique id is the Signal's with this after it. Names can be changed by the user.
@@ -39,15 +41,15 @@ def button_name(entity_name: str, device_name: str = "") -> str | None:
 
 def source_button(name: str, signal: str, button: str | None) -> SourceButton:
     """A HAIR button, from the entity ids of its Signal and of its Button, if it has one."""
-    press = {"trigger": "state", "entity_id": signal}
-    if button is None:
-        return SourceButton(signal, name, (press,))
-    held = {
-        "trigger": "button.held",
-        "target": {"entity_id": button},
-        "options": {"interval": {"milliseconds": REPEAT_INTERVAL_MS}},
-    }
-    return SourceButton(signal, name, (press,), (press, held))
+    heard = {"trigger": "state", "entity_id": signal}
+    sets = {Choice.PRESS: {PRESS: [heard]}}
+    if button is not None:
+        target = {"target": {"entity_id": button}}
+        held = {"trigger": "button.held", **target}
+        repeating = {**held, "options": {"interval": {"milliseconds": REPEAT_INTERVAL_MS}}}
+        sets[Choice.REPEAT] = {PRESS: [heard], HOLD: [repeating]}
+        sets[Choice.HOLD] = {PRESS: [{"trigger": "button.pressed", **target}], HOLD: [held]}
+    return SourceButton(signal, name, sets)
 
 
 class HaHair:

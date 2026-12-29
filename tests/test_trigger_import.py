@@ -9,7 +9,7 @@ from qlick import names, trigger_import, websocket_api
 from qlick.definition import load_definition
 from qlick.ha.hair import HaHair, button_name
 from qlick.persistence import Persistence
-from qlick.trigger_import import SourceButton, SourceRemote
+from qlick.trigger_import import Choice, SourceButton, SourceRemote
 from qlick.trigger_importer import Pick
 
 from pathlib import Path
@@ -19,14 +19,16 @@ HARMONY = load_definition(
 )
 
 
-def src(name, id=None, press=True, repeat=True):
+def src(name, id=None, choices=tuple(Choice)):
     """A source button. Its triggers are not HAIR's: the importer must not care."""
     id = id or "x_" + name.lower().replace(" ", "_")
-    return SourceButton(
-        id, name,
-        ({"trigger": "press", "of": id},) if press else (),
-        ({"trigger": "hold", "of": id}, {"trigger": "again", "of": id}) if repeat else (),
-    )
+    t = lambda kind: [{"trigger": kind, "of": id}]
+    sets = {
+        Choice.PRESS: {"press": t("heard")},
+        Choice.REPEAT: {"press": t("heard"), "hold": t("again")},
+        Choice.HOLD: {"press": t("short"), "hold": t("long")},
+    }
+    return SourceButton(id, name, {c: sets[c] for c in choices})
 
 
 # -- the rules ---------------------------------------------------------------------------
@@ -114,23 +116,24 @@ SIGNAL = entity("event.vol_signal", "Volume up - Signal", unique="hair_trigger_1
 PRESSED = {"trigger": "state", "entity_id": "event.vol_signal"}
 
 
-def test_a_hair_button_is_pressed_by_its_signal_and_repeats_with_its_button_too():
+def test_a_hair_button_offers_its_signal_and_what_its_button_adds():
     # the Button is found by its id, so it can have any name
     got = hair_button(SIGNAL, entity("event.held", "Louder", unique="hair_trigger_1_button"))
-    assert got.press == (PRESSED,)
-    assert got.repeat == (PRESSED, {
-        "trigger": "button.held",
-        "target": {"entity_id": "event.held"},
-        "options": {"interval": {"milliseconds": 50}},
-    })
+    held = {"trigger": "button.held", "target": {"entity_id": "event.held"}}
+    assert got.sets == {
+        "press": {"press": [PRESSED]},
+        "repeat": {"press": [PRESSED], "hold": [{**held, "options": {"interval": {"milliseconds": 50}}}]},
+        # the Signal would also fire at the start of a hold
+        "hold": {"press": [{"trigger": "button.pressed", "target": {"entity_id": "event.held"}}], "hold": [held]},
+    }
 
 
-def test_a_hair_button_without_a_usable_button_entity_cannot_repeat():
+def test_a_hair_button_without_a_usable_button_entity_can_only_be_pressed():
     disabled = entity("event.held", "Volume up - Button", unique="hair_trigger_1_button", disabled="user")
     other = entity("event.other", "Mute - Button", unique="hair_trigger_2_button")
     for more in ([], [disabled], [other]):
         got = hair_button(SIGNAL, *more)
-        assert got.press == (PRESSED,) and got.repeat == ()
+        assert got.sets == {"press": {"press": [PRESSED]}}
 
 
 def test_no_hair_means_no_remotes():
@@ -150,7 +153,7 @@ def test_a_renamed_device_uses_the_users_name():
 def make():
     adapter = FakeAdapter()
     adapter.sources = [SourceRemote("h1", "Onkyo Ctrl Remote", (
-        src("Play", "p"), src("Five", "f", repeat=False), src("Banana", "b", press=False), src("bad one", "bad")))]
+        src("Play", "p"), src("Five", "f", [Choice.PRESS]), src("Banana", "b", [Choice.REPEAT]), src("bad one", "bad")))]
     q = qlick_from(adapter, Persistence(FakeStore()), {"harmony_one": HARMONY})
     run(q.async_load())
     run(q.async_add_remote("r1", "harmony_one"))
@@ -174,25 +177,26 @@ def test_importing_saves_ordinary_bindings_and_attaches_them():
     failed = run(q.trigger_importer.apply(q.remote("r1"), "h1", {"play": Pick("p"), "num_5": Pick("f")}))
     assert failed == {}
     assert q.remote("r1").bindings() == {
-        "play": {"press": [{"trigger": "press", "of": "p"}]},
-        "num_5": {"press": [{"trigger": "press", "of": "f"}]},
+        "play": {"press": [{"trigger": "heard", "of": "p"}]},
+        "num_5": {"press": [{"trigger": "heard", "of": "f"}]},
     }
     assert len(adapter.live()) == 2
     assert q.persistence.get("r1")["bindings"].keys() == {"play", "num_5"}
 
 
-def test_a_button_that_repeats_gets_that_set_of_triggers_in_place_of_what_it_had():
+def test_a_button_gets_the_set_of_triggers_for_the_choice_in_place_of_all_it_had():
     q, _ = make()
     r = q.remote("r1")
-    for repeat, kinds in ((True, ["hold", "again"]), (False, ["press"])):
-        assert run(q.trigger_importer.apply(r, "h1", {"play": Pick("p", repeat)})) == {}
-        assert [t["trigger"] for t in r.bindings()["play"]["press"]] == kinds
+    for choice, kinds in (
+        ("repeat", {"press": "heard", "hold": "again"}), ("hold", {"press": "short", "hold": "long"}), ("press", {"press": "heard"})):
+        assert run(q.trigger_importer.apply(r, "h1", {"play": Pick("p", choice)})) == {}
+        assert {gesture: t["trigger"] for gesture, (t,) in r.bindings()["play"].items()} == kinds
 
 
 def test_what_the_source_does_not_support_is_refused():
     q, _ = make()
-    failed = run(q.trigger_importer.apply(q.remote("r1"), "h1", {"num_5": Pick("f", True), "mute": Pick("b")}))
-    assert "can't repeat" in failed["num_5"] and "only repeat" in failed["mute"]
+    failed = run(q.trigger_importer.apply(q.remote("r1"), "h1", {"num_5": Pick("f", "hold"), "mute": Pick("b"), "play": Pick("p", "zzz")}))
+    assert list(failed) == ["num_5", "mute", "play"] and "doesn't support" in failed["num_5"]
     assert q.remote("r1").bindings() == {}
 
 
@@ -258,15 +262,15 @@ def test_the_commands_list_propose_and_import():
     hass, conn = hass_for(q), Connection()
     run(websocket_api.ws_import_remotes(hass, conn, {"id": 1}))
     assert conn.results[0]["remotes"][0]["buttons"][:2] == [
-        {"id": "p", "name": "Play", "can_press": True, "can_repeat": True},
-        {"id": "f", "name": "Five", "can_press": True, "can_repeat": False},
+        {"id": "p", "name": "Play", "choices": ["press", "repeat", "hold"]},
+        {"id": "f", "name": "Five", "choices": ["press"]},
     ]
     run(websocket_api.ws_import_propose(hass, conn, {"id": 2, "remote_id": "r1", "source_id": "h1"}))
     assert conn.results[1]["matches"] == {"play": "p", "num_5": "f"}
     run(websocket_api.ws_import_apply(hass, conn, {"id": 3, "remote_id": "r1", "source_id": "h1", "picks": {
-        "play": {"source_button": "p", "repeat": True}, "mute": {"source_button": "zzz", "repeat": False}, "stop": None}}))
+        "play": {"source_button": "p", "choice": "hold"}, "mute": {"source_button": "zzz", "choice": "press"}, "stop": None}}))
     reply = conn.results[2]
-    assert {b: len(t["press"]) for b, t in reply["bindings"].items()} == {"play": 2}
+    assert {b: list(t) for b, t in reply["bindings"].items()} == {"play": ["press", "hold"]}
     assert list(reply["failed"]) == ["mute"]
     assert reply["name"] == "Lounge"
 

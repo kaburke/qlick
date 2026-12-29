@@ -4,24 +4,34 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Any
 
 from .definition import Button
 from .names import button_keys, normalise
 
+# A complete set of triggers for one button: {gesture: [<trigger>, ...]}.
+TriggerSet = dict[str, list[dict[str, Any]]]
+
+
+class Choice(StrEnum):
+    """What a button responds to. The setup panel uses these values too."""
+
+    PRESS = "press"  # only to a press
+    REPEAT = "repeat"  # to a press, and again and again while it is held
+    HOLD = "hold"  # to a press, and to a hold on its own
+
 
 @dataclass(frozen=True)
 class SourceButton:
-    """A button of a trigger source, with the complete set of triggers for each choice.
+    """A button of a trigger source, with a set of triggers for each choice it supports.
 
-    One of the two sets is used, never both together. A choice that the source does not
-    support is empty.
+    One of the sets is used, never two together.
     """
 
     id: str
     name: str
-    press: tuple[dict[str, Any], ...] = ()  # runs the actions once for each press
-    repeat: tuple[dict[str, Any], ...] = ()  # and again and again while it is held
+    sets: dict[Choice, TriggerSet]
 
 
 @dataclass(frozen=True)

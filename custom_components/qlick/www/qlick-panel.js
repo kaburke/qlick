@@ -25,6 +25,8 @@ const HELP = "@current";
 const HELP_TEXT = `Help starts the current activity again: it turns on what isn't on, turns off what isn't needed, and runs the "When it starts" actions again. In Off, it turns off what is still on.`;
 // What you can do with a button. Each has its own triggers and actions (GESTURES in const.py).
 const GESTURES = { press: "Press", hold: "Hold" };
+// What an imported button can respond to (Choice in trigger_import.py): in short, and in full.
+const CHOICES = { press: ["Press", "Press"], repeat: ["+ Repeat", "Press, repeating while held"], hold: ["+ Hold", "Press, and a separate hold"] };
 const TABS = [["activities", "Activities"], ["actions", "Actions"], ["triggers", "Triggers"]];
 // The kinds of entity an activity can turn on and off.
 const DEVICE_DOMAINS = ["media_player", "remote", "switch", "input_boolean", "light", "fan", "climate", "humidifier"];
@@ -207,11 +209,26 @@ const STYLE = `
   /* Outside the border, which says whether the row changes something. */
   :is(.frow, .fhead) select:focus-visible { outline: 1px solid var(--secondary-text-color); outline-offset: 3px; }
   .frow .error { margin: 0; grid-column: 1 / -1; }
-  :host(:not([narrow])) .import .frow { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 92px; }
-  :host([narrow]) .import .side { grid-column: 2; }
+  /* What a button responds to is beside its dropdown, or below if a column is narrow. */
+  .fgroup { container-type: inline-size; }
+  .frow.sided { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 192px; }
+  .side { display: flex; justify-content: flex-end; }
   .side:empty { display: none; }
-  .frow .repeat { display: flex; align-items: center; gap: 4px; font-size: 0.8em; line-height: 1.2; cursor: pointer; }
-  .frow .repeat input { flex: none; min-width: 0; margin: 0; }
+  .side .why { flex: 1; font-size: 0.85em; line-height: 1.25; }
+  .seg { display: flex; height: 31px; border: 1px solid var(--divider-color); border-radius: 8px; overflow: hidden; }
+  .seg label { position: relative; display: flex; cursor: pointer; }
+  .seg label + label { border-inline-start: 1px solid var(--divider-color); }
+  .seg input { position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; margin: 0; opacity: 0; cursor: pointer; }
+  .seg span { display: flex; align-items: center; padding: 0 9px; font-size: 13px; white-space: nowrap; color: var(--secondary-text-color); }
+  .seg label:hover span { color: var(--primary-text-color); }
+  .seg input:checked + span { background: var(--primary-color); color: var(--text-primary-color, #fff); font-weight: 500; }
+  .seg:has(:focus-visible) { outline: 1px solid var(--secondary-text-color); outline-offset: 3px; }
+  @container (max-width: 479px) {
+    .frow.sided { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+    .frow.sided .side { grid-column: 1 / -1; margin-bottom: 8px; }
+    .seg { height: 36px; }
+    .seg span { padding: 0 14px; }
+  }
   [hidden] { display: none !important; }
 `;
 
@@ -668,7 +685,7 @@ class QlickPanel extends HTMLElement {
     if (!(await this._canLeave())) return;
     await this._refreshSource();
     if (!this._source.length) return;
-    this._imp = { sourceId: this._source[0].id, picks: {}, repeats: {}, message: "", failed: {} };
+    this._imp = { sourceId: this._source[0].id, picks: {}, choices: {}, message: "", failed: {} };
     await this._proposeImport();
   }
 
@@ -705,7 +722,7 @@ class QlickPanel extends HTMLElement {
     const options = source.buttons.map((b) => h("option", { value: b.id }, b.name));
     this._renderFill(this._els.imp, imp, {
       title: "Import triggers from HAIR",
-      intro: "Pick a HAIR remote. Qlick matches its triggers to this remote's buttons by name. Check the matches, and correct any. A button that repeats runs its actions again and again while you hold it. Nothing changes until you press Import.",
+      intro: "Pick a HAIR remote. Qlick matches its triggers to this remote's buttons by name. Check the matches, and correct any. Every button responds to a press. With + Repeat, it runs its actions again and again while you hold it. With + Hold, holding it can run other actions, and a press only counts when you let go. Nothing changes until you press Import.",
       verb: "Import",
       save: () => this._runImport(),
       close: () => this._closeImport(),
@@ -713,7 +730,7 @@ class QlickPanel extends HTMLElement {
         h("div", { class: "fhead source" }, h("span", {}, "HAIR remote"), remoteSel),
         this._fillColumns(() => null, (b) => {
           const has = this._hasTrigger(b.id);
-          return this._fillRow(imp, b, options, has, has, () => this._repeatBox(b));
+          return this._fillRow(imp, b, options, has, has, () => this._choiceBox(b));
         }),
       ],
     });
@@ -723,21 +740,25 @@ class QlickPanel extends HTMLElement {
     return this._source.find((r) => r.id === this._imp.sourceId) || this._source[0];
   }
 
-  // Whether a button will repeat while it is held. If the source offers only one of the two,
-  // it is that one. Otherwise it is what was ticked, or else what is normal for the button.
-  _repeats(button) {
+  // What a button will respond to, out of what the source offers for the one that is picked:
+  // what was chosen, or else what is normal for the button.
+  _choice(button) {
     const imp = this._imp;
-    const picked = this._importSource().buttons.find((b) => b.id === imp.picks[button.id]);
-    const choice = !!picked?.can_press && picked.can_repeat;
-    if (choice) return { choice, repeat: imp.repeats[button.id] ?? button.repeats };
-    return { choice, repeat: !!picked && !picked.can_press };
+    const offered = this._importSource().buttons.find((b) => b.id === imp.picks[button.id])?.choices || [];
+    const wanted = imp.choices[button.id] ?? (button.repeats ? "repeat" : button.holds ? "hold" : "press");
+    return { offered, choice: offered.includes(wanted) ? wanted : offered[0] };
   }
 
-  _repeatBox(button) {
-    const { choice, repeat } = this._repeats(button);
-    if (!choice) return null;
-    return h("label", { class: "repeat" }, h("input", { type: "checkbox", "data-repeat": button.id, checked: repeat,
-      "aria-label": `${button.label}: repeat while held`, onChange: (ev) => { this._imp.repeats[button.id] = ev.target.checked; } }), "Repeat while held");
+  _choiceBox(button) {
+    const { offered, choice } = this._choice(button);
+    if (offered.join() === "press") return h("span", { class: "note why" }, "Press only: HAIR doesn't support holding for this button.");
+    if (offered.length < 2) return null;
+    return h("div", { class: "seg", role: "radiogroup", "aria-label": `${button.label}: what it responds to` },
+      offered.map((value) => {
+        const [text, title] = CHOICES[value];
+        return h("label", { title }, h("input", { type: "radio", name: `choice-${button.id}`, value, "aria-label": title, checked: value === choice,
+          onChange: () => { this._imp.choices[button.id] = value; } }), h("span", {}, text));
+      }));
   }
 
   // -- filling in many buttons at once: the import and the suggested actions ----------------
@@ -777,7 +798,7 @@ class QlickPanel extends HTMLElement {
     select.value = state.picks[button.id] || "";
     const error = state.failed[button.id];
     const side = extra ? h("span", { class: "side" }) : null;
-    const row = h("div", { class: "frow" }, h("span", { class: "lbl" }, button.label), select, side, error ? h("span", { class: "error" }, error) : null);
+    const row = h("div", { class: side ? "frow sided" : "frow" }, h("span", { class: "lbl" }, button.label), select, side, error ? h("span", { class: "error" }, error) : null);
     mark();
     return row;
   }
@@ -840,7 +861,7 @@ class QlickPanel extends HTMLElement {
     const imp = this._imp;
     if (!imp || this._busy) return;
     const n = await this._sendFill(imp, { type: "qlick/import/apply", source_id: imp.sourceId }, "Imported", () => this._renderImport(),
-      (id, picked) => ({ source_button: picked, repeat: this._repeats(this._cfg.remote.buttons.find((b) => b.id === id)).repeat }));
+      (id, picked) => ({ source_button: picked, choice: this._choice(this._cfg.remote.buttons.find((b) => b.id === id)).choice }));
     if (n === null) return;
     this._closeImport();
     this._setGeneral("");

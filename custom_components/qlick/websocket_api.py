@@ -467,7 +467,7 @@ async def ws_import_remotes(hass: HomeAssistant, connection: Any, msg: dict) -> 
             "id": remote.id,
             "name": remote.name,
             "buttons": [
-                {"id": b.id, "name": b.name, "can_press": bool(b.press), "can_repeat": bool(b.repeat)}
+                {"id": b.id, "name": b.name, "choices": [str(c) for c in b.sets]}
                 for b in remote.buttons
             ],
         }
@@ -498,7 +498,7 @@ async def ws_import_propose(hass: HomeAssistant, connection: Any, msg: dict) -> 
         "type": f"{DOMAIN}/import/apply",
         "remote_id": str,
         "source_id": str,
-        "picks": dict,  # {button: {"source_button": id, "repeat": bool}, or None}
+        "picks": dict,  # {button: {"source_button": id, "choice": one of its choices}, or None}
     }
 )
 @websocket_api.require_admin
@@ -508,7 +508,7 @@ async def ws_import_apply(hass: HomeAssistant, connection: Any, msg: dict) -> No
         return
     qlick, remote, name = found
     picks = {
-        button: pick and Pick(pick["source_button"], pick["repeat"])
+        button: pick and Pick(pick["source_button"], pick["choice"])
         for button, pick in msg["picks"].items()
     }
     try:

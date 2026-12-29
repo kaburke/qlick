@@ -35,9 +35,10 @@ async function openPanel({ view } = {}) {
       c.remote = { ...model, groups: [...model.groups, { id: "added", label: "Added buttons" }], buttons: [...model.buttons] };
     }
     window.__cfgs = cfgs;
-    const source = (id, name, can_press, can_repeat) => ({ id, name, can_press, can_repeat });
+    const source = (id, name, ...choices) => ({ id, name, choices });
+    const all = ["press", "repeat", "hold"];
     window.__source = [{ id: "h1", name: "Onkyo Ctrl Remote", buttons: [
-      source("p", "Play", true, true), source("f", "Five", true, false), source("bad", "Bad", true, true), source("h", "Hold", false, true) ] }];
+      source("p", "Play", ...all), source("f", "Five", "press"), source("bad", "Bad", ...all), source("h", "Hold", "repeat") ] }];
     window.__loaded = [];
     window.__hass = {
       states: {
@@ -137,7 +138,7 @@ async function openPanel({ view } = {}) {
             for (const [b, e] of Object.entries(msg.picks)) {
               if (e === null) delete c.bindings[b];
               else if (e.source_button === "bad") failed[b] = "not a valid trigger";
-              else c.bindings[b] = { press: [{ trigger: e.repeat ? "hold" : "press", of: e.source_button }] };
+              else c.bindings[b] = { press: [{ trigger: "press", of: e.source_button }], ...(e.choice === "press" ? {} : { hold: [{ trigger: e.choice, of: e.source_button }] }) };
             }
             return { ...out(), failed };
           }

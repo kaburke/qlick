@@ -98,7 +98,8 @@
     {
       "id": "ok",
       "label": "OK",
-      "group": "nav"
+      "group": "nav",
+      "holds": true
     },
     {
       "id": "back",

@@ -39,12 +39,16 @@ class Group:
 
 @dataclass(frozen=True)
 class Button:
-    """The id is fixed. A button can also belong to a QlickRemote, which can rename it."""
+    """The id is fixed. A button can also belong to a QlickRemote, which can rename it.
+
+    `repeats` and `holds` say what is normal when it is held. It is one of the two at most.
+    """
 
     id: str
     label: str
     group: str
-    repeats: bool = False  # whether it normally repeats while it is held
+    repeats: bool = False  # it does the same again and again, such as volume
+    holds: bool = False  # it does something else, such as OK
 
     def to_payload(self) -> dict[str, Any]:
         return {
@@ -52,6 +56,7 @@ class Button:
             "label": self.label,
             "group": self.group,
             "repeats": self.repeats,
+            "holds": self.holds,
         }
 
 
@@ -195,11 +200,14 @@ def parse_definition(data: dict[str, Any], source: str = "definition") -> Remote
             raise ValueError(
                 f"Button {item['id']} in {source} is in an unknown group {group!r}"
             )
-        repeats = item.get("repeats", False)
-        if not isinstance(repeats, bool):
-            raise ValueError(f"'repeats' of button {item['id']} in {source} must be true or false")
+        held = {key: item.get(key, False) for key in ("repeats", "holds")}
+        for key, value in held.items():
+            if not isinstance(value, bool):
+                raise ValueError(f"{key!r} of button {item['id']} in {source} must be true or false")
+        if all(held.values()):
+            raise ValueError(f"Button {item['id']} in {source} can't have both 'repeats' and 'holds'")
         seen.add(item["id"])
-        buttons.append(Button(str(item["id"]), str(item["label"]), group, repeats))
+        buttons.append(Button(str(item["id"]), str(item["label"]), group, **held))
     return RemoteDefinition(
         str(data["id"]),
         str(data["name"]),

@@ -9,14 +9,14 @@ adapter knows. The matching rules are in `trigger_import.py`. It holds no state.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Protocol
 
 from . import trigger_import
 from .configurator import Configurator
-from .const import HOLD, PRESS
+from .const import GESTURES
 from .errors import ConfigError
 from .qlick_remote import QlickRemote
-from .trigger_import import SourceButton, SourceRemote
+from .trigger_import import Choice, SourceButton, SourceRemote, TriggerSet
 
 
 class TriggerSource(Protocol):
@@ -27,10 +27,10 @@ class TriggerSource(Protocol):
 
 @dataclass(frozen=True)
 class Pick:
-    """The source button chosen for a button, and whether it repeats while held."""
+    """The source button chosen for a button, and what the button responds to."""
 
     source_button: str
-    repeat: bool = False
+    choice: str = Choice.PRESS
 
 
 class TriggerImporter:
@@ -64,22 +64,20 @@ class TriggerImporter:
         failed: dict[str, str] = {}
         for button, pick in picks.items():
             try:
-                triggers = [] if pick is None else self._triggers(offered, pick)
-                await self._configurator.set_binding(remote, button, {PRESS: triggers, HOLD: []})
+                triggers = {} if pick is None else self._triggers(offered, pick)
+                # All that the button had goes, also for a gesture that isn't in the set.
+                await self._configurator.set_binding(
+                    remote, button, {gesture: triggers.get(gesture, []) for gesture in GESTURES}
+                )
             except ConfigError as err:
                 failed[button] = err.message
         return failed
 
     @staticmethod
-    def _triggers(offered: dict[str, SourceButton], pick: Pick) -> list[dict[str, Any]]:
+    def _triggers(offered: dict[str, SourceButton], pick: Pick) -> TriggerSet:
         source_button = offered.get(pick.source_button)
         if source_button is None:
             raise ConfigError("That is not a button of the remote to import from.")
-        triggers = source_button.repeat if pick.repeat else source_button.press
-        if not triggers:
-            raise ConfigError(
-                "That button can't repeat while it is held."
-                if pick.repeat
-                else "That button can only repeat while it is held."
-            )
-        return list(triggers)
+        if pick.choice not in source_button.sets:
+            raise ConfigError("The remote to import from doesn't support that for this button.")
+        return source_button.sets[pick.choice]

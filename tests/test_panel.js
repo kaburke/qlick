@@ -636,26 +636,33 @@ const { openPanel } = require("./panel_page.js");
   await click(".import button.go", 150); r = await state(`(c) => JSON.stringify(Object.keys(c.r2.bindings))`);
   check("and removes it", !(await visible(".import")) && r === '["play"]' && (await q(`window.__toasts.at(-1)`)) === "Imported 1 change from HAIR.", r + await q(`window.__toasts.join()`));
 
-  // which buttons repeat while held
-  await q(`(() => { const c = window.__cfgs.r2; for (const b of c.remote.buttons) b.repeats = b.id === "vol_up" || b.id === "vol_down"; c.mappings.up = { switch: null }; })()`);
+  // what each button responds to
+  await q(`(() => { const c = window.__cfgs.r2; for (const b of c.remote.buttons) b.repeats = b.id === "vol_up" || b.id === "vol_down"; c.remote.buttons.find((b) => b.id === "ok").holds = true; c.mappings.up = { switch: null }; })()`);
   await remote("r1"); await remote("r2"); await tab("triggers"); await click(".bar .importbtn", 150);
-  const ticked = (b) => q(`${root}.querySelector('.import input[data-repeat="${b}"]')?.checked ?? null`);
+  const side = (b) => `.import select[data-button="${b}"] + .side`;
+  const chosen = (b) => q(`${root}.querySelector('${side(b)} :checked')?.value ?? null`);
   const pickFor = (b, v) => choose(`.import select[data-button="${b}"]`, v);
-  check("there is nothing to tick for a button without a choice", (await ticked("vol_up")) === null && (await ticked("play")) === null);
-  for (const b of ["vol_up", "vol_down", "mute", "stop"]) await pickFor(b, "p");
+  check("there is nothing to choose for a button without a trigger to import", (await text(side("vol_up"))) === "" && (await text(side("play"))) === "");
+  for (const b of ["vol_up", "vol_down", "mute", "stop", "ok"]) await pickFor(b, "p");
+  check("the choices are named in short, and in full for who can't see them", (await text(side("ok"))) === "Press+ Repeat+ Hold" && (await q(`[...${root}.querySelectorAll('${side("ok")} input')].map((e) => e.getAttribute("aria-label")).join("|")`)) === "Press|Press, repeating while held|Press, and a separate hold", await text(side("ok")));
   await pickFor("up", "p"); await pickFor("down", "f"); await pickFor("left", "h");
-  r = {}; for (const b of ["vol_up", "vol_down", "mute", "stop", "up", "down", "left"]) r[b] = await ticked(b);
-  check("Repeat while held starts ticked where that is normal, also for a switch button, and is not offered if there is no choice",
-    JSON.stringify(r) === '{"vol_up":true,"vol_down":true,"mute":false,"stop":false,"up":false,"down":null,"left":null}', JSON.stringify(r));
-  r = await q(`[...${root}.querySelectorAll(".import .frow .repeat")].map((e) => { const row = e.parentElement.parentElement; const a = e.getBoundingClientRect(), b = row.getBoundingClientRect(); return b.height <= 42 && a.right <= b.right && e.scrollWidth <= e.clientWidth; }).join()`);
-  check("the checkbox fits in its row", r === "true,true,true,true,true", r);
-  await click('.import input[data-repeat="vol_down"]'); await click('.import input[data-repeat="mute"]');
-  await pickFor("vol_down", ""); r = await ticked("vol_down"); await pickFor("vol_down", "p");
-  check("it goes with the choice, and keeps what was ticked", r === null && (await ticked("vol_down")) === false);
+  r = {}; for (const b of ["vol_up", "vol_down", "mute", "ok", "up", "down", "left"]) r[b] = await chosen(b);
+  check("each starts with what is normal for the button, also for a switch button",
+    JSON.stringify(r) === '{"vol_up":"repeat","vol_down":"repeat","mute":"press","ok":"hold","up":"press","down":null,"left":null}', JSON.stringify(r));
+  check("if only a press can be imported, it says why", (await text(side("down"))) === "Press only: HAIR doesn't support holding for this button." && (await text(side("left"))) === "", await text(side("down")));
+  const fits = () => q(`[...${root}.querySelectorAll(".import .frow .seg")].map((e) => { const row = e.closest(".frow"), name = row.firstChild.getBoundingClientRect(); const a = e.getBoundingClientRect(), b = row.getBoundingClientRect(); return (a.right <= b.right && a.left >= b.left && e.scrollWidth <= e.clientWidth) + ":" + (a.top >= name.bottom ? "below" : "beside"); }).join()`);
+  r = [await fits()];
+  await page.setViewportSize({ width: 1300, height: 900 }); await wait(80); r.push(await fits());
+  await page.setViewportSize({ width: 390, height: 900 }); await q(`window.__p.narrow = true`); await wait(80); r.push(await fits());
+  await q(`window.__p.narrow = false`); await page.setViewportSize({ width: 1100, height: 900 }); await wait(80);
+  check("the choice fits beside the dropdown, or below it if there is no room", r[1] === Array(6).fill("true:beside").join() && r[2] === Array(6).fill("true:below").join() && !r[0].includes("false"), JSON.stringify(r));
+  await click(`${side("vol_down")} [value="press"]`); await click(`${side("mute")} [value="hold"]`);
+  await pickFor("vol_down", ""); r = await chosen("vol_down"); await pickFor("vol_down", "p");
+  check("it goes with the dropdown, and keeps what was chosen", r === null && (await chosen("vol_down")) === "press");
   await click(".import button.go", 150);
   r = await q(`JSON.stringify(window.__calls.filter((c) => c.type === "qlick/import/apply").at(-1).picks)`);
-  r = Object.entries(JSON.parse(r)).map(([b, p]) => `${b}:${p.source_button}:${p.repeat}`).sort().join(" ");
-  check("Import sends which buttons repeat", r === "down:f:false left:h:true mute:p:true num_5:f:false stop:p:false up:p:false vol_down:p:false vol_up:p:true", r);
+  r = Object.entries(JSON.parse(r)).map(([b, p]) => `${b}:${p.source_button}:${p.choice}`).sort().join(" ");
+  check("Import sends what each button responds to", r === "down:f:press left:h:repeat mute:p:hold num_5:f:press ok:p:hold stop:p:press up:p:press vol_down:p:press vol_up:p:repeat", r);
 
   await click(".bar .importbtn", 150); await tab("actions");
   check("leaving the tab closes it too", !(await visible(".import")));
