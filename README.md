@@ -73,7 +73,7 @@ A **Help** button does this for whatever activity is on, so nobody has to rememb
 
 Choose the button in **Help**, below Off in the **Activities** tab. It works in every activity and in Off, and has no actions of its own. No button is chosen for you, not even the one labelled Help.
 
-Qlick can only see what an entity knows. A device whose entity only assumes its state is taken to be as Qlick last left it, so no command is sent to it. The same goes for any device in the first 30 seconds after Qlick turned it on or off (see [Devices](#devices)). After a restart of Home Assistant, Qlick no longer knows which devices were left over from the last activity, until the next switch.
+Qlick can only see what an entity knows. If an entity can't tell whether its device is on, the device is taken to be as Qlick last left it, so no command is sent to it. The same goes for any device in the first 30 seconds after Qlick turned it on or off (see [Devices](#devices)). After a restart of Home Assistant, Qlick no longer knows which devices were left over from the last activity, until the next switch.
 
 ### When an activity starts and ends
 
@@ -114,7 +114,7 @@ All devices are waited for at the same time, and a device that was already on an
 
 Many devices report their new state a few seconds late, so for 30 seconds after turning one on or off, Qlick assumes that it worked. After that, it goes by what the entity shows.
 
-If an entity only assumes its state, as most infrared ones do, or is unavailable, Qlick goes by what it last did. If you then use the device's own power button, Qlick doesn't know. That matters most for equipment with one power command for both on and off.
+If an entity is unavailable, Qlick goes by what it last did. It also does that for an entity that only assumes its state, as most infrared ones do, until it has seen that entity show "off": some never show anything but "on". If you then use the device's own power button, Qlick doesn't know. That matters most for equipment with one power command for both on and off.
 
 **Equipment without such an entity**, or that needs its own power commands: in Settings, Devices & services, Helpers, create a **Template** switch and give it your on and off actions. Leave its state empty if the equipment gives no feedback.
 

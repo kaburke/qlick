@@ -12,8 +12,8 @@ separate:
 
 - On: for a short time after a command, the command is assumed to have worked, because
   many entities report their new state late. After that, the entity counts. If the entity
-  only assumes its state, or is not available, it cannot tell, and then the last command
-  still counts.
+  cannot tell, because it is not available or never shows anything but "on", the last
+  command still counts.
 - Ready: a device is still starting until its delay has passed since it was turned on.
   Until then nothing is asked of it, because many devices ignore commands while they start.
 

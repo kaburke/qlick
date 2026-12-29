@@ -139,7 +139,7 @@ Holding a button can run other actions than pressing it, without using up anothe
 | S74 | When I import triggers, I can choose for each button whether it repeats or has a Hold of its own. | 3.2 | Not started |
 | S75 | I can hold a button on the remote card, with the same result as on the physical remote. | 4 | Not started |
 | S76 | Automations and scripts can hold a button on a remote. | 9 | Not started |
-| S77 | Help also puts right a device whose entity only assumes its state, once that entity has shown that it keeps track. | 6 | Not started |
+| S77 | Help also puts right a device whose entity only assumes its state, once that entity has shown that it keeps track. | 6 | Needs testing |
 
 ## Later, not yet scheduled
 

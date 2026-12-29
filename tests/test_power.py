@@ -875,7 +875,23 @@ def test_the_saved_state_and_a_missing_activity():
 # -- reading an entity -------------------------------------------------------------------------------
 
 
-def test_an_entity_that_only_assumes_its_state_cannot_tell():
+def test_an_entity_that_assumes_its_state_is_believed_once_it_said_off():
+    def state(value):
+        return SimpleNamespace(state=value, attributes={"assumed_state": True})
+
+    states = {"a.tv": state("on"), "a.other": state("on")}
+    power = HaPower(SimpleNamespace(states=states))
+    assert power.is_on("a.tv") is None  # it may be one that always says "on"
+    states["a.tv"] = state("off")
+    assert power.is_on("a.tv") is False
+    states["a.tv"] = state("on")
+    assert power.is_on("a.tv") is True
+    states["a.tv"] = state("unavailable")
+    assert power.is_on("a.tv") is None
+    assert power.is_on("a.other") is None  # each entity for itself
+
+
+def test_what_an_entity_can_tell():
     def state(value, **attributes):
         return SimpleNamespace(state=value, attributes=attributes)
 
