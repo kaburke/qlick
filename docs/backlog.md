@@ -134,12 +134,12 @@ Holding a button can run other actions than pressing it, without using up anothe
 
 | # | Story | Feature List | Status |
 | --- | --- | --- | --- |
-| S72 | I can give a button other actions for holding it, in one activity or globally. Without them, holding does the same as pressing. | 3.3, 5 | Needs testing |
-| S73 | I can see which buttons lack a trigger that they need, for Press or for Hold. | 3.3 | Needs testing |
-| S74 | When I import triggers, I can choose for each button whether it repeats or has a Hold of its own. | 3.2 | Needs testing |
-| S75 | I can hold a button on the remote card, with the same result as on the physical remote. | 4 | Needs testing |
-| S76 | Automations and scripts can hold a button on a remote. | 9 | Needs testing |
-| S77 | Help also puts right a device whose entity only assumes its state, once that entity has shown that it keeps track. | 6 | Needs testing |
+| S72 | I can give a button other actions for holding it, in one activity or globally. Without them, holding does the same as pressing. | 3.3, 5 | Done |
+| S73 | I can see which buttons lack a trigger that they need, for Press or for Hold. | 3.3 | Done |
+| S74 | When I import triggers, I can choose for each button whether it repeats or has a Hold of its own. | 3.2 | Done |
+| S75 | I can hold a button on the remote card, with the same result as on the physical remote. | 4 | Done |
+| S76 | Automations and scripts can hold a button on a remote. | 9 | Done |
+| S77 | Help also puts right a device whose entity only assumes its state, once that entity has shown that it keeps track. | 6 | Done |
 
 ## Later, not yet scheduled
 
