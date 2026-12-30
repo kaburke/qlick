@@ -1,8 +1,8 @@
 """Suggesting actions for a remote's buttons: the matching rules. Plain Python.
 
-A Home Assistant device offers two things that a button of a remote can do: what its media
-players support, and its button entities, by their names. There is no knowledge of brands
-here. The registry reading is in `ha/offers.py`, and `action_suggester.py` applies the
+A Home Assistant device offers three things that a button of a remote can do: what its media
+players support, its button entities, and the commands of its `remote` entities, the last two by
+their names. There is no knowledge of any particular integration here. The registry reading is in `ha/offers.py`, and `action_suggester.py` applies the
 suggestions.
 """
 
@@ -30,6 +30,14 @@ class Press(NamedTuple):
     name: str
 
 
+class Command(NamedTuple):
+    """A command that a `remote` entity accepts, with the action that sends it."""
+
+    id: str
+    name: str
+    action: dict[str, Any]
+
+
 class Offer(NamedTuple):
     """What one Home Assistant device can be asked to do."""
 
@@ -39,6 +47,7 @@ class Offer(NamedTuple):
     players: tuple[Player, ...]
     presses: tuple[Press, ...]
     integration: str = ""  # its name, to tell devices with the same name apart
+    commands: tuple[Command, ...] = ()
 
 
 class Choice(NamedTuple):
@@ -67,7 +76,7 @@ _PLAYER_ACTIONS = {
     "skipback": ("media_previous_track", _PREVIOUS, "Previous track"),
 }
 
-# Other names that a button entity can have for what a button of a remote is called.
+# Other names that a button entity or a command can have for what a button of a remote is called.
 _OTHER_NAMES = {
     "volumeup": ("volup",),
     "volumedown": ("voldown",),
@@ -106,36 +115,45 @@ def _press_choice(press: Press) -> Choice:
     return Choice(press.entity_id, press.name or press.entity_id, "Buttons", action)
 
 
+def _by_name(offer: Offer) -> list[tuple[str, str]]:
+    """The name and the id of the choice, of everything that is matched by its name."""
+    return [
+        *((press.name, _press_choice(press).id) for press in offer.presses),
+        *((command.name, command.id) for command in offer.commands),
+    ]
+
+
 def choices(offer: Offer) -> list[Choice]:
-    """Everything a device can do for a button: its button entities, then its media players."""
+    """Everything a device can do for a button: its button entities, commands and media players."""
     presses = sorted(offer.presses, key=lambda p: (p.name.casefold(), p.entity_id))
     found = [_player_choice(player, key) for player in offer.players for key in _PLAYER_ACTIONS]
-    return [*map(_press_choice, presses), *(c for c in found if c is not None)]
+    commands = [Choice(c.id, c.name, "Commands", c.action) for c in offer.commands]
+    return [*map(_press_choice, presses), *commands, *(c for c in found if c is not None)]
 
 
-def _press(offer: Offer, names: Iterable[str]) -> str | None:
-    """The button entity with one of these names, the first that is there.
+def _named(offer: Offer, names: Iterable[str]) -> str | None:
+    """The button entity or command with one of these names, the first that is there.
 
     A name that two of them have is not guessed.
     """
     for name in names:
-        found = [press for press in offer.presses if normalise(press.name) == name]
+        found = [choice for own, choice in _by_name(offer) if normalise(own) == name]
         if len(found) == 1:
-            return _press_choice(found[0]).id
+            return found[0]
     return None
 
 
-def _press_with_two_names(offer: Offer, names: Iterable[str]) -> str | None:
-    """The button entity called, say, "Select/OK", if all of its names are among these.
+def _with_two_names(offer: Offer, names: Iterable[str]) -> str | None:
+    """The button entity or command called, say, "Select/OK", if all its names are among these.
 
     One such as "Back/Exit" could be for either of two buttons, so it is not guessed.
     """
     found = []
-    for press in offer.presses:
-        parts = {normalise(part) for part in press.name.split("/")} - {""}
+    for own, choice in _by_name(offer):
+        parts = {normalise(part) for part in own.split("/")} - {""}
         if parts and parts <= set(names):
-            found.append(press)
-    return _press_choice(found[0]).id if len(found) == 1 else None
+            found.append(choice)
+    return found[0] if len(found) == 1 else None
 
 
 def _play(offer: Offer, keys: Iterable[str], preferred: Iterable[str]) -> str | None:
@@ -156,8 +174,8 @@ def suggest(
 ) -> dict[str, str]:
     """The id of the choice that fits each button best, by button id, where one does.
 
-    A button entity with the same name fits best, because it is what the device's own remote
-    does. One with another name for the same thing comes after the media player: "Play-Pause"
+    A button entity or command with the same name fits best, because it is what the device's own
+    remote does. One with another name for the same thing comes after the media player: "Play-Pause"
     for Play also pauses.
     """
     preferred = frozenset(preferred)
@@ -166,10 +184,10 @@ def suggest(
         keys = sorted(button_keys(button))
         others = [name for key in keys for name in _OTHER_NAMES.get(key, ())]
         choice = (
-            _press(offer, keys)
+            _named(offer, keys)
             or _play(offer, keys, preferred)
-            or _press(offer, others)
-            or _press_with_two_names(offer, [*keys, *others])
+            or _named(offer, others)
+            or _with_two_names(offer, [*keys, *others])
         )
         if choice is not None:
             found[button.id] = choice

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..suggestions import Offer, Player, Press
+from ..suggestions import Command, Offer, Player, Press
+from .commands import commands_of
 
-PLAYER, BUTTON = "media_player", "button"
+PLAYER, BUTTON, REMOTE = "media_player", "button", "remote"
 
 
 class HaOffers:
@@ -16,7 +17,8 @@ class HaOffers:
         self._hass = hass
 
     def offers(self) -> list[Offer]:
-        """Every device with a media player or a button entity.
+        """Every device with a media player, a button entity, or a `remote` entity whose commands
+        Qlick knows.
 
         A media player without a device, such as one from a Template helper or from YAML,
         counts as one by itself.
@@ -28,8 +30,9 @@ class HaOffers:
         entities: dict[str, set[str]] = {}
         players: dict[str, list[Player]] = {}
         presses: dict[str, list[Press]] = {}
+        commands: dict[str, list[Command]] = {}
         names: dict[str, str] = {}
-        domains: dict[str, str] = {}  # the integration of each one's media player or button
+        domains: dict[str, str] = {}  # the integration of each device's first one
         platforms: dict[str, str] = {}  # that of each media player without a device
         with_device = set()
         for entity in er.async_get(self._hass).entities.values():
@@ -53,6 +56,10 @@ class HaOffers:
                 press = Press(entity.entity_id, entity.entity_name)
                 presses.setdefault(device.id, []).append(press)
                 domains.setdefault(device.id, entity.platform)
+            elif entity.domain == REMOTE:
+                if known := commands_of(entity.platform, entity.entity_id):
+                    commands.setdefault(device.id, []).extend(known)
+                    domains.setdefault(device.id, entity.platform)
         for state in self._hass.states.async_all(PLAYER):
             if state.entity_id not in with_device:
                 player = self._player(state.entity_id, None)
@@ -68,9 +75,10 @@ class HaOffers:
                 tuple(players.get(found, ())),
                 tuple(presses.get(found, ())),
                 self._integration(domains[found]),
+                tuple(commands.get(found, ())),
             )
             for found in entities
-            if found in players or found in presses
+            if found in domains
         ]
 
     def _integration(self, domain: str) -> str:

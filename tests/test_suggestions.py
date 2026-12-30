@@ -12,6 +12,7 @@ from test_wiring import Connection, entry, hass_with
 from qlick import websocket_api
 from qlick.definition import Button
 from qlick.errors import ConfigError
+from qlick.ha.commands import commands_of
 from qlick.ha.offers import HaOffers
 from qlick.mapping import CURRENT
 from qlick.persistence import Persistence
@@ -20,9 +21,9 @@ from qlick.suggestions import Offer, Player, Press, choices, suggest
 PAUSE, SET, MUTE, PREVIOUS, NEXT, STEP, STOP, PLAY = 1, 4, 8, 16, 32, 1024, 4096, 16384
 
 
-def offer(device="d1", name="Shield", players=(), presses=(), others=()):
+def offer(device="d1", name="Shield", players=(), presses=(), others=(), commands=()):
     ids = [p.entity_id for p in (*players, *presses)]
-    return Offer(device, name, frozenset([*ids, *others]), tuple(players), tuple(presses))
+    return Offer(device, name, frozenset([*ids, *others]), tuple(players), tuple(presses), commands=tuple(commands))
 
 
 def presses(*names, prefix="shield"):
@@ -100,6 +101,36 @@ def test_of_several_media_players_the_activitys_own_goes_first():
     zones = offer(players=[Player("media_player.a", "Zone 2", STEP), Player("media_player.b", "Main", STEP)])
     assert suggest(HARMONY.buttons, zones)["vol_up"] == "media_player.a/volume_up"
     assert suggest(HARMONY.buttons, zones, ["media_player.b"])["vol_up"] == "media_player.b/volume_up"
+
+
+ANDROID = commands_of("androidtv_remote", "remote.shield")
+
+
+def test_a_command_is_matched_by_name_like_a_button_entity():
+    found = suggest(HARMONY.buttons, offer(commands=ANDROID))
+    assert {button: choice.partition("/")[2] for button, choice in found.items()} == {
+        "up": "DPAD_UP", "down": "DPAD_DOWN", "left": "DPAD_LEFT", "right": "DPAD_RIGHT", "ok": "DPAD_CENTER",
+        "back": "BACK", "menu": "MENU", "info": "INFO", "guide": "GUIDE", "page_up": "PAGE_UP", "page_down": "PAGE_DOWN",
+        "vol_up": "VOLUME_UP", "vol_down": "VOLUME_DOWN", "mute": "VOLUME_MUTE", "ch_up": "CHANNEL_UP", "ch_down": "CHANNEL_DOWN",
+        "play": "MEDIA_PLAY", "pause": "MEDIA_PAUSE", "stop": "MEDIA_STOP", "record": "MEDIA_RECORD",
+        "rewind": "MEDIA_REWIND", "fast_forward": "MEDIA_FAST_FORWARD", "skip_back": "MEDIA_PREVIOUS", "skip_forward": "MEDIA_NEXT",
+        **{f"num_{n}": str(n) for n in range(10)}, "enter": "ENTER",
+    }
+    right = next(c for c in choices(offer(commands=ANDROID)) if c.label == "Right")
+    assert (right.id, right.under) == ("remote.shield/DPAD_RIGHT", "Commands")
+    # without the 0, Home Assistant waits after each one, and a repeating button runs on
+    assert right.action == {"action": "remote.send_command", "target": {"entity_id": "remote.shield"}, "data": {"command": "DPAD_RIGHT", "delay_secs": 0}}
+
+
+def test_a_command_takes_the_place_of_a_button_entity_in_the_order():
+    both = offer(players=[Player("media_player.x", "X", PLAY | STEP | NEXT)], commands=ANDROID)
+    found = suggest(HARMONY.buttons, both)
+    assert found["vol_up"] == "remote.shield/VOLUME_UP"
+    assert found["skip_forward"] == "media_player.x/media_next_track"  # "Next" is another name for it
+    assert [c.under for c in choices(both)] == ["Commands"] * len(ANDROID) + ["X"] * 4
+    # the same name twice is not guessed, whatever has it
+    assert "up" not in suggest(HARMONY.buttons, offer(presses=presses("Up"), commands=ANDROID))
+    assert commands_of("broadlink", "remote.x") == ()
 
 
 # -- the ActionSuggester ------------------------------------------------------------------------
@@ -211,12 +242,16 @@ def test_the_registries_give_each_device_with_its_media_players_and_buttons(monk
         entity("button.up", "Up"), entity("button.restart", "Restart", category="config"),
         entity("button.off", "Down", disabled="user"),
         entity("media_player.new", device="d2", features=MUTE, platform="not_loaded"), entity("media_player.template", device=None, platform="template"),
+        entity("remote.shield", device="d4", platform="androidtv_remote"), entity("remote.off", device="d5", platform="androidtv_remote", disabled="user"),
+        entity("remote.other", device="d5", platform="broadlink"),
         entity("sensor.x", device="d3"), entity("button.lost", "Up", device=None), entity("button.gone", "Up", device="d9"),
     ]
     devices = {
         "d1": SimpleNamespace(id="d1", name="TV", name_by_user="My TV"),
         "d2": SimpleNamespace(id="d2", name="New", name_by_user=None),
         "d3": SimpleNamespace(id="d3", name="Sensor", name_by_user=None),
+        "d4": SimpleNamespace(id="d4", name="Shield", name_by_user=None),
+        "d5": SimpleNamespace(id="d5", name="Blaster", name_by_user=None),
     }
     monkeypatch.setattr(sys.modules["homeassistant.helpers.entity_registry"], "known", known, raising=False)
     monkeypatch.setattr(sys.modules["homeassistant.helpers.device_registry"], "known", devices, raising=False)
@@ -230,13 +265,14 @@ def test_the_registries_give_each_device_with_its_media_players_and_buttons(monk
         pass
 
     def loaded(_hass, domain):
-        if domain not in ("onkyo", "template"):
+        if domain not in ("onkyo", "template", "androidtv_remote"):
             raise IntegrationNotLoaded(domain)
         return SimpleNamespace(name=domain.title())
 
     loader = SimpleNamespace(IntegrationNotLoaded=IntegrationNotLoaded, async_get_loaded_integration=loaded)
     monkeypatch.setitem(sys.modules, "homeassistant.loader", loader)
-    tv, new, template = HaOffers(hass).offers()
+    tv, new, shield, template = HaOffers(hass).offers()
+    assert shield == Offer("d4", "Shield", frozenset({"remote.shield"}), (), (), "Androidtv_Remote", ANDROID)
     assert [o.integration for o in (tv, new, template)] == ["Onkyo", "", "Template"]
     assert tv == Offer("d1", "My TV", frozenset({"media_player.tv", "switch.tv", "button.up", "button.restart"}),
                        (Player("media_player.tv", "The TV", PLAY),), (Press("button.up", "Up"),), "Onkyo")

@@ -20,7 +20,7 @@ from .suggestions import Offer, choices, suggest
 
 class OfferAdapter(Protocol):
     def offers(self) -> list[Offer]:
-        """What every Home Assistant device with a media player or a button can do."""
+        """What every Home Assistant device can do that has something for a button."""
 
 
 class ActionSuggester:
