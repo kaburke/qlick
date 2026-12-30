@@ -148,7 +148,7 @@ Suggestions reach more of a device, and the image looks more like the real remot
 | # | Story | Feature List | Status |
 | --- | --- | --- | --- |
 | S78 | Suggested actions include the commands of a `remote` entity, for integrations whose commands Qlick knows. The first is Android TV Remote. | 3.3 | Needs testing |
-| S79 | On the image, I can tell volume from channel, and keys that are one piece on the real remote look like one. | 8 | Not started |
+| S79 | On the image, I can tell volume from channel, and keys that are one piece on the real remote look like one. | 8 | Needs testing |
 
 ## Later, not yet scheduled
 

@@ -16,7 +16,15 @@ from them. The image is in units of its own. Its style is the Remote view's busi
         "box": [x, y, width, height],
         "path": <SVG path>,                    optional: the shape, if it is not a rectangle
         "text": ... or "icon": <SVG path, 24 by 24>         optional: instead of the label
-      }}
+        "at": [x, y]                          optional: where the text is, if not in the middle
+      }},
+      "pieces": [{              optional: several buttons that are one piece on the real remote
+        "keys": [<button id>, ...],
+        "path": <SVG path>,                        the shape of the whole piece
+        "rocker": true,                            optional: its middle is lower than its ends
+        "groove": <SVG path>,                      optional: a groove between the buttons
+        "label": {"text": ..., "at": [x, y]}       optional: what it says between them
+      }]
     }
 """
 
@@ -87,6 +95,19 @@ class Key:
     path: str | None = None
     text: str | None = None
     icon: str | None = None
+    at: tuple[float, float] | None = None
+
+
+@dataclass(frozen=True)
+class Piece:
+    """Several buttons that are one piece on the real remote, such as volume up and down."""
+
+    keys: tuple[str, ...]
+    path: str
+    rocker: bool = False
+    groove: str | None = None
+    label: str | None = None
+    label_at: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -104,6 +125,7 @@ class Image:
     keys: tuple[Key, ...]
     details: str | None = None
     own_buttons: Region | None = None
+    pieces: tuple[Piece, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -137,6 +159,15 @@ def _parse_text(item: dict[str, Any], key: str, what: str) -> str | None:
     return value
 
 
+def _parse_place(value: Any, view: Box, what: str) -> tuple[float, float]:
+    numbers = value if isinstance(value, list) else []
+    if len(numbers) != 2 or not all(type(n) in (int, float) for n in numbers):
+        raise ValueError(f"'at' of {what} must be two numbers: x and y")
+    if not view.contains(Box(*numbers, 0, 0)):
+        raise ValueError(f"'at' of {what} is not inside the image")
+    return (numbers[0], numbers[1])
+
+
 def _parse_key(button: str, item: Any, view: Box, source: str) -> Key:
     what = f"the key of button {button} in {source}"
     if not isinstance(item, dict):
@@ -147,7 +178,39 @@ def _parse_key(button: str, item: Any, view: Box, source: str) -> Key:
     text, icon = _parse_text(item, "text", what), _parse_text(item, "icon", what)
     if text and icon:
         raise ValueError(f"There is a text and an icon for {what}")
-    return Key(button, box, _parse_text(item, "path", what), text, icon)
+    at = _parse_place(item["at"], view, what) if "at" in item else None
+    return Key(button, box, _parse_text(item, "path", what), text, icon, at)
+
+
+def _parse_pieces(items: Any, ids: list[str], view: Box, what: str) -> tuple[Piece, ...]:
+    """A button is in one piece at most."""
+    if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+        raise ValueError(f"There is something wrong with 'pieces' of {what}")
+    pieces: list[Piece] = []
+    left = set(ids)
+    for item in items:
+        keys = item.get("keys")
+        if not isinstance(keys, list) or len(keys) < 2:
+            raise ValueError(f"A piece of {what} needs the ids of two buttons or more")
+        for key in keys:
+            if key not in left:
+                raise ValueError(f"Button {key} of a piece of {what} is unknown or in two pieces")
+            left.remove(key)
+        name = f"the piece with {keys[0]} of {what}"
+        path = _parse_text(item, "path", name)
+        if path is None:
+            raise ValueError(f"There is no 'path' in {name}")
+        rocker = item.get("rocker", False)
+        if not isinstance(rocker, bool):
+            raise ValueError(f"'rocker' of {name} must be true or false")
+        text = at = None
+        if (label := item.get("label")) is not None:
+            text = _parse_text(label, "text", name) if isinstance(label, dict) else None
+            if text is None:
+                raise ValueError(f"The label of {name} needs a text")
+            at = _parse_place(label.get("at"), view, name)
+        pieces.append(Piece(tuple(keys), path, rocker, _parse_text(item, "groove", name), text, at))
+    return tuple(pieces)
 
 
 def _parse_image(data: Any, buttons: list[Button], source: str) -> Image:
@@ -171,7 +234,8 @@ def _parse_image(data: Any, buttons: list[Button], source: str) -> Image:
         region = Region(label, _parse_box(region.get("box"), f"'own_buttons' of {what}"))
         if not view.contains(region.box):
             raise ValueError(f"'own_buttons' of {what} is not inside the image")
-    return Image(view, outline, keys, _parse_text(data, "details", what), region)
+    pieces = _parse_pieces(data.get("pieces", []), ids, view, what)
+    return Image(view, outline, keys, _parse_text(data, "details", what), region, pieces)
 
 
 def parse_definition(data: dict[str, Any], source: str = "definition") -> RemoteDefinition:

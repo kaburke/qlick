@@ -50,12 +50,17 @@ const STYLE = `
   .key { cursor: pointer; outline: none; }
   .key text, .label { text-anchor: middle; dominant-baseline: central; pointer-events: none; }
   .key .icon { pointer-events: none; }
+  .piece { cursor: pointer; }
 `;
 
 const CARD_STYLE = `
   .stage { touch-action: manipulation; }
   .shape { fill: url(#key); stroke: #000; stroke-width: 0.8; }
-  .key text, .key .icon { fill: #eee; }
+  .key text, .key .icon, .label { fill: #eee; }
+  /* The piece is drawn as a whole, and its buttons only show when they light up. */
+  .key.joined .shape { fill: transparent; stroke: none; }
+  .piece.rocker .shape { fill: url(#rocker); }
+  .groove { fill: none; stroke: #0b0b0c; stroke-width: 1.2; }
   .glow { fill: var(--glow); stroke: var(--glow); stroke-width: calc(var(--glow-width) * var(--part)); opacity: var(--glow-opacity); filter: url(#blur); pointer-events: none; }
   :host([data-glow="none"]) .glow { display: none; }
   .key:focus-visible .shape { stroke: #18b4e0; stroke-width: 2; }
@@ -103,6 +108,9 @@ const FLAT_STYLE = `
   .label { fill: var(--secondary-text-color); }
   .shape { fill: var(--card-background-color); stroke: var(--line); stroke-width: 1; }
   .key text, .key .icon { fill: var(--secondary-text-color); }
+  .piece .shape { mask: url(#between); }
+  .groove { display: none; }
+  .label.printed { fill: var(--primary-text-color); }
   .key:is(.set, .global, .switch, .bad) :is(text, .icon) { fill: var(--primary-text-color); }
   .key.set .shape { fill: color-mix(in srgb, var(--primary-color) 32%, var(--card-background-color)); stroke: var(--primary-color); }
   .key.global .shape { fill: color-mix(in srgb, var(--line) 32%, var(--card-background-color)); }
@@ -154,11 +162,14 @@ export function loadDefinition(id) {
 
 const edges = ([x, y, width, height]) => ({ left: x, top: y, right: x + width, bottom: y + height });
 
-// The keys: what the definition says of each button, and where it is.
+// The keys: what the definition says of each button, and where it is. `piece` is the piece of
+// the remote it is a part of, if there is one, and `under` whether another part is above it.
 function keysOf({ buttons, image }) {
   return buttons.map((button) => {
     const key = image.keys[button.id];
-    return { ...button, ...edges(key.box), path: key.path, icon: key.icon, text: key.icon ? null : key.text ?? button.label };
+    const piece = image.pieces?.find((p) => p.keys.includes(button.id));
+    const under = !!piece?.keys.some((id) => image.keys[id].box[1] < key.box[1]);
+    return { ...button, ...edges(key.box), path: key.path, icon: key.icon, text: key.icon ? null : key.text ?? button.label, at: key.at, piece, under };
   });
 }
 
@@ -218,33 +229,44 @@ const shapeOf = (key) => key.path || roundedRect(key, 0.3 * Math.min(key.right -
 
 // One key. `typical` is the size of a typical key, which the text and the icons follow.
 function drawKey(key, typical, flat) {
-  const [x, y] = [(key.left + key.right) / 2, (key.top + key.bottom) / 2];
+  const [x, y] = key.at ?? [(key.left + key.right) / 2, (key.top + key.bottom) / 2];
   const shape = shapeOf(key);
   const size = typical / 28;
   // Symbols are drawn larger than letters. The extra character after an arrow asks for text:
   // an iPhone would show an emoji.
   const symbol = /[\u2500-\u27bf]/.test(key.text || "");
+  const sign = key.piece && /^[+\u2212]$/.test(key.text || "");
   const face = key.icon
     ? svg("path", { class: "icon", d: key.icon, transform: `translate(${x - 7.2 * size} ${y - 7.2 * size}) scale(${0.6 * size})` })
-    : svg("text", { x, y, "font-size": (symbol ? 8 : 10) * size }, key.text.replace(/[\u25b6\u25c0]/g, "$&\ufe0e"));
-  return svg("g", { class: "key", "data-button": key.id, role: "button", tabindex: "0", "aria-label": key.label },
+    : svg("text", { x, y, "font-size": (symbol ? 8 : sign ? 14 : 10) * size }, key.text.replace(/[\u25b6\u25c0]/g, "$&\ufe0e"));
+  return svg("g", { class: key.piece ? "key joined" : "key", "data-button": key.id, role: "button", tabindex: "0", "aria-label": key.label },
     svg("title", {}, key.label),
     flat ? [svg("path", { class: "ring", d: shape }), svg("path", { class: "gap", d: shape })] : [],
     svg("path", { class: "shape", d: shape }), face);
 }
 
+// A piece of the remote with several buttons, which are drawn on top of it.
+const drawPiece = (piece) => svg("g", { class: piece.rocker ? "piece rocker" : "piece" },
+  svg("path", { class: "shape", d: piece.path }), piece.groove ? svg("path", { class: "groove", d: piece.groove }) : null);
+
+// What it says between its buttons.
+const drawLabel = ({ label }, typical) => (label
+  ? svg("text", { class: "label printed", x: label.at[0], y: label.at[1], "font-size": (8.5 * typical) / 28 }, label.text) : null);
+
 // -- the panel's marks -------------------------------------------------------------------
 
 // Put marks on a drawn key: { state, untriggered, chosen, unsaved, icon, words }. `state` is
 // "set", "global", "switch", "bad" or "", and `icon` goes with "switch". Returns its badges.
-function markKey(el, { left, top, right, label }, mark, [x, y]) {
+function markKey(el, { left, top, right, bottom, under, label }, mark, [x, y]) {
   const { state = "", untriggered, chosen, unsaved, words } = mark;
   el.setAttribute("class", ["key", state, untriggered && "untriggered", unsaved && "unsaved", chosen && "chosen"].filter(Boolean).join(" "));
   const all = [`${label}: ${words}`, unsaved && "unsaved changes"].filter(Boolean).join(", ");
   el.setAttribute("aria-label", all);
   el.setAttribute("aria-pressed", String(!!chosen));
   el.querySelector("title").textContent = all;
-  const badge = (kind, icon, atX) => html("span", { class: `badge ${kind}`, style: `left: calc(${atX - x} * var(--unit)); top: calc(${top + 1 - y} * var(--unit))` },
+  // For a lower part of a piece they are at the bottom, because the piece's label is above it.
+  const atY = under ? bottom - 3 : top + 1;
+  const badge = (kind, icon, atX) => html("span", { class: `badge ${kind}`, style: `left: calc(${atX - x} * var(--unit)); top: calc(${atY - y} * var(--unit))` },
     html("ha-icon", { icon }));
   return [
     state === "bad" ? badge("bad", "mdi:alert-circle", right - 1) : state === "switch" ? badge("switch", mark.icon, right - 1) : null,
@@ -380,8 +402,9 @@ export class RemoteView {
   }
 
   _drawFlat() {
-    const { view, outline, details, own_buttons: region } = this._image;
-    this._height = view[3];
+    const { view, outline, details, own_buttons: region, pieces = [] } = this._image;
+    const [x, y, width, height] = view;
+    this._height = height;
     this._shown = this._keys;
     const area = region && edges(region.box);
     return svg("svg", { viewBox: view.join(" ") },
@@ -389,7 +412,12 @@ export class RemoteView {
       details ? svg("path", { class: "still", d: details }) : null,
       area ? [svg("path", { class: "still", d: roundedRect(area, 0.3 * this._typical) }),
         svg("text", { class: "label", x: (area.left + area.right) / 2, y: (area.top + area.bottom) / 2, "font-size": (10 * this._typical) / 28 }, region.label)] : [],
-      svg("g", {}, this._keys.map((key) => drawKey(key, this._typical, true))));
+      // Each button has an outline of its own here, so a piece only shows between them.
+      svg("mask", { id: "between", maskUnits: "userSpaceOnUse", x, y, width, height }, svg("rect", { x, y, width, height, fill: "#fff" }),
+        this._keys.filter((key) => key.piece).map((key) => svg("path", { d: shapeOf(key), stroke: "#000", "stroke-width": 1 }))),
+      pieces.map(drawPiece),
+      svg("g", {}, this._keys.map((key) => drawKey(key, this._typical, true))),
+      pieces.map((piece) => drawLabel(piece, this._typical)));
   }
 
   // The remote in its own colours. The parts without a key are left out, and so is the area
@@ -404,6 +432,8 @@ export class RemoteView {
     const drawn = parts.map(([from, to], i) => {
       if (i) shift += from - parts[i - 1][1] - this._reach;
       const keys = this._keys.filter((k) => k.top >= from && k.bottom <= to);
+      const pieces = [...new Set(keys.map((k) => k.piece).filter(Boolean))];
+      const shapes = [...pieces.map((p) => p.path), ...keys.filter((k) => !k.piece).map(shapeOf)];
       this._shown.push(...keys.map((k) => ({ ...k, top: k.top - shift, bottom: k.bottom - shift })));
       if (this._region && this._region.top >= from && this._region.bottom <= to) this._regionShift = shift;
       const upper = i ? cutEdge(view, from, this._typical, 6) : [[left - width, from - width], [left + 2 * width, from - width]];
@@ -415,14 +445,16 @@ export class RemoteView {
         svg("path", { d: outline, fill: "url(#body)", "clip-path": `url(#part${i})` }),
         svg("g", { "clip-path": "url(#outline)" }, cuts.map((edge) => svg("polyline", { class: "edge", points: points(edge) }))),
         // Behind all keys, so that no key is lit by the one beside it.
-        svg("g", { "clip-path": "url(#outline)" }, svg("g", { class: "glow" }, keys.map((key) => svg("path", { d: shapeOf(key) })))),
-        keys.map((key) => drawKey(key, this._typical, false)));
+        svg("g", { "clip-path": "url(#outline)" }, svg("g", { class: "glow" }, shapes.map((d) => svg("path", { d })))),
+        pieces.map(drawPiece), keys.map((key) => drawKey(key, this._typical, false)), pieces.map((piece) => drawLabel(piece, this._typical)));
     });
     this._height = view[3] - shift;
     const gradient = (id, down, stops) => svg("linearGradient", { id, ...(down ? { x2: 0, y2: 1 } : {}) },
       stops.map(([offset, color]) => svg("stop", { offset, "stop-color": color })));
     return svg("svg", { viewBox: [left, top, width, this._height].join(" ") },
       svg("defs", {}, gradient("key", true, [[0, "#56585e"], [1, "#2e3034"]]),
+        // Light at both ends and dark between them, so that it looks lower there.
+        gradient("rocker", true, [[0, "#696b70"], [0.22, "#4c4e54"], [0.5, "#1d1e20"], [0.78, "#46484e"], [1, "#5d5f64"]]),
         gradient("body", false, [[0, "#0c0c0d"], [0.18, "#2b2c2f"], [0.82, "#202124"], [1, "#0c0c0d"]]),
         svg("filter", { id: "blur", filterUnits: "userSpaceOnUse", x: left, y: top, width, height: view[3] }, svg("feGaussianBlur", { stdDeviation: (BLUR * this._typical) / 28 })),
         svg("clipPath", { id: "outline" }, svg("path", { d: outline }))),

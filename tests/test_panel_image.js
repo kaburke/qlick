@@ -80,6 +80,19 @@ const { openPanel } = require("./panel_page.js");
   await key("ok").focus(); await page.keyboard.press("Enter"); await wait();
   check("the keyboard works too, and keeps its place", (await title()) === "OK on Lounge" && await q(() => window.__p._image.view.element.shadowRoot.activeElement?.dataset.button === "ok"));
 
+  // ---- buttons that are one piece ----
+  const pencil = async (id) => {
+    await pick(id);
+    await edit("actions", [{ action: "x.z" }]);
+    const [at, of] = [await panel.locator(".imagebox > .remoteview .badge.unsaved").boundingBox(), await key(id).locator(".shape").boundingBox()];
+    await panel.locator(".revertbutton").click(); await wait();
+    return (at.y + at.height / 2 - of.y) / of.height;
+  };
+  r = [await pencil("vol_up"), await pencil("vol_down")];
+  check("the pencil of the lower one is at its bottom, away from the label", r[0] < 0.2 && r[1] > 0.8, r.join());
+  check("the groove between two buttons is only for the card", !(await panel.locator(".imagebox .groove").first().isVisible()));
+  check("the label is between them", (await panel.locator(".imagebox .label.printed").allTextContents()).join() === "Vol,Ch");
+
   // ---- the size ----
   r = await panel.locator(".imagebox .stage").first().boundingBox();
   const low = r.height;

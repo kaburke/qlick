@@ -68,6 +68,13 @@ def test_the_image_of_the_harmony_one():
                     or a.y + a.height <= b.y or b.y + b.height <= a.y), (a, b)
 
 
+def test_the_keys_of_the_harmony_one_that_are_one_piece():
+    image = load_definition(REMOTES / "harmony_one.json").image
+    assert [(p.keys, p.label, p.rocker) for p in image.pieces] == [
+        (("vol_up", "vol_down"), "Vol", True), (("ch_up", "ch_down"), "Ch", True),
+        (("page_up", "page_down"), None, True), (("play", "pause"), None, False)]
+
+
 def image_data(**changes):
     return {**definition_data()["image"], **changes}
 
@@ -83,6 +90,16 @@ def image_data(**changes):
     (image_data(keys={"a": {"box": [0, 0, 5, 5]}, "b": {"box": [39, 0, 5, 5]}}), "not inside the image"),
     (image_data(keys={"a": {"box": [0, 0, 5, 5], "text": "A", "icon": "M0,0"}, "b": {}}), "a text and an icon"),
     (image_data(keys={"a": {"box": [0, 0, 5, 5], "path": 5}, "b": {}}), "'path' of the key of button a"),
+    (image_data(keys={"a": {"box": [0, 0, 5, 5], "at": [1]}, "b": {}}), "two numbers"),
+    (image_data(keys={"a": {"box": [0, 0, 5, 5], "at": [99, 1]}, "b": {}}), "not inside the image"),
+    (image_data(pieces={}), "'pieces'"),
+    (image_data(pieces=[{"keys": ["a"], "path": "M0,0"}]), "two buttons or more"),
+    (image_data(pieces=[{"keys": ["a", "x"], "path": "M0,0"}]), "Button x"),
+    (image_data(pieces=[{"keys": ["a", "a"], "path": "M0,0"}]), "in two pieces"),
+    (image_data(pieces=[{"keys": ["a", "b"]}]), "no 'path'"),
+    (image_data(pieces=[{"keys": ["a", "b"], "path": "M0,0", "rocker": 1}]), "true or false"),
+    (image_data(pieces=[{"keys": ["a", "b"], "path": "M0,0", "label": {"at": [1, 1]}}]), "needs a text"),
+    (image_data(pieces=[{"keys": ["a", "b"], "path": "M0,0", "label": {"text": "V"}}]), "two numbers"),
     (image_data(own_buttons={"box": [0, 0, 5, 5]}), "needs a label"),
     (image_data(own_buttons={"label": "Screen", "box": [0, 0, 99, 5]}), "not inside the image"),
 ])

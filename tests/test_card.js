@@ -70,6 +70,12 @@ const WIDE = {
   check("the remote is as high as the one that was tested on a phone", Math.abs(r - 800) < 5, r);
   check("nothing is wider than the screen", await q(() => document.documentElement.scrollWidth <= innerWidth));
 
+  const PIECES = MODEL.image.pieces;
+  const fill = (id) => key(id).locator(".shape").evaluate((e) => getComputedStyle(e).fill);
+  check("buttons that are one piece are drawn as one, with one glow", (await card.locator(".piece").count()) === PIECES.length && (await card.locator(".glow path").count()) === MODEL.buttons.length - PIECES.length && (await fill("vol_up")) === "rgba(0, 0, 0, 0)", await fill("vol_up"));
+  check("volume and channel say which is which", (await card.locator(".label").allTextContents()).join() === "Vol,Ch");
+  check("only a rocker is shaded as one", (await card.locator(".piece.rocker").count()) === 3);
+
   // ---- the line above it ----
   check("the line says Off", (await line()) === "Off");
   await show({ current_activity: "Watch TV" });
@@ -84,6 +90,7 @@ const WIDE = {
   await wait(400);
   await key("play").locator(".shape").click();
   check("the button lights up", await key("play").evaluate((e) => e.classList.contains("lit")));
+  check("and not the rest of its piece", (await fill("play")) === "rgb(0, 154, 199)" && (await fill("pause")) === "rgba(0, 0, 0, 0)", await fill("play"));
   await wait(450);
   check("for a moment", (await card.locator(".lit").count()) === 0);
   await sent();
