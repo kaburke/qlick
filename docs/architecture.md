@@ -67,7 +67,7 @@ A data structure holds values and has no behavior of its own. An object encapsul
 | Executor | object | The only object that runs action lists. Builds, caches and runs them, and runs the steps of a switch in order. Has no dependency on the Coordinator. |
 | InputSelector | object, stateless | An application service behind the “Select input” action. Selects an input unless the media player already reports it. To the Executor, “Select input” is an action like any other. |
 | TriggerImporter | object, stateless | An application service. Proposes which button of a trigger source belongs to each button of a QlickRemote, and applies the chosen ones through the Configurator, as ordinary bindings. Has no knowledge of any particular source. |
-| ActionSuggester | object, stateless | An application service. Proposes an action for each button of a group from what a Home Assistant device offers, and applies the chosen ones through the Configurator, as ordinary action mappings. Has no knowledge of brands. |
+| ActionSuggester | object, stateless | An application service. Proposes an action for each button of a group from what a Home Assistant device offers, and applies the chosen ones through the Configurator, as ordinary action mappings. Has no knowledge of any particular integration. |
 | QlickRemoteHealthCheck | object, stateless | A query service. Reports what in a QlickRemote’s saved configuration isn’t working. Changes nothing and never refuses a change. |
 
 **Boundary**
@@ -148,6 +148,7 @@ Deleting the current activity, or the one being started, takes a switch to Off f
 | Help is a switch, not an action. | It changes devices, so it goes through the Coordinator, and it also works in Off. As an action, it would make the Executor depend on the Coordinator. |
 | The current activity is saved by Qlick, at the end of each switch, with the configuration but separate from it. | There is one saved copy, it is up to date after a crash, and it doesn’t depend on the entity, which the user can disable. |
 | A trigger source is a port. For each of its buttons, its adapter offers complete sets of triggers: for a press only, for a press that repeats while held, and for a press with a separate hold, whichever of these the source supports. HAIR is the first source. | Only the adapter can know what a press is in its source, and which triggers belong together. The TriggerImporter stays the same for every source. |
+| What a device offers is read through a port. Where Home Assistant can’t tell which commands a `remote` entity accepts, the adapter knows them for the integrations that Qlick supports. | Only the integration determines its commands, and Home Assistant has no standard way to list them. The ActionSuggester stays the same for every integration. |
 | One Home Assistant config entry per QlickRemote, holding only its model and name. | Each one can be reloaded, disabled or removed on its own. |
 | Remotes are added in Home Assistant’s device settings, and configured in Qlick’s own panel. | Adding fits Home Assistant’s own pattern. The panel is one place to configure every remote. |
 
