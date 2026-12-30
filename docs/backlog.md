@@ -145,6 +145,7 @@ Holding a button can run other actions than pressing it, without using up anothe
 
 | # | Story | Feature List | Status |
 | --- | --- | --- | --- |
+| S78 | Suggested actions include the commands of a `remote` entity, for integrations whose commands Qlick knows. The first is Android TV Remote. | 3.3 | Not started |
 | S16 | A “listen” mode captures the next real event or state change and fills in the trigger when I map a button. | 3.3 | Not started |
 | S34 | I can define remotes other than the Harmony One, with a simple way to author them. | 8 | Not started |
 | S35 | I can create a remote from an existing Home Assistant device, such as a remote defined in HAIR, so its buttons and triggers are filled in and I don’t define it twice. | 11 | Not started |
